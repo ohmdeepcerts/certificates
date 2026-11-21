@@ -46,10 +46,13 @@ export function hideAddStaffModal() {
 export async function loadStaff() {
   const el = document.getElementById('staff-list');
   el.innerHTML = '<div class="empty-state"><div class="empty-icon">👥</div><p>Loading…</p></div>';
-  const [profilesRes, requestsRes] = await Promise.all([
+  const [profilesRes, requestsRes, authInfoRes] = await Promise.all([
     sb.from('profiles').select('*').order('full_name'),
     sb.from('staff_requests').select('*').eq('status', 'pending').order('created_at'),
+    sb.rpc('admin_get_staff_auth_info').then(r => r, () => ({ data: null })),
   ]);
+  const authMap = {};
+  (authInfoRes.data || []).forEach(r => { authMap[r.user_id] = r; });
   const notice = document.getElementById('staff-setup-notice');
   if (profilesRes.error || !profilesRes.data || profilesRes.data.length === 0) {
     notice && (notice.hidden = false);
@@ -81,10 +84,10 @@ export async function loadStaff() {
         </div>
       </div>`).join('');
   } else if (section) { section.hidden = true; }
-  renderStaffList(profilesRes.data);
+  renderStaffList(profilesRes.data, authMap);
 }
 
-export function renderStaffList(staff) {
+export function renderStaffList(staff, authMap = {}) {
   const el = document.getElementById('staff-list');
   if (!staff || !staff.length) {
     el.innerHTML = '<div class="empty-state"><div class="empty-icon">👥</div><p>No staff members found.</p></div>';
@@ -97,6 +100,10 @@ export function renderStaffList(staff) {
     const perm   = s.permissions || '';
     const name   = s.full_name || s.email || 'Unknown';
     const initials = (name[0] || '?').toUpperCase();
+    const emailConfirmed = !!(authMap[s.id]?.email_confirmed_at);
+    const unconfirmedBadge = (!emailConfirmed && !isMe)
+      ? `<span style="font-size:11px;font-weight:600;color:#b45309;background:#fef3c7;border:1px solid #f59e0b;border-radius:5px;padding:2px 7px;white-space:nowrap">⚠️ Email not confirmed</span><button class="btn btn-sm btn-primary" style="font-size:11px;padding:3px 10px" onclick="confirmStaffEmail('${s.id}','${patEsc(name)}')">✓ Confirm Email</button>`
+      : '';
     const { isAdmin: sa, hasFull: sf, hasPAT: sp, hasGas: sg, hasEL: se, hasFire: sfr } = _staffRolePerms(role, perm);
     const chip = (key, label, on) => `<button type="button" class="perm-chip${on ? ' perm-chip-on' : ''}" data-key="${key}" onclick="setStaffPerm('${s.id}','${key}',this)">${label}</button>`;
     const permsHTML = isMe
@@ -116,7 +123,7 @@ export function renderStaffList(staff) {
         <div style="font-weight:600;font-size:14px">${name}${isMe ? ' <span style="font-size:11px;color:var(--muted)">(you)</span>' : ''}</div>
         <div style="font-size:12px;color:var(--muted)">${s.email || ''}</div>
       </div>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${permsHTML}${actBtns}</div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${unconfirmedBadge}${permsHTML}${actBtns}</div>
     </div>`;
   }).join('') + '</div>';
 }
@@ -149,6 +156,8 @@ export async function doAddStaff() {
     if (!uid) throw new Error('Account created but no user ID returned. Check Supabase Auth for the new user.');
     const { error: profileErr } = await sb.from('profiles').upsert({ id: uid, email, full_name: name, role, permissions, is_active: true, must_change_password: true }, { onConflict: 'id' });
     if (profileErr) throw new Error('Auth account created but profile save failed: ' + profileErr.message);
+    // Auto-confirm email so new staff can log in without clicking a confirmation link
+    await sb.rpc('admin_confirm_staff_email', { p_user_id: uid });
     const reqId = document.getElementById('add-staff-modal').dataset.requestId;
     if (reqId) {
       await sb.from('staff_requests').update({ status: 'approved' }).eq('id', reqId);
@@ -187,6 +196,14 @@ export async function setStaffPerm(userId, key, btn) {
   const { error } = await sb.from('profiles').update({ role: newRole, permissions: newPerms }).eq('id', userId);
   if (error) { toast('Failed: ' + error.message, 'error'); return; }
   toast('Access updated', 'success');
+  loadStaff();
+}
+
+export async function confirmStaffEmail(userId, name) {
+  if (!confirm(`Confirm email for ${name}?\n\nThis will allow them to log in immediately without clicking any email link.`)) return;
+  const { error } = await sb.rpc('admin_confirm_staff_email', { p_user_id: userId });
+  if (error) { toast('Failed: ' + error.message, 'error'); return; }
+  toast(`${name} confirmed — they can now log in.`, 'success');
   loadStaff();
 }
 
@@ -297,6 +314,7 @@ window.showAddStaffModal    = showAddStaffModal;
 window.hideAddStaffModal    = hideAddStaffModal;
 window.doAddStaff           = doAddStaff;
 window.setStaffPerm         = setStaffPerm;
+window.confirmStaffEmail    = confirmStaffEmail;
 window.toggleStaffActive    = toggleStaffActive;
 window.resetStaffPassword   = resetStaffPassword;
 window.doForceChangePassword = doForceChangePassword;
