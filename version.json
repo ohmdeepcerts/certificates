@@ -1,8 +1,10 @@
 {
-  "v": "2.4.49",
-  "build": 220,
+  "v": "2.4.50",
+  "build": 221,
   "new": 1,
   "changes": [
+    "Improved: Staff panel now shows an Email not confirmed warning badge on any account that cannot log in because the email address was never verified. A Confirm Email button lets you unblock them instantly — no more needing to do it manually behind the scenes.",
+    "Fixed: New staff accounts created by an admin can now log in straight away — email confirmation is no longer required, as the admin already verified the person when creating the account.",
     "New: Panel make, panel model and detector location and model fields on fire certificates now suggest what you've used before as you type — same as how Gas certificate appliance fields work.",
     "Fixed: Directory search now finds addresses by any part of the text — for example searching 'Ashburton' now finds '99 Ashburton Avenue'. Previously only results where the field started with the search term would appear.",
     "Fixed: Fire alarm certificate addresses now appear in the Properties directory straight away — previously issuing a fire cert added the address to the database but the directory page would not show it until you reloaded the app.",
