@@ -1,8 +1,11 @@
 {
-  "v": "2.4.50",
-  "build": 232,
-  "new": 1,
+  "v": "2.4.51",
+  "build": 233,
+  "new": 3,
   "changes": [
+    "Improved: Certificates and records can now only be opened by active staff accounts.",
+    "Improved: Deactivating a staff account now stops its access straight away, and a new account stays switched off until an admin adds it.",
+    "Fixed: A name with an apostrophe no longer breaks the buttons on the Staff page, and a switched-off account is now told why it cannot sign in.",
     "Changed: Service history on fire alarm certificates now shows only visits dated before that certificate.",
     "Fixed: Service history on fire alarm certificates now lists only that property — it could include other flats or houses with the same postcode.",
     "Fixed: Fire alarm service history is now in date order, newest first.",

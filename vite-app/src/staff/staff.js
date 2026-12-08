@@ -22,6 +22,23 @@ function _staffRolePerms(role, perm) {
   };
 }
 
+// Anyone can send an access request, so its text must never end up inside a script
+function _requestCard(r) {
+  return `
+    <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--warn-dim,rgba(245,158,11,0.08));border:1px solid var(--warn,#f59e0b);border-radius:var(--radius);flex-wrap:wrap;margin-bottom:8px">
+      <div style="flex:1;min-width:160px">
+        <div style="font-weight:600;font-size:13px">${patEsc(r.full_name)}</div>
+        <div style="font-size:12px;color:var(--muted)">${patEsc(r.email)}</div>
+        ${r.message ? `<div style="font-size:11px;color:var(--muted);margin-top:3px;font-style:italic">"${patEsc(r.message)}"</div>` : ''}
+        <div style="font-size:11px;color:var(--muted);margin-top:2px">${new Date(r.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-primary btn-sm" data-id="${patEsc(r.id)}" data-name="${patEsc(r.full_name)}" data-email="${patEsc(r.email)}" onclick="approveRequest(this.dataset.id,this.dataset.name,this.dataset.email)">✓ Approve</button>
+        <button class="btn btn-danger btn-sm" data-id="${patEsc(r.id)}" data-name="${patEsc(r.full_name)}" onclick="rejectRequest(this.dataset.id,this.dataset.name)">✕ Reject</button>
+      </div>
+    </div>`;
+}
+
 // ── Modal helpers ──────────────────────────────────────────────────────────
 export function showAddStaffModal() {
   document.getElementById('add-staff-name').value  = '';
@@ -70,19 +87,7 @@ export async function loadStaff() {
   const reqs    = requestsRes.data || [];
   if (reqs.length && section && list) {
     section.hidden = false;
-    list.innerHTML = reqs.map(r => `
-      <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--warn-dim,rgba(245,158,11,0.08));border:1px solid var(--warn,#f59e0b);border-radius:var(--radius);flex-wrap:wrap;margin-bottom:8px">
-        <div style="flex:1;min-width:160px">
-          <div style="font-weight:600;font-size:13px">${patEsc(r.full_name)}</div>
-          <div style="font-size:12px;color:var(--muted)">${patEsc(r.email)}</div>
-          ${r.message ? `<div style="font-size:11px;color:var(--muted);margin-top:3px;font-style:italic">"${patEsc(r.message)}"</div>` : ''}
-          <div style="font-size:11px;color:var(--muted);margin-top:2px">${new Date(r.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
-        </div>
-        <div style="display:flex;gap:8px">
-          <button class="btn btn-primary btn-sm" onclick="approveRequest('${r.id}','${patEsc(r.full_name)}','${patEsc(r.email)}')">✓ Approve</button>
-          <button class="btn btn-danger btn-sm" onclick="rejectRequest('${r.id}','${patEsc(r.full_name)}')">✕ Reject</button>
-        </div>
-      </div>`).join('');
+    list.innerHTML = reqs.map(_requestCard).join('');
   } else if (section) { section.hidden = true; }
   renderStaffList(profilesRes.data, authMap);
 }
@@ -102,7 +107,7 @@ export function renderStaffList(staff, authMap = {}) {
     const initials = (name[0] || '?').toUpperCase();
     const emailConfirmed = !!(authMap[s.id]?.email_confirmed_at);
     const unconfirmedBadge = (!emailConfirmed && !isMe)
-      ? `<span style="font-size:11px;font-weight:600;color:#b45309;background:#fef3c7;border:1px solid #f59e0b;border-radius:5px;padding:2px 7px;white-space:nowrap">⚠️ Email not confirmed</span><button class="btn btn-sm btn-primary" style="font-size:11px;padding:3px 10px" onclick="confirmStaffEmail('${s.id}','${patEsc(name)}')">✓ Confirm Email</button>`
+      ? `<span style="font-size:11px;font-weight:600;color:#b45309;background:#fef3c7;border:1px solid #f59e0b;border-radius:5px;padding:2px 7px;white-space:nowrap">⚠️ Email not confirmed</span><button class="btn btn-sm btn-primary" style="font-size:11px;padding:3px 10px" data-name="${patEsc(name)}" onclick="confirmStaffEmail('${s.id}',this.dataset.name)">✓ Confirm Email</button>`
       : '';
     const { isAdmin: sa, hasFull: sf, hasPAT: sp, hasGas: sg, hasEL: se, hasFire: sfr } = _staffRolePerms(role, perm);
     const chip = (key, label, on) => `<button type="button" class="perm-chip${on ? ' perm-chip-on' : ''}" data-key="${key}" onclick="setStaffPerm('${s.id}','${key}',this)">${label}</button>`;
@@ -116,12 +121,12 @@ export function renderStaffList(staff, authMap = {}) {
            ${chip('full', 'Full', sf && !sa)}
            ${chip('admin', 'Admin', sa)}
          </div>`;
-    const actBtns = isMe ? '' : `<button class="btn btn-sm ${active ? 'btn-secondary' : 'btn-primary'}" onclick="toggleStaffActive('${s.id}',${active})">${active ? 'Deactivate' : 'Activate'}</button><button class="btn btn-sm btn-secondary" onclick="resetStaffPassword('${s.email}','${s.id}')">🔑 Reset PW</button>`;
+    const actBtns = isMe ? '' : `<button class="btn btn-sm ${active ? 'btn-secondary' : 'btn-primary'}" onclick="toggleStaffActive('${s.id}',${active})">${active ? 'Deactivate' : 'Activate'}</button><button class="btn btn-sm btn-secondary" data-email="${patEsc(s.email)}" onclick="resetStaffPassword(this.dataset.email,'${s.id}')">🔑 Reset PW</button>`;
     return `<div style="display:flex;align-items:center;gap:14px;padding:14px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);flex-wrap:wrap">
-      <div style="width:40px;height:40px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;flex-shrink:0">${initials}</div>
+      <div style="width:40px;height:40px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;flex-shrink:0">${patEsc(initials)}</div>
       <div style="flex:1;min-width:140px">
-        <div style="font-weight:600;font-size:14px">${name}${isMe ? ' <span style="font-size:11px;color:var(--muted)">(you)</span>' : ''}</div>
-        <div style="font-size:12px;color:var(--muted)">${s.email || ''}</div>
+        <div style="font-weight:600;font-size:14px">${patEsc(name)}${isMe ? ' <span style="font-size:11px;color:var(--muted)">(you)</span>' : ''}</div>
+        <div style="font-size:12px;color:var(--muted)">${patEsc(s.email)}</div>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${unconfirmedBadge}${permsHTML}${actBtns}</div>
     </div>`;
@@ -254,19 +259,7 @@ export async function loadPendingRequests() {
   const { data, error } = await sb.from('staff_requests').select('*').eq('status', 'pending').order('created_at');
   if (error || !data || !data.length) { section && (section.hidden = true); return; }
   section && (section.hidden = false);
-  list.innerHTML = data.map(r => `
-    <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--warn-dim,rgba(245,158,11,0.08));border:1px solid var(--warn,#f59e0b);border-radius:var(--radius);flex-wrap:wrap;margin-bottom:8px">
-      <div style="flex:1;min-width:160px">
-        <div style="font-weight:600;font-size:13px">${patEsc(r.full_name)}</div>
-        <div style="font-size:12px;color:var(--muted)">${patEsc(r.email)}</div>
-        ${r.message ? `<div style="font-size:11px;color:var(--muted);margin-top:3px;font-style:italic">"${patEsc(r.message)}"</div>` : ''}
-        <div style="font-size:11px;color:var(--muted);margin-top:2px">${new Date(r.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
-      </div>
-      <div style="display:flex;gap:8px">
-        <button class="btn btn-primary btn-sm" onclick="approveRequest('${r.id}','${patEsc(r.full_name)}','${patEsc(r.email)}')">✓ Approve</button>
-        <button class="btn btn-danger btn-sm" onclick="rejectRequest('${r.id}','${patEsc(r.full_name)}')">✕ Reject</button>
-      </div>
-    </div>`).join('');
+  list.innerHTML = data.map(_requestCard).join('');
 }
 
 export function approveRequest(requestId, name, email) {

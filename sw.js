@@ -1,4 +1,4 @@
-const CACHE = 'ohm-certs-v219';
+const CACHE = 'ohm-certs-v220';
 const SHELL = ['/certificates/', '/certificates/index.html'];
 
 self.addEventListener('install', e => {

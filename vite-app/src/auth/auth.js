@@ -100,22 +100,21 @@ export async function onLogin(user) {
   document.getElementById('app').style.display = 'flex';
   _restoreDesktopSidebar();
   _refreshSyncBadge();
-  const { syncQueue } = await import('../lib/offline.js');
-  if (navigator.onLine) syncQueue();
 
   const { data: profile } = await sb.from('profiles').select('*').eq('id', user.id).single();
   state.currentProfile = profile ?? { id: user.id, email: user.email, full_name: user.email, role: 'engineer' };
 
   if (state.currentProfile.is_active === false) {
-    document.getElementById('auth-screen').classList.remove('gone');
-    document.getElementById('app').classList.remove('visible');
-    document.getElementById('app').style.display = 'none';
-    const err = document.getElementById('login-err');
-    if (err) { err.textContent = 'Your account has been deactivated. Contact your administrator.'; err.classList.add('on'); }
+    // Sign-out clears the sign-in screen's message, so show ours afterwards
     await sb.auth.signOut();
-    state.currentUser = null; state.currentProfile = null;
+    onLogout();
+    showAuthError('This account is switched off. Ask your administrator to activate it.');
     return;
   }
+
+  // Only after the check: a refused upload would discard what was saved offline
+  const { syncQueue } = await import('../lib/offline.js');
+  if (navigator.onLine) syncQueue();
 
   const name = state.currentProfile.full_name ?? state.currentProfile.email ?? 'User';
   document.getElementById('user-name-display').textContent = name;
