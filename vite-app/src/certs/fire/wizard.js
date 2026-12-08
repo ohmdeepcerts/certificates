@@ -3,7 +3,7 @@ import { state, isAdmin } from '../../lib/state.js';
 import { toast, showOverlay, hideOverlay, confirm2, _softDelete, _deleteCert, esc, _addrColor, _addrInitials, _ibtn } from '../../lib/utils.js';
 import { getSetting } from '../../lib/settings.js';
 import { navigate } from '../../nav/navigation.js';
-import { buildCertRefSeq, _pcScore, _refAddrPart } from '../_core/refgen.js';
+import { buildCertRefSeq, NO_NUMBER, _pcScore, _refAddrPart } from '../_core/refgen.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { attachFireFieldAC } from '../../directory/directory.js';
 import { fireBuildCertHTML } from './pdf.js';
@@ -197,10 +197,6 @@ function _addMonths(dateStr, months) {
   return d.getDate().toString().padStart(2,'0')+'/'+(d.getMonth()+1).toString().padStart(2,'0')+'/'+d.getFullYear();
 }
 
-function genRef(type) {
-  return (type||'FA') + '-' + new Date().getFullYear() + '-' + (Math.floor(Math.random()*90000)+10000);
-}
-
 export function startNewFire() {
   _fireDirty = false;
   var _prevSaved = null;
@@ -315,7 +311,7 @@ export function fireUpdateSubtitle() {
   } else if (_w.baseRef) {
     hs.textContent = (_w.certType||'FA') + ' · ' + _w.baseRef + ' · Awaiting address…';
   } else if (_w.certType) {
-    hs.textContent = _w.certType + ' · Reserving ref…';
+    hs.textContent = _w.certType + (navigator.onLine ? ' · Reserving ref…' : ' · Number given on upload');
   } else { hs.textContent = _isComm() ? 'BS 5839-1 Fire Alarm' : 'BS 5839-6 Fire Alarm'; }
 }
 
@@ -986,7 +982,7 @@ export function fireRenderStep() {
       }
     });
     // Trigger ref reservation on step 1 when address is filled
-    if (!_w.baseRef && _w.premAddr1 && _w.premPostcode) {
+    if (!_w.baseRef && _w.premAddr1 && _w.premPostcode && navigator.onLine) {
       buildCertRefSeq([_w.premAddr1, _w.premAddr2, _w.premAddr3].filter(Boolean).join(', '), _w.premPostcode, 'fire').then(r => {
         _w.baseRef = r.baseRef; _w.ref = r.ref; fireUpdateSubtitle(); fireRenderStep();
       }).catch(() => {});
@@ -1488,41 +1484,45 @@ export async function fireSave() {
   if (!navigator.onLine) {
     var _ofRec = Object.assign({}, _w, { savedAt: new Date().toISOString() });
     delete _ofRec._editId; delete _ofRec.step;
+    if (!isEdit) { _ofRec.ref = ''; _ofRec.baseRef = ''; }   // numbered when it uploads
     var _ofAddr = [_w.premAddr1, _w.premAddr2, _w.premAddr3, _w.premPostcode].filter(Boolean).join(', ');
     var _ofRow = { ref_number: null, base_ref: null, cert_type: _ofRec.certType || null, premises_address: _ofAddr || null, test_date: _ofRec.testDate || null, outcome: _ofRec.outcome || null, updated_at: new Date().toISOString(), data: _ofRec };
     await idbEnqueue({ type: 'fire_upsert', form: _ofRow, supabaseId: isEdit ? _w._editId : null, userId: state.currentUser.id, ts: Date.now() });
     refreshSyncBadge();
     _fireDirty = false;
     try { localStorage.removeItem('fire_autosave'); } catch(e) {}
-    toast('Saved offline — will sync when back online', 'success');
+    toast(isEdit ? 'Saved offline — will sync when back online' : 'Saved offline — it gets its number when it uploads', 'success');
     navigate('fire-history');
     return;
   }
   if (!isEdit && (_w.premAddr1||'').trim()) {
     try {
       var _dupCutoff = new Date(Date.now() - 365*24*60*60*1000).toISOString();
+      showOverlay('Checking…');   // also stops a second tap issuing the certificate twice
       var _dupQ = await sb.from('fire_certs')
         .select('ref_number,test_date,outcome,data')
         .ilike('premises_address', '%' + (_w.premAddr1||'').trim() + '%')
         .is('deleted_at', null)
         .gte('created_at', _dupCutoff)
         .limit(1);
+      hideOverlay();
       if (_dupQ.data && _dupQ.data.length) {
         var _dr = _dupQ.data[0]; var _drd = _dr.data || {};
         var _drNi = _drd.nextInspDate || ''; var _drDays = '';
         if (_drNi) { var _drP = _drNi.split('/'); if (_drP.length===3) { var _drD = new Date(+_drP[2],+_drP[1]-1,+_drP[0]); _drD.setHours(0,0,0,0); var _drNow = new Date(); _drNow.setHours(0,0,0,0); var _drl = Math.round((_drD-_drNow)/86400000); _drDays = _drl>0?' — still valid, '+_drl+' days remaining':' — overdue by '+Math.abs(_drl)+' days'; } }
         if (!await confirm2('A fire certificate for this address was issued in the last 12 months (' + esc(_dr.ref_number||'unknown') + ', ' + esc(_dr.test_date||'') + ', ' + esc(_dr.outcome||'') + (_drNi ? ', next due ' + esc(_drNi) + _drDays : '') + '). Issue another certificate anyway?')) return;
       }
-    } catch(e) {}
+    } catch(e) { hideOverlay(); }
   }
-  if (!isEdit && (!_w.ref || _w.ref === 'Generating…' || !_w.baseRef)) {
+  if (!isEdit) {
+    // The number shown while filling in was only a preview: the real one is chosen now
     showOverlay('Generating reference…');
     try {
       var _sa = [_w.premAddr1, _w.premAddr2, _w.premAddr3].filter(Boolean).join(', ');
       var _sr = await buildCertRefSeq(_sa, _w.premPostcode, 'fire');
       _w.ref = _sr.ref; _w.baseRef = _sr.baseRef;
-    } catch(e) { if (!_w.ref || _w.ref === 'Generating…') _w.ref = genRef(_w.certType||'FA'); }
-    hideOverlay();
+    } catch(e) { toast(NO_NUMBER, 'error'); return; }
+    finally { hideOverlay(); }
   }
   var rec = Object.assign({}, _w, { savedAt: new Date().toISOString() });
   delete rec._editId; delete rec.step;

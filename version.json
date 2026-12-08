@@ -1,8 +1,13 @@
 {
-  "v": "2.4.52",
-  "build": 234,
-  "new": 4,
+  "v": "2.4.53",
+  "build": 235,
+  "new": 5,
   "changes": [
+    "Fixed: A certificate saved without signal now gets its number when it uploads, so it can no longer repeat an earlier number.",
+    "Fixed: If the app cannot check which numbers are already used, it now asks you to try again instead of giving a number that may be taken.",
+    "Fixed: Completing a saved PAT draft now gives it the next free number, even if the draft showed an older number or none.",
+    "Fixed: Emergency lighting and fire alarm certificates now take their number when you issue them, not when you start filling them in.",
+    "Fixed: Tapping the button twice no longer issues the same PAT or fire alarm certificate twice.",
     "Fixed: A certificate saved offline is no longer lost if it fails to upload — it now stays on your device until it has really been saved.",
     "New: If an offline certificate cannot be uploaded, a red \"not uploaded\" button shows how many are waiting. Tap it to try again.",
     "Fixed: A PAT certificate completed while offline now arrives as completed, and saving it more than once no longer makes copies.",

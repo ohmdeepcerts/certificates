@@ -4,7 +4,7 @@
 import { sb } from '../../lib/supabase.js';
 import { getSetting } from '../../lib/settings.js';
 import { toast, showOverlay, hideOverlay, openModal, closeModal, _softDelete, confirm2 } from '../../lib/utils.js';
-import { buildCertRefSeq } from '../_core/refgen.js';
+import { buildCertRefSeq, NO_NUMBER } from '../_core/refgen.js';
 import { state } from '../../lib/state.js';
 import { idbEnqueue, idbPatchById, refreshSyncBadge } from '../../lib/offline.js';
 import { navigate } from '../../nav/navigation.js';
@@ -16,6 +16,7 @@ import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 export let patApps = [];
 export let patCurrentBaseRef = '';
 let _offlineQueueId = null;
+let _serialLookup = null;
 let autoCapEnabled = localStorage.getItem('ohm_autocap') !== 'off';
 let _patDirProps = null;
 
@@ -78,14 +79,16 @@ export function updatePatRef() {
   const yy = String(new Date().getFullYear()).slice(-2);
   const score = _pcScore(pc || _extractPC(addr));
   const addrPart = _refAddrPart(addr);
-  const serial = state._cachedNextPATSerial || startN;
-  el.value = `${prefix}${serial}${yy}${score} / ${addrPart}`;
-  if (!state._cachedNextPATSerial && !state.editingPATId) {
-    buildCertRefSeq(addr, pc, 'pat').then(({ baseRef }) => {
+  // Never show a made-up number: the field stays empty until the next free one is known
+  const serial = state._cachedNextPATSerial;
+  el.placeholder = navigator.onLine ? 'Generating…' : 'Number given on upload';
+  el.value = serial ? `${prefix}${serial}${yy}${score} / ${addrPart}` : '';
+  if (!serial && navigator.onLine && !_serialLookup) {
+    _serialLookup = buildCertRefSeq(addr, pc, 'pat').then(({ baseRef }) => {
       const n = parseInt((baseRef || '').replace(/[^0-9]/g, '')) || startN;
       state._cachedNextPATSerial = n;
       updatePatRef();
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { _serialLookup = null; });
   }
   doPatPreview();
 }
@@ -238,7 +241,9 @@ export function populatePATForm(r) {
   patCurrentBaseRef = r.base_ref || (r.ref_number || '').split(' / ')[0].replace(/\d+$/, '').trim();
   const refEl = patGe('pat-ref');
   refEl.value = r.ref_number || '';
-  refEl.dataset.manual = 'true';
+  // A draft's automatic number was only a preview, so completing it takes the next free one
+  const preview = r.status !== 'completed' && (!r.ref_number || new RegExp(`^${_refSettings('pat').prefix}\\d+( / |$)`).test(r.ref_number));
+  refEl.dataset.manual = preview ? 'false' : 'true';
   patGe('pat-status').value = r.status || 'draft';
   patGe('pat-date').value = r.test_date || '';
   const firstNext = (r.appliances && r.appliances[0]) ? r.appliances[0].nextTest || r.appliances[0].next_test : '';
@@ -334,7 +339,7 @@ export async function newPAT() {
   patGe('pat-app-body').innerHTML = '';
   patCurrentBaseRef = '';
   const refEl = patGe('pat-ref');
-  if (refEl) { refEl.dataset.manual = 'false'; refEl.value = ''; }
+  if (refEl) { refEl.dataset.manual = 'false'; refEl.value = ''; refEl.placeholder = 'Generating…'; }
   addPATRow(); addPATRow();
   _syncAutoCapBtn();
   // Attach address autocomplete (directory + Ideal Postcodes) to property address field
@@ -462,10 +467,11 @@ export async function savePAT() {
   }
   if (!navigator.onLine) {
     const existingId = state.editingPATId && state.editingPATId !== '__offline__' ? state.editingPATId : null;
+    const manualRef = patGe('pat-ref').dataset.manual === 'true' && !!d.ref_number;
     // A new report saved again updates its queued copy — a second copy would upload as a duplicate report
-    const updated = state.editingPATId === '__offline__' && _offlineQueueId != null && await idbPatchById(_offlineQueueId, { form: d });
+    const updated = state.editingPATId === '__offline__' && _offlineQueueId != null && await idbPatchById(_offlineQueueId, { form: d, manualRef });
     if (!updated) {
-      const localId = await idbEnqueue({ type: 'pat_upsert', form: d, supabaseId: existingId, userId: state.currentUser.id, ts: Date.now() });
+      const localId = await idbEnqueue({ type: 'pat_upsert', form: d, manualRef, supabaseId: existingId, userId: state.currentUser.id, ts: Date.now() });
       if (!existingId) { state.editingPATId = '__offline__'; _offlineQueueId = localId; }
     }
     refreshSyncBadge();
@@ -477,6 +483,13 @@ export async function savePAT() {
   if (state.editingPATId && state.editingPATId !== '__offline__') {
     ({ error: err } = await sb.from('pat_reports').update({ ...d, updated_at: new Date().toISOString() }).eq('id', state.editingPATId));
   } else {
+    // Completed offline and saved again once back online: this copy needs a number of its own
+    if (d.status === 'completed' && !d.ref_number) {
+      try {
+        const next = await buildCertRefSeq(d.property_address, (patGv('pat-postcode') || '').trim(), 'pat');
+        d.ref_number = patGe('pat-ref').value = next.ref; d.base_ref = patCurrentBaseRef = next.baseRef;
+      } catch { hideOverlay(); toast(NO_NUMBER, 'error'); return; }
+    }
     const { data: created, error: e } = await sb.from('pat_reports').insert({ ...d, created_by: state.currentUser.id }).select().single();
     err = e; if (created) state.editingPATId = created.id;
   }
@@ -494,32 +507,45 @@ export async function completePAT() {
   if (patApps.some(function(a){ return !a.result; })) {
     if (!await confirm2('Some items have no test result selected. Continue issuing the certificate?')) return;
   }
-  if (patGe('pat-ref').dataset.manual !== 'true') {
-    const { ref: r, baseRef: b } = await buildCertRefSeq(d.property_address, (patGv('pat-postcode') || '').trim(), 'pat');
-    patGe('pat-ref').value = r; patCurrentBaseRef = b;
+  const refEl = patGe('pat-ref');
+  const typed = refEl.dataset.manual === 'true' && !!refEl.value.trim();
+  // The number is chosen now, from those really used; offline it is chosen when the report uploads
+  if (!typed) {
+    refEl.value = ''; patCurrentBaseRef = '';
+    if (navigator.onLine) {
+      showOverlay('Issuing certificate…');   // also stops a second tap issuing the report twice
+      try {
+        const { ref: r, baseRef: b } = await buildCertRefSeq(d.property_address, (patGv('pat-postcode') || '').trim(), 'pat');
+        refEl.value = r; patCurrentBaseRef = b;
+      } catch { toast(NO_NUMBER, 'error'); return; }
+      finally { hideOverlay(); }
+    }
   }
   await savePAT();
   if (!state.editingPATId) { toast('Save failed', 'error'); return; }
-  const refNum = patGv('pat-ref') || d.ref_number;
+  const refNum = patGv('pat-ref');
   if (state.editingPATId === '__offline__') {
-    if (_offlineQueueId != null) await idbPatchById(_offlineQueueId, { status: 'completed', ref_number: refNum, base_ref: patCurrentBaseRef || refNum, completed_at: new Date().toISOString() });
+    if (_offlineQueueId != null) await idbPatchById(_offlineQueueId, { status: 'completed', completed_at: new Date().toISOString(), ...(typed && { ref_number: refNum, base_ref: patCurrentBaseRef || refNum }) });
     refreshSyncBadge();
-    patGe('pat-ref').value = refNum;
+    refEl.dataset.manual = 'true';
+    if (!typed) refEl.placeholder = 'Number given on upload';
     patGe('pat-status').value = 'completed';
-    patGe('pat-form-ref').textContent = refNum;
+    patGe('pat-form-ref').textContent = refNum || 'Number given on upload';
     patGe('pat-form-title').textContent = 'PAT Test';
     patGe('btn-pat-email').hidden = false;
     patGe('btn-pat-complete').disabled = true;
     patGe('btn-pat-complete2').disabled = true;
     doPatPreview();
-    toast(`Certificate queued offline: ${refNum} — will sync when online`, 'success', 5000);
+    toast(typed ? `Certificate queued offline: ${refNum} — will sync when online` : 'Saved offline — the certificate gets its number when it uploads', 'success', 6000);
     return;
   }
+  if (!navigator.onLine) { toast('Saved offline as a draft. Press Complete again when you have signal.', 'info', 6000); return; }
   showOverlay('Issuing certificate…');
   const { error } = await sb.from('pat_reports').update({ status: 'completed', ref_number: refNum, base_ref: patCurrentBaseRef || refNum, completed_at: new Date().toISOString() }).eq('id', state.editingPATId);
   hideOverlay();
   if (error) { toast('Error issuing: ' + error.message, 'error'); return; }
   patGe('pat-ref').value = refNum;
+  patGe('pat-ref').dataset.manual = 'true';   // issued: editing the report must not renumber it
   patGe('pat-status').value = 'completed';
   patGe('pat-form-ref').textContent = refNum;
   patGe('pat-form-title').textContent = 'PAT Test';

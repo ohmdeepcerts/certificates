@@ -7,7 +7,7 @@ import { getSetting } from '../../lib/settings.js';
 import { toast, showOverlay, hideOverlay, esc, confirm2 } from '../../lib/utils.js';
 import { state, isAdmin } from '../../lib/state.js';
 import { idbEnqueue, refreshSyncBadge } from '../../lib/offline.js';
-import { buildCertRefSeq, _refSettings, _pcScore, _refAddrPart, _extractPC } from '../_core/refgen.js';
+import { buildCertRefSeq, NO_NUMBER, _refSettings, _pcScore, _refAddrPart, _extractPC } from '../_core/refgen.js';
 import { navigate } from '../../nav/navigation.js';
 // Circular-safe: wizard.js imports { saveGas, completeGas, setCP12Field, toggleCP12AppRow } from here.
 // These imports are used only inside function bodies — never at module init time.
@@ -597,7 +597,9 @@ export async function completeGas() {
   const saved = await saveGas();
   if (!saved) return;
   showOverlay('Issuing certificate…');
-  const { ref: refNum, baseRef: certBaseRef } = await buildCertRefSeq(d.install_address || '', d.install_postcode, 'gas');
+  let refNum, certBaseRef;
+  try { ({ ref: refNum, baseRef: certBaseRef } = await buildCertRefSeq(d.install_address || '', d.install_postcode, 'gas')); }
+  catch { hideOverlay(); toast(NO_NUMBER, 'error'); _setGasViewMode(false); return; }   // stays a draft, unlocked for another go
   const { error } = await sb.from('gas_certs').update({ status: 'completed', ref_number: refNum, base_ref: certBaseRef, completed_at: new Date().toISOString() }).eq('id', state.editingGasId);
   hideOverlay();
   if (error) { toast('Error issuing: ' + error.message, 'error'); return; }
@@ -693,7 +695,7 @@ export function initCP12Form() {
     const ref = `${prefix}${serial}${yy}${score} / ${addrPart}`;
     setCP12Field('cert_ref', ref);
     setCP12Field('cert_ref_p2', ref);
-    if (!state.cachedNextGasSerial && !state.editingGasId) {
+    if (!state.cachedNextGasSerial && !state.editingGasId && navigator.onLine) {
       buildCertRefSeq(addr, pc, 'gas').then(({ baseRef }) => {
         const n = parseInt((baseRef || '').replace(/[^0-9]/g, '')) || startN;
         state.cachedNextGasSerial = n;

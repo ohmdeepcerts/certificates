@@ -1,6 +1,8 @@
 import { sb } from './supabase.js';
 import { state } from './state.js';
 import { toast } from './utils.js';
+import { loadAppSettings } from './settings.js';
+import { buildCertRefSeq } from '../certs/_core/refgen.js';
 
 let _idbDb = null;
 
@@ -145,6 +147,12 @@ async function _confirmed(query) {
   return data[0];
 }
 
+// A certificate saved offline is numbered as it uploads, against what is really on the server
+async function _nextRef(addr, postcode, type, ownId) {
+  if (!await loadAppSettings()) throw new Error('Could not load the numbering settings');
+  return buildCertRefSeq(addr, postcode, type, ownId);
+}
+
 // Sends one queued certificate. Throws unless the server confirmed every write.
 async function _upload(item) {
   const table = _TABLES[item.type];
@@ -159,24 +167,36 @@ async function _upload(item) {
     if (src) completion = { status: 'completed', ref_number: src.ref_number, base_ref: src.base_ref, completed_at: item.completed_at ?? d.completed_at };
     delete d.status; delete d.completed_at; delete d.ref_number; delete d.base_ref;
   }
-  // An empty reference must not wipe the one on the server (offline fire saves send none)
+  // An empty reference must not wipe the one on the server (offline fire edits send none)
   if (d.ref_number == null) delete d.ref_number;
   if (d.base_ref == null) delete d.base_ref;
 
-  const update = (id, fields) => _confirmed(sb.from(table).update(fields).eq('id', id).select('id'));
+  const isNew = !item.supabaseId || !!item.newId;   // saved offline as a new certificate
+  let id = item.supabaseId;
+  // Pick a new record's id before sending it, so a retry after a lost reply cannot add a second copy
+  const newId = id ? null : item.newId ?? crypto.randomUUID?.();
+  if (newId && !item.newId) await idbPatchById(item.localId, { newId });
+
+  // EL and fire certificates are issued as they are saved, so a new one is numbered here
+  if (isNew && (item.type === 'el_upsert' || item.type === 'fire_upsert')) {
+    const c = d.data ?? {};
+    const addr = [c.premAddr1, c.premAddr2, c.premAddr3].filter(Boolean).join(', ');
+    const { ref, baseRef } = await _nextRef(addr, c.premPostcode, item.type === 'el_upsert' ? 'el' : 'fire', id || newId);
+    d.ref_number = ref;
+    d.data = { ...c, ref, baseRef };
+    if (item.type === 'fire_upsert') d.base_ref = baseRef;
+  }
+
+  const update = (rowId, fields) => _confirmed(sb.from(table).update(fields).eq('id', rowId).select('id'));
   // Like an online edit, this never changes who created a certificate or whether it is issued
-  const edit = id => {
+  const edit = rowId => {
     const { created_by, status, ...fields } = d;
-    return update(id, { ...fields, updated_at: new Date().toISOString() });
+    return update(rowId, { ...fields, updated_at: new Date().toISOString() });
   };
 
-  let id = item.supabaseId;
   if (id) {
     await edit(id);
   } else {
-    // Pick the new record's id before sending it, so a retry after a lost reply cannot add a second copy
-    const newId = item.newId ?? crypto.randomUUID?.();
-    if (newId && !item.newId) await idbPatchById(item.localId, { newId });
     try {
       ({ id } = await _confirmed(sb.from(table).insert({ ...d, ...(newId && { id: newId }), created_by: item.userId }).select('id')));
     } catch (e) {
@@ -184,10 +204,19 @@ async function _upload(item) {
       await edit(newId);
       id = newId;
     }
-    await idbPatchById(item.localId, { supabaseId: id });   // a retry updates, never inserts again
+    await idbPatchById(item.localId, { supabaseId: id, newId: id });   // a retry updates, never inserts again
   }
 
-  if (completion) await update(id, completion);
+  if (completion) {
+    // A new report is numbered as it is issued, unless the engineer typed a number
+    if (isNew && !(item.manualRef && completion.ref_number)) {
+      const { ref, baseRef } = await _nextRef(d.property_address, '', 'pat', id);
+      Object.assign(completion, { ref_number: ref, base_ref: baseRef });
+    } else if (!completion.ref_number) {
+      delete completion.ref_number; delete completion.base_ref;
+    }
+    await update(id, completion);
+  }
 }
 
 export async function syncQueue() {

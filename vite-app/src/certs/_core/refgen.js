@@ -64,38 +64,33 @@ export function buildCertRef(fullAddress, postcode, type = 'gas') {
   return `${prefix}${startN}${yy}${score} / ${addrPart}`;
 }
 
-export async function buildCertRefSeq(addr, postcode, type = 'gas') {
+export const NO_NUMBER = 'Could not check the next certificate number. Check your signal and try again.';
+
+// The next free number. Throws if the numbers already used cannot be read: a guess would repeat one.
+// ownId: the record being numbered, so that retrying its upload gives it the same number again.
+export async function buildCertRefSeq(addr, postcode, type = 'gas', ownId = null) {
   const { prefix, startN } = _refSettings(type);
   const yy = String(new Date().getFullYear()).slice(-2);
   const pc = postcode || _extractPC(addr);
   const score = _pcScore(pc);
   const addrPart = _refAddrPart(addr ?? '');
   const table = type === 'pat' ? 'pat_reports' : type === 'el' ? 'el_certs' : type === 'fire' ? 'fire_certs' : 'gas_certs';
+  const columns = type === 'el' ? 'id, base:data->>baseRef' : 'id, base:base_ref';
 
-  try {
-    let allNums;
-    if (type === 'el') {
-      const { data } = await sb.from(table).select('data');
-      allNums = (data ?? []).map(r => {
-        const br = ((r.data?.baseRef) ?? '').trim();
-        const m = br.match(/^[A-Za-z]+(\d+)$/);
-        if (!m) return 0;
-        const n = parseInt(m[1]);
-        return n <= 99999 ? n : 0;
-      });
-    } else {
-      const { data } = await sb.from(table).select('base_ref').not('base_ref', 'is', null);
-      allNums = (data ?? []).map(r => {
-        const m = (r.base_ref ?? '').trim().match(/^[A-Za-z]+(\d+)$/);
-        if (!m) return 0;
-        const n = parseInt(m[1]);
-        return n <= 9999 ? n : 0;
-      });
-    }
-    const maxN = Math.max(startN - 1, ...allNums);
-    const nextN = maxN + 1;
-    return { ref: `${prefix}${nextN}${yy}${score} / ${addrPart}`, baseRef: `${prefix}${nextN}` };
-  } catch {
-    return { ref: `${prefix}${startN}${yy}${score} / ${addrPart}`, baseRef: `${prefix}${startN}` };
+  const rows = [];
+  for (let from = 0; ; from += 1000) {   // the server returns at most 1000 rows at a time
+    const { data, error } = await sb.from(table).select(columns).order('id').range(from, from + 999);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < 1000) break;
   }
+  const limit = type === 'el' ? 99999 : 9999;
+  const numberOf = r => {
+    const n = parseInt((r?.base ?? '').trim().match(/^[A-Za-z]+(\d+)$/)?.[1] ?? 0);
+    return n <= limit ? n : 0;
+  };
+  const others = rows.filter(r => r.id !== ownId).map(numberOf);
+  const own = numberOf(rows.find(r => r.id === ownId));
+  const nextN = own && !others.includes(own) ? own : Math.max(startN - 1, ...others) + 1;
+  return { ref: `${prefix}${nextN}${yy}${score} / ${addrPart}`, baseRef: `${prefix}${nextN}` };
 }

@@ -2,9 +2,11 @@ import { sb } from './supabase.js';
 import { state } from './state.js';
 
 export async function loadAppSettings() {
-  const { data } = await sb.from('app_config').select('key,value');
+  const { data, error } = await sb.from('app_config').select('key,value');
+  if (error) return false;   // keep what was loaded before
   state.appSettings = {};
-  if (data) data.forEach(r => (state.appSettings[r.key] = r.value));
+  data.forEach(r => (state.appSettings[r.key] = r.value));
+  return true;
 }
 
 export function getSetting(key, def = '') {

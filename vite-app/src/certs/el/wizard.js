@@ -4,7 +4,7 @@ import { toast, showOverlay, hideOverlay, confirm2, _softDelete, _deleteCert, es
 import { idbEnqueue, refreshSyncBadge } from '../../lib/offline.js';
 import { getSetting } from '../../lib/settings.js';
 import { navigate } from '../../nav/navigation.js';
-import { buildCertRefSeq, _pcScore, _refAddrPart } from '../_core/refgen.js';
+import { buildCertRefSeq, NO_NUMBER, _pcScore, _refAddrPart } from '../_core/refgen.js';
 import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
@@ -35,11 +35,6 @@ function _ibtn(label, icon, onclick, danger = false) {
 function todayStr() {
   var d = new Date();
   return d.getDate().toString().padStart(2,'0')+'/'+(d.getMonth()+1).toString().padStart(2,'0')+'/'+d.getFullYear();
-}
-
-function genRef(type) {
-  var n = Math.floor(Math.random()*90000)+10000;
-  return type+'-'+new Date().getFullYear()+'-'+n;
 }
 
 export function startNewEL() {
@@ -106,7 +101,7 @@ export function elUpdateSubtitle() {
   } else if (_w.baseRef) {
     hs.textContent = (_w.certType||'EL') + ' · ' + _w.baseRef + ' · Awaiting address…';
   } else if (_w.certType) {
-    hs.textContent = _w.certType + ' · Reserving ref…';
+    hs.textContent = _w.certType + (navigator.onLine ? ' · Reserving ref…' : ' · Number given on upload');
   } else { hs.textContent = 'BS 5266-1 Emergency Lighting'; }
 }
 
@@ -671,25 +666,29 @@ export function elBack() {
   _w.step = prevStep; elRenderStep();
 }
 
-async function buildCertRefSeqSafe(addr, pc) {
-  try { return await buildCertRefSeq(addr, pc, 'el'); }
-  catch(e) { return { ref: genRef(_w.certType||'EL'), baseRef: '' }; }
-}
-
 export async function elSave() {
   var isEdit = !!_w._editId; var editId = _w._editId || null;
   if (!(_w.engineerName||'').trim()) {
     toast('Engineer name is required — go back to the Engineer step', 'error');
     _w.step = 12; elRenderStep(); return;
   }
-  if (!isEdit && (!_w.ref || _w.ref === 'Generating…' || !_w.baseRef)) {
-    showOverlay('Generating reference…');
-    try {
-      var _sa = [_w.premAddr1,_w.premAddr2,_w.premAddr3].filter(Boolean).join(', ');
-      var _sr = await buildCertRefSeq(_sa, _w.premPostcode, 'el');
-      _w.ref = _sr.ref; _w.baseRef = _sr.baseRef;
-    } catch(e) { if (!_w.ref || _w.ref === 'Generating…') _w.ref = genRef(_w.certType||'EL'); }
-    hideOverlay();
+  var _elHasFails = Array.isArray(_w.lumRows) && _w.lumRows.some(function(r){ return r.result==='FAIL'; });
+  if (_elHasFails && (_w.outcome||'').toUpperCase() === 'SATISFACTORY') {
+    if (!await confirm2('This certificate has FAIL luminaire results but the outcome is SATISFACTORY — issue anyway?')) return;
+  }
+  if (!isEdit) {
+    // The number shown while filling in was only a preview. The real one is chosen now, from those
+    // really used; offline it is chosen when the certificate uploads.
+    _w.ref = ''; _w.baseRef = '';
+    if (navigator.onLine) {
+      showOverlay('Generating reference…');
+      try {
+        var _sa = [_w.premAddr1,_w.premAddr2,_w.premAddr3].filter(Boolean).join(', ');
+        var _sr = await buildCertRefSeq(_sa, _w.premPostcode, 'el');
+        _w.ref = _sr.ref; _w.baseRef = _sr.baseRef;
+      } catch(e) { toast(NO_NUMBER, 'error'); return; }
+      finally { hideOverlay(); }
+    }
   }
   elSyncObs();
   var rec = Object.assign({}, _w, { savedAt: new Date().toISOString() });
@@ -702,16 +701,12 @@ export async function elSave() {
     ref_number: rec.ref||null, cert_type: rec.certType||null, premises_name: rec.premisesName||null,
     test_date: rec.testDate||null, outcome: rec.outcome||null, updated_at: new Date().toISOString(), data: rec
   };
-  var _elHasFails = Array.isArray(_w.lumRows) && _w.lumRows.some(function(r){ return r.result==='FAIL'; });
-  if (_elHasFails && (_w.outcome||'').toUpperCase() === 'SATISFACTORY') {
-    if (!await confirm2('This certificate has FAIL luminaire results but the outcome is SATISFACTORY — issue anyway?')) return;
-  }
   if (!navigator.onLine) {
     row.created_by = state.currentUser.id;
     await idbEnqueue({type:'el_upsert', form: row, supabaseId: editId||null, userId: state.currentUser.id, ts: Date.now()});
     refreshSyncBadge();
     _elDirty = false; try { localStorage.removeItem('el_autosave'); } catch(e) {}
-    toast('Saved offline — will sync when online','success'); navigate('el-history'); return;
+    toast(isEdit ? 'Saved offline — will sync when online' : 'Saved offline — it gets its number when it uploads','success'); navigate('el-history'); return;
   }
   showOverlay(isEdit ? 'Updating…' : 'Issuing certificate…');
   var savedId, err;
