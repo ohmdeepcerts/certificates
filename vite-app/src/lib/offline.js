@@ -28,11 +28,19 @@ export async function idbEnqueue(item) {
   });
 }
 
-export async function idbRemove(localId) {
+// What an upload sends — tells whether a queued certificate was saved again meanwhile
+const _contents = i => JSON.stringify([i.form, i.status, i.ref_number, i.base_ref, i.completed_at]);
+
+// Removes an uploaded item, unless it was saved again while its upload was running
+async function _idbRemoveUploaded(item) {
   const db = await _getIDB();
   return new Promise((res, rej) => {
-    const tx = db.transaction('queue', 'readwrite');
-    tx.objectStore('queue').delete(localId);
+    const tx    = db.transaction('queue', 'readwrite');
+    const store = tx.objectStore('queue');
+    const req   = store.get(item.localId);
+    req.onsuccess = () => {
+      if (req.result && _contents(req.result) === _contents(item)) store.delete(item.localId);
+    };
     tx.oncomplete = res;
     tx.onerror    = e => rej(e.target.error);
   });
@@ -55,8 +63,8 @@ export async function idbPatchById(localId, fields) {
     const req   = store.get(localId);
     req.onsuccess = e => {
       const v = e.target.result;
-      if (v) { const u = store.put({ ...v, ...fields }); u.onsuccess = res; u.onerror = e => rej(e.target.error); }
-      else res();
+      if (v) { const u = store.put({ ...v, ...fields }); u.onsuccess = () => res(true); u.onerror = e => rej(e.target.error); }
+      else res(false);
     };
     req.onerror = e => rej(e.target.error);
   });
@@ -90,17 +98,21 @@ export function setOfflinePills(offline) {
   }
 }
 
-export function setSyncBadge(pending, total, syncing) {
+export function setSyncBadge(pending, total, syncing, failed = 0) {
   const el = document.getElementById('sync-badge');
   if (!el) return;
   clearTimeout(_syncBadgeTimer);
+  const waiting = !syncing && pending > 0;
+  el.onclick = waiting ? () => syncQueue() : null;
+  el.title = waiting ? 'Saved on this device only. Tap to upload.' : '';
+  el.style.cursor = waiting ? 'pointer' : '';
   if (syncing) {
     el.className = 'sync-badge syncing';
     el.innerHTML = `<span class="sync-spin">↑</span> ${total - pending}/${total} synced`;
     el.style.display = 'flex';
   } else if (pending > 0) {
-    el.className = 'sync-badge pending';
-    el.innerHTML = `↑ ${pending} pending`;
+    el.className = failed ? 'sync-badge failed' : 'sync-badge pending';
+    el.innerHTML = failed ? `⚠ ${pending} not uploaded · Retry` : `↑ ${pending} pending`;
     el.style.display = 'flex';
   } else if (total > 0) {
     el.className = 'sync-badge done';
@@ -122,63 +134,102 @@ export async function refreshSyncBadge() {
 // ── Sync queue processor ───────────────────────────────────────────────────
 let _syncing = false;
 
+const _TABLES = { pat_upsert: 'pat_reports', el_upsert: 'el_certs', gas_upsert: 'gas_certs', fire_upsert: 'fire_certs' };
+
+// supabase-js does not throw on a refused write — it returns { error } — and a write blocked by
+// row-level security can change nothing without any error. Only a returned row counts as saved.
+async function _confirmed(query) {
+  const { data, error } = await query;
+  if (error) throw error;
+  if (!data?.length) throw new Error('The server did not save the record');
+  return data[0];
+}
+
+// Sends one queued certificate. Throws unless the server confirmed every write.
+async function _upload(item) {
+  const table = _TABLES[item.type];
+  if (!table) throw new Error('Unknown queued item: ' + item.type);
+  const d = { ...item.form };
+
+  // A PAT report is issued by a second write. "Complete" pressed offline is noted on the item
+  // itself; an edit of an already completed report says so in the form.
+  let completion = null;
+  if (item.type === 'pat_upsert') {
+    const src = d.status === 'completed' ? d : item.status === 'completed' ? item : null;
+    if (src) completion = { status: 'completed', ref_number: src.ref_number, base_ref: src.base_ref, completed_at: item.completed_at ?? d.completed_at };
+    delete d.status; delete d.completed_at; delete d.ref_number; delete d.base_ref;
+  }
+  // An empty reference must not wipe the one on the server (offline fire saves send none)
+  if (d.ref_number == null) delete d.ref_number;
+  if (d.base_ref == null) delete d.base_ref;
+
+  const update = (id, fields) => _confirmed(sb.from(table).update(fields).eq('id', id).select('id'));
+  // Like an online edit, this never changes who created a certificate or whether it is issued
+  const edit = id => {
+    const { created_by, status, ...fields } = d;
+    return update(id, { ...fields, updated_at: new Date().toISOString() });
+  };
+
+  let id = item.supabaseId;
+  if (id) {
+    await edit(id);
+  } else {
+    // Pick the new record's id before sending it, so a retry after a lost reply cannot add a second copy
+    const newId = item.newId ?? crypto.randomUUID?.();
+    if (newId && !item.newId) await idbPatchById(item.localId, { newId });
+    try {
+      ({ id } = await _confirmed(sb.from(table).insert({ ...d, ...(newId && { id: newId }), created_by: item.userId }).select('id')));
+    } catch (e) {
+      if (!newId || e.code !== '23505') throw e;   // 23505: an earlier attempt already added it
+      await edit(newId);
+      id = newId;
+    }
+    await idbPatchById(item.localId, { supabaseId: id });   // a retry updates, never inserts again
+  }
+
+  if (completion) await update(id, completion);
+}
+
 export async function syncQueue() {
-  if (_syncing || !navigator.onLine) return;
+  if (_syncing || !state.currentUser) return;
+  if (!navigator.onLine) return refreshSyncBadge();
   _syncing = true;
+  const userId = state.currentUser.id;
   try {
     const items = await idbGetAll();
-    if (!items.length) { setSyncBadge(0, 0, false); _syncing = false; return; }
+    if (!items.length) { setSyncBadge(0, 0, false); return; }
     const total = items.length;
-    let done = 0;
-    setSyncBadge(total - done, total, true);
+    let done = 0, failed = 0, otherAccount = false;
+    const held = new Set();
+    setSyncBadge(total, total, true);
 
     for (const item of items) {
+      if (!navigator.onLine) break;
+      // After a failed save, later saves of the same certificate wait, so an older one never lands on top
+      const cert = item.supabaseId ? `${item.type}:${item.supabaseId}` : null;
+      if (held.has(cert)) { failed++; continue; }
       try {
-        if (item.type === 'pat_upsert') {
-          const d = { ...item.form };
-          const completed = d.status === 'completed';
-          const completedAt = d.completed_at;
-          const refNum = d.ref_number;
-          const baseRef = d.base_ref;
-          delete d.status; delete d.completed_at; delete d.ref_number; delete d.base_ref;
-          if (item.supabaseId) {
-            await sb.from('pat_reports').update({ ...d, updated_at: new Date().toISOString() }).eq('id', item.supabaseId);
-            if (completed) await sb.from('pat_reports').update({ status: 'completed', ref_number: refNum, base_ref: baseRef, completed_at: completedAt }).eq('id', item.supabaseId);
-          } else {
-            const { data: created } = await sb.from('pat_reports').insert({ ...d, created_by: item.userId }).select().single();
-            if (created && completed) await sb.from('pat_reports').update({ status: 'completed', ref_number: refNum, base_ref: baseRef, completed_at: completedAt }).eq('id', created.id);
-          }
-        } else if (item.type === 'el_upsert') {
-          const d = { ...item.form };
-          if (item.supabaseId) {
-            await sb.from('el_certs').update({ ...d, updated_at: new Date().toISOString() }).eq('id', item.supabaseId);
-          } else {
-            await sb.from('el_certs').insert({ ...d, created_by: item.userId }).select().single();
-          }
-        } else if (item.type === 'gas_upsert') {
-          const d = { ...item.form };
-          if (item.supabaseId) {
-            await sb.from('gas_certs').update({ ...d, updated_at: new Date().toISOString() }).eq('id', item.supabaseId);
-          } else {
-            await sb.from('gas_certs').insert({ ...d, created_by: item.userId }).select().single();
-          }
-        } else if (item.type === 'fire_upsert') {
-          const d = { ...item.form };
-          if (item.supabaseId) {
-            await sb.from('fire_certs').update({ ...d, updated_at: new Date().toISOString() }).eq('id', item.supabaseId);
-          } else {
-            await sb.from('fire_certs').insert({ ...d, created_by: item.userId }).select().single();
-          }
-        }
-        await idbRemove(item.localId);
-        done++;
-        setSyncBadge(total - done, total, done < total);
-      } catch { break; }
+        await _upload(item);
+        await _idbRemoveUploaded(item);
+        setSyncBadge(total - ++done, total, true);
+      } catch (e) {
+        failed++;
+        if (cert) held.add(cert);
+        if (item.userId !== userId) otherAccount = true;
+        console.warn('Offline certificate not uploaded, kept on this device:', item.type, e);
+      }
     }
 
     const remaining = await idbGetAll();
-    setSyncBadge(remaining.length, total, false);
     if (!remaining.length) _lastSyncTime = Date.now();
-  } catch {}
-  _syncing = false;
+    setSyncBadge(remaining.length, total, false, failed);
+    if (failed) {
+      const hint = otherAccount ? 'Sign in with the account that saved it to upload it.' : 'Tap Retry to try again.';
+      toast(`Not uploaded: ${failed} offline certificate${failed > 1 ? 's' : ''} still saved on this device. ${hint}`, 'error');
+    }
+  } catch (e) {
+    console.warn('Offline sync stopped:', e);
+  } finally {
+    _syncing = false;
+  }
 }

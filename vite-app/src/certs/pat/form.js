@@ -462,8 +462,12 @@ export async function savePAT() {
   }
   if (!navigator.onLine) {
     const existingId = state.editingPATId && state.editingPATId !== '__offline__' ? state.editingPATId : null;
-    const localId = await idbEnqueue({ type: 'pat_upsert', form: d, supabaseId: existingId, userId: state.currentUser.id, ts: Date.now() });
-    if (!state.editingPATId) { state.editingPATId = '__offline__'; _offlineQueueId = localId; }
+    // A new report saved again updates its queued copy — a second copy would upload as a duplicate report
+    const updated = state.editingPATId === '__offline__' && _offlineQueueId != null && await idbPatchById(_offlineQueueId, { form: d });
+    if (!updated) {
+      const localId = await idbEnqueue({ type: 'pat_upsert', form: d, supabaseId: existingId, userId: state.currentUser.id, ts: Date.now() });
+      if (!existingId) { state.editingPATId = '__offline__'; _offlineQueueId = localId; }
+    }
     refreshSyncBadge();
     toast('Saved offline — will sync when online', 'success');
     return;
@@ -499,7 +503,6 @@ export async function completePAT() {
   const refNum = patGv('pat-ref') || d.ref_number;
   if (state.editingPATId === '__offline__') {
     if (_offlineQueueId != null) await idbPatchById(_offlineQueueId, { status: 'completed', ref_number: refNum, base_ref: patCurrentBaseRef || refNum, completed_at: new Date().toISOString() });
-    _offlineQueueId = null;
     refreshSyncBadge();
     patGe('pat-ref').value = refNum;
     patGe('pat-status').value = 'completed';

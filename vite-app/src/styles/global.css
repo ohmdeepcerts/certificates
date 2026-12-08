@@ -502,6 +502,7 @@ a{color:var(--accent);text-decoration:none}
 #sync-badge.pending{border-color:#f59e0b;color:#d97706;display:flex}
 #sync-badge.syncing{border-color:var(--accent);color:var(--accent);display:flex}
 #sync-badge.done{border-color:#22c55e;color:#22c55e;display:flex}
+#sync-badge.failed{border-color:#ef4444;color:#dc2626;display:flex}
 .sync-spin{display:inline-block;animation:_syncSpin .7s linear infinite}
 
 /* ====== DASHBOARD v2 ====== */

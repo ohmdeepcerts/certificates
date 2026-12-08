@@ -112,9 +112,9 @@ export async function onLogin(user) {
     return;
   }
 
-  // Only after the check: a refused upload would discard what was saved offline
+  // After the check, as a switched-off account's uploads are refused. Offline, this just shows what is waiting.
   const { syncQueue } = await import('../lib/offline.js');
-  if (navigator.onLine) syncQueue();
+  syncQueue();
 
   const name = state.currentProfile.full_name ?? state.currentProfile.email ?? 'User';
   document.getElementById('user-name-display').textContent = name;

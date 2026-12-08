@@ -1,8 +1,12 @@
 {
-  "v": "2.4.51",
-  "build": 233,
-  "new": 3,
+  "v": "2.4.52",
+  "build": 234,
+  "new": 4,
   "changes": [
+    "Fixed: A certificate saved offline is no longer lost if it fails to upload — it now stays on your device until it has really been saved.",
+    "New: If an offline certificate cannot be uploaded, a red \"not uploaded\" button shows how many are waiting. Tap it to try again.",
+    "Fixed: A PAT certificate completed while offline now arrives as completed, and saving it more than once no longer makes copies.",
+    "Fixed: Editing a certificate while offline no longer removes a fire alarm reference number or turns an issued gas certificate back into a draft.",
     "Improved: Certificates and records can now only be opened by active staff accounts.",
     "Improved: Deactivating a staff account now stops its access straight away, and a new account stays switched off until an admin adds it.",
     "Fixed: A name with an apostrophe no longer breaks the buttons on the Staff page, and a switched-off account is now told why it cannot sign in.",
