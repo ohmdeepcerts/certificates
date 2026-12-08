@@ -915,8 +915,10 @@ export function fireRenderStep() {
     if (_w._editId) {
       html += `<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:8px 11px;margin-bottom:12px;display:flex;gap:7px;align-items:flex-start"><i class="fa-solid fa-pen-to-square" style="color:#ea580c;font-size:13px;margin-top:1px;flex-shrink:0"></i><span style="font-size:12px;color:#9a3412;line-height:1.5"><strong>You are editing an existing certificate.</strong> All details above will replace the original. Use Back to check each step before re-issuing.</span></div>`;
     }
-    if ((_w.clientEmail||'').trim()) {
-      html += `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:8px 11px;margin-bottom:12px;display:flex;gap:7px;align-items:center;flex-wrap:wrap"><i class="fa-solid fa-envelope" style="color:#2563eb;font-size:13px;flex-shrink:0"></i><span style="font-size:12px;color:#1e40af;flex:1;min-width:0">Auto-email will be sent to <strong>${esc(_w.clientEmail)}</strong> on issue — verify this is correct</span><button onclick="fireJumpStep(2)" style="font-size:11px;color:#1d4ed8;background:none;border:none;cursor:pointer;text-decoration:underline;white-space:nowrap;padding:0">Change</button></div>`;
+    var autoTo = (_w.clientEmail||'').trim() || getSetting('email_fallback', '');
+    if (!_w._editId && autoTo) {
+      var autoNote = (_w.clientEmail||'').trim() ? '' : ' (your fallback email)';
+      html += `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:8px 11px;margin-bottom:12px;display:flex;gap:7px;align-items:center;flex-wrap:wrap"><i class="fa-solid fa-envelope" style="color:#2563eb;font-size:13px;flex-shrink:0"></i><span style="font-size:12px;color:#1e40af;flex:1;min-width:0">Auto-email will be sent to <strong>${esc(autoTo)}</strong>${autoNote} on issue — verify this is correct</span><button onclick="fireJumpStep(2)" style="font-size:11px;color:#1d4ed8;background:none;border:none;cursor:pointer;text-decoration:underline;white-space:nowrap;padding:0">Change</button></div>`;
     }
     html += `<div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">`;
     html += `<button onclick="firePreviewCurrent()" class="btn-sm"><i class="fa-solid fa-eye"></i> Preview certificate</button>`;
@@ -1568,8 +1570,8 @@ export async function fireSave() {
     } catch(e) {}
   }
   if (isAdmin()) { fireOpenCert(rec); } else { navigate('fire-history'); }
-  if (!isEdit && (rec.clientEmail||'').trim()) {
-    import('./email.js').then(m => m.fireAutoEmail(rec, true)).catch(() => {});
+  if (!isEdit) {
+    import('./email.js').then(m => m.fireAutoEmail(rec)).catch(() => toast('Certificate saved, but not emailed — refresh the app and use the Email button', 'error'));
   }
 }
 
@@ -1627,7 +1629,7 @@ export function firePrintCert() {
 
 export function fireCertEmailBtn() {
   if (window._fireCertRec) {
-    import('./email.js').then(m => m.fireEmailCert(window._fireCertRec)).catch(() => {});
+    import('./email.js').then(m => m.fireEmailCert(window._fireCertRec)).catch(() => toast('Could not open email — refresh the app and try again', 'error'));
   }
 }
 
@@ -1994,7 +1996,7 @@ export function fireDownloadPDFIdx(idx) {
 }
 export function fireEmailCertIdx(idx) {
   var r = _fireFiltered[idx]; if (!r) return;
-  import('./email.js').then(function(m){ m.fireEmailCert(r.data || r); }).catch(function(){});
+  import('./email.js').then(function(m){ m.fireEmailCert(r.data || r); }).catch(function(){ toast('Could not open email — refresh the app and try again', 'error'); });
 }
 
 export function fireEditCert(recStr) {

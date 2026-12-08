@@ -1,8 +1,12 @@
 {
   "v": "2.4.50",
-  "build": 226,
-  "new": 1,
+  "build": 227,
+  "new": 4,
   "changes": [
+    "Fixed: The fire alarm Email button now fills in your Fallback email and shows the CC and BCC before you send.",
+    "Fixed: New fire alarm certificates are now emailed automatically when issued, the same as PAT, Gas and Emergency Lighting.",
+    "Fixed: The screen no longer freezes on Done after a fire alarm email, and progress and error messages now appear on top of the certificate preview.",
+    "Fixed: Buttons no longer stop responding after an app update — you are asked to refresh, and refreshing always loads the newest version.",
     "Fixed: Fire alarm certificate email now sends successfully — it was silently failing to generate the PDF due to a code change in the PDF library that was not updated. The email now attaches the correct PDF and delivers to the recipient.",
     "Fixed: Fire alarm certificate email button now opens an in-app dialog to enter the recipient address — the previous version showed a browser popup that was blocked in some environments.",
     "Fixed: Fire alarm certificate email now sends a proper PDF attachment — the previous version was sending the wrong file type, so recipients could not open the certificate. The PDF now matches what you see when you tap Save as PDF.",

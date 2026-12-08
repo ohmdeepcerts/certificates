@@ -83,7 +83,7 @@ export function confirm2(title, msg, cb) {
 }
 
 // ── Inline prompt (replaces browser prompt() which is blocked in some contexts) ──
-export function prompt2(title, placeholder, defaultValue = '') {
+export function prompt2(title, placeholder, defaultValue = '', hint = '') {
   return new Promise(resolve => {
     const id = '__prompt2_overlay';
     document.getElementById(id)?.remove();
@@ -95,7 +95,8 @@ export function prompt2(title, placeholder, defaultValue = '') {
         <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:14px">${title}</div>
         <input id="__prompt2_input" type="email" autocomplete="email" placeholder="${placeholder}"
           value="${(defaultValue||'').replace(/"/g,'&quot;')}"
-          style="width:100%;box-sizing:border-box;padding:9px 12px;border:1.5px solid var(--border,#e2e8f0);border-radius:7px;font-size:14px;color:var(--text);background:var(--input-bg,#fff);outline:none;margin-bottom:16px">
+          style="width:100%;box-sizing:border-box;padding:9px 12px;border:1.5px solid var(--border,#e2e8f0);border-radius:7px;font-size:14px;color:var(--text);background:var(--input-bg,#fff);outline:none;margin-bottom:${hint ? '8px' : '16px'}">
+        ${hint ? `<div style="font-size:12px;color:var(--muted);margin-bottom:16px;overflow-wrap:anywhere">${esc(hint)}</div>` : ''}
         <div style="display:flex;gap:10px;justify-content:flex-end">
           <button id="__prompt2_cancel" style="padding:8px 18px;border-radius:7px;border:1px solid var(--border,#e2e8f0);background:var(--btn-sec-bg,#f8fafc);color:var(--text);font-size:13px;font-weight:600;cursor:pointer">Cancel</button>
           <button id="__prompt2_ok" style="padding:8px 20px;border-radius:7px;border:none;background:#1d4ed8;color:#fff;font-size:13px;font-weight:700;cursor:pointer">Send</button>

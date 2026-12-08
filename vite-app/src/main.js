@@ -170,6 +170,14 @@ async function init() {
       document.body.appendChild(overlay);
     }
 
+    // A lazy-loaded file that fails to load usually means this tab is on a build that has been replaced
+    window.addEventListener('vite:preloadError', () => {
+      fetch('/certificates/version.json?t=' + Date.now())
+        .then(r => r.json())
+        .then(vData => _showUpdateModal(vData))
+        .catch(() => toast('Could not load that screen — check your connection and try again', 'error'));
+    });
+
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController || _swUpdating) return;
       _swUpdating = true;

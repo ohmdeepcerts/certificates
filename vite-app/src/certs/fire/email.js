@@ -11,16 +11,23 @@ const _EMAIL_STEPS = [
   { label: 'Sending email' },
 ];
 
+function _fireRecipient(rec) {
+  return (rec.clientEmail || '').trim() || getSetting('email_fallback', '');
+}
+
 export async function fireEmailCert(rec) {
-  var toEmail = await prompt2('Send certificate to email address:', 'client@example.com', rec.clientEmail || '');
+  var cc = getGlobalCC(), bcc = getSetting('email_bcc', '');
+  var copies = [cc && 'CC: ' + cc, bcc && 'BCC: ' + bcc].filter(Boolean).join('  ·  ');
+  var toEmail = await prompt2('Send certificate to email address:', 'client@example.com', _fireRecipient(rec), copies);
   if (!toEmail) return;
   await _sendFireEmail(rec, toEmail, false);
 }
 
-export async function fireAutoEmail(rec, silent = false) {
-  var toEmail = (rec.clientEmail || '').trim();
-  if (!toEmail) return;
-  await _sendFireEmail(rec, toEmail, silent);
+export async function fireAutoEmail(rec) {
+  var toEmail = _fireRecipient(rec);
+  if (!toEmail) { toast('Certificate not emailed — add a Fallback Email in Settings → Email Defaults', 'warn'); return; }
+  toast('Auto-email being sent to ' + toEmail, 'info', 4000);
+  await _sendFireEmail(rec, toEmail, true);
 }
 
 async function _fetchSiteHistory(rec) {
@@ -40,12 +47,12 @@ async function _fetchSiteHistory(rec) {
   } catch (e) { return []; }
 }
 
-async function _sendFireEmail(rec, toEmail, silent) {
-  if (!silent) showEmailProgress(_EMAIL_STEPS, 0);
+async function _sendFireEmail(rec, toEmail, auto) {
+  if (!auto) showEmailProgress(_EMAIL_STEPS, 0);
   else showOverlay('Sending certificate…');
 
   try {
-    if (!silent) showEmailProgress(_EMAIL_STEPS, 1);
+    if (!auto) showEmailProgress(_EMAIL_STEPS, 1);
     var siteHistory = await _fetchSiteHistory(rec);
     var b64 = await getFirePdfBase64(rec, siteHistory);
 
@@ -57,28 +64,23 @@ async function _sendFireEmail(rec, toEmail, silent) {
     var cc      = getGlobalCC();
     var html    = _buildFireEmailHTML(rec);
 
-    if (!silent) showEmailProgress(_EMAIL_STEPS, 2);
+    if (!auto) showEmailProgress(_EMAIL_STEPS, 2);
     var result = await sendBrevoEmail(toEmail, client, subj, html, b64, pdfName, bcc || undefined, cc || undefined);
+    if (!result) return;
 
-    if (!silent) { finishEmailProgress(); await new Promise(res => setTimeout(res, 600)); }
+    if (!auto) { finishEmailProgress(); await new Promise(res => setTimeout(res, 600)); }
 
-    if (result && !result.error) {
-      try {
-        await sb.from('email_sends').insert({
-          cert_ref: rawRef,
-          cert_type: rec.certType || 'FA',
-          to_email: toEmail,
-          subject: subj,
-          sent_by: state.currentUser?.id,
-          sent_by_email: state.currentUser?.email,
-          sent_at: new Date().toISOString(),
-        });
-      } catch (e) {}
-      if (!silent) toast('Certificate sent to ' + toEmail, 'success');
-    }
+    sb.from('email_sends').insert({
+      cert_type: 'fire', cert_ref: rawRef,
+      to_email: toEmail, to_name: client, subject: subj,
+      brevo_message_id: result.messageId || null,
+      sent_by: state.currentUser?.id, sent_by_email: state.currentUser?.email,
+    }).then(({ error }) => { if (error) console.warn('email_sends insert:', error.message); });
+    toast('Certificate sent to ' + toEmail, 'success', 5000);
   } catch (e) {
+    toast('Email failed: ' + e.message, 'error');
+  } finally {
     hideOverlay();
-    if (!silent) toast('Email failed: ' + e.message, 'error');
   }
 }
 

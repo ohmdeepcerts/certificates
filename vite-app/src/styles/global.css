@@ -229,7 +229,7 @@ a{color:var(--accent);text-decoration:none}
 .modal-footer{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 
 /* ---- TOAST ---- */
-#toast-container{position:fixed;bottom:20px;right:20px;z-index:200;display:flex;flex-direction:column;gap:8px;max-width:340px}
+#toast-container{position:fixed;bottom:20px;right:20px;z-index:10200;display:flex;flex-direction:column;gap:8px;max-width:340px}
 .toast{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;font-size:13px;display:flex;align-items:center;gap:10px;animation:slideIn .2s ease}
 .toast.success{border-left:3px solid var(--success)}
 .toast.error{border-left:3px solid var(--error)}
@@ -238,7 +238,7 @@ a{color:var(--accent);text-decoration:none}
 @keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:none;opacity:1}}
 
 /* ---- OVERLAY ---- */
-#loading-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:300;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:#fff}
+#loading-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10100;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:#fff}
 #loading-overlay.active{display:flex}
 .spinner{width:40px;height:40px;border:3px solid rgba(255,255,255,.2);border-top-color:#fff;border-radius:50%;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}

@@ -1,8 +1,8 @@
-const CACHE = 'ohm-certs-v213';
+const CACHE = 'ohm-certs-v214';
 const SHELL = ['/certificates/', '/certificates/index.html'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
@@ -17,7 +17,8 @@ self.addEventListener('fetch', e => {
   // Navigation — network first so index.html is always fresh; cache only as offline fallback
   if (e.request.mode === 'navigate') {
     e.respondWith(
-      fetch('/certificates/index.html')
+      // no-store: GitHub Pages' 10-minute HTTP cache would otherwise serve the previous build
+      fetch('/certificates/index.html', { cache: 'no-store' })
         .then(response => {
           if (response.ok) caches.open(CACHE).then(c => c.put('/certificates/index.html', response.clone()));
           return response;
