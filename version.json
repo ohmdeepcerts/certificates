@@ -1,8 +1,10 @@
 {
   "v": "2.4.50",
-  "build": 230,
-  "new": 4,
+  "build": 231,
+  "new": 2,
   "changes": [
+    "Fixed: Service history on fire alarm certificates now lists only that property — it could include other flats or houses with the same postcode.",
+    "Fixed: Fire alarm service history is now in date order, newest first.",
     "Fixed: Removed a stray scroll arrow beside the tabs in Audit Log and Settings.",
     "New: The Audit Log now has an Emails sent tab showing when each certificate was emailed, who it went to and who sent it.",
     "Fixed: PAT and Emergency Lighting emails are now recorded in the Emails sent list.",

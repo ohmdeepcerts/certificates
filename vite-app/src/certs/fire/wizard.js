@@ -1581,18 +1581,27 @@ export function firePreviewCurrent() {
   fireOpenCert(previewRec);
 }
 
+// A postcode covers many homes, so history must also match the premises name and both address lines
+function _propertyKey(d) {
+  return [d.premisesName, d.premAddr1, d.premAddr2, d.premPostcode].join('').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
 async function _fetchSiteHistory(rec) {
   try {
     var matchTerm = (rec.premPostcode || '').trim() || (rec.premAddr1 || rec.premisesName || '').trim();
     if (!matchTerm) return [];
     var { data } = await sb.from('fire_certs')
-      .select('ref_number,test_date,outcome,cert_type')
+      .select('ref_number,test_date,outcome,cert_type,premisesName:data->>premisesName,premAddr1:data->>premAddr1,premAddr2:data->>premAddr2,premPostcode:data->>premPostcode')
       .ilike('premises_address', '%' + matchTerm + '%')
       .neq('ref_number', rec.ref || '')
       .is('deleted_at', null)
-      .order('test_date', { ascending: false })
-      .limit(10);
-    return data || [];
+      .limit(200);
+    var key = _propertyKey(rec);
+    var sortable = function(h) { return (h.test_date || '').split('/').reverse().join(''); };
+    return (data || [])
+      .filter(function(h) { return _propertyKey(h) === key; })
+      .sort(function(a, b) { return sortable(b).localeCompare(sortable(a)); })
+      .slice(0, 10);
   } catch(e) { return []; }
 }
 
