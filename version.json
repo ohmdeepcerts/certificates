@@ -1,9 +1,9 @@
 {
   "v": "2.4.50",
-  "build": 225,
+  "build": 226,
   "new": 1,
   "changes": [
-    "Fixed: Fire alarm certificate email no longer gets stuck on Generating PDF — it now shows a clear error message if PDF generation fails or takes too long, so you can try again rather than waiting forever.",
+    "Fixed: Fire alarm certificate email now sends successfully — it was silently failing to generate the PDF due to a code change in the PDF library that was not updated. The email now attaches the correct PDF and delivers to the recipient.",
     "Fixed: Fire alarm certificate email button now opens an in-app dialog to enter the recipient address — the previous version showed a browser popup that was blocked in some environments.",
     "Fixed: Fire alarm certificate email now sends a proper PDF attachment — the previous version was sending the wrong file type, so recipients could not open the certificate. The PDF now matches what you see when you tap Save as PDF.",
     "Fixed: Staff panel now loads correctly again — a code error introduced in the last update was stopping the staff list from appearing at all.",
