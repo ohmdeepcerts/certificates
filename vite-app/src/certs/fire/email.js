@@ -3,7 +3,7 @@ import { state } from '../../lib/state.js';
 import { toast, showOverlay, hideOverlay, showEmailProgress, finishEmailProgress, prompt2 } from '../../lib/utils.js';
 import { getSetting } from '../../lib/settings.js';
 import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.js';
-import { getFirePdfBase64 } from './pdf-pdfmake.js';
+import { _fireGeneratePDF } from './wizard.js';
 
 const _EMAIL_STEPS = [
   { label: 'Loading certificate' },
@@ -30,31 +30,13 @@ export async function fireAutoEmail(rec) {
   await _sendFireEmail(rec, toEmail, true);
 }
 
-async function _fetchSiteHistory(rec) {
-  try {
-    var matchTerm = (rec.premPostcode || '').trim() || (rec.premAddr1 || rec.premisesName || '').trim();
-    if (!matchTerm) return [];
-    var timeout = new Promise(res => setTimeout(() => res({ data: null }), 5000));
-    var query = sb.from('fire_certs')
-      .select('ref_number,test_date,outcome,cert_type')
-      .ilike('premises_address', '%' + matchTerm + '%')
-      .neq('ref_number', rec.ref || '')
-      .is('deleted_at', null)
-      .order('test_date', { ascending: false })
-      .limit(10);
-    var { data } = await Promise.race([query, timeout]);
-    return data || [];
-  } catch (e) { return []; }
-}
-
 async function _sendFireEmail(rec, toEmail, auto) {
   if (!auto) showEmailProgress(_EMAIL_STEPS, 0);
   else showOverlay('Sending certificate…');
 
   try {
     if (!auto) showEmailProgress(_EMAIL_STEPS, 1);
-    var siteHistory = await _fetchSiteHistory(rec);
-    var b64 = await getFirePdfBase64(rec, siteHistory);
+    var b64 = await _fireGeneratePDF(rec, true);
 
     var rawRef = rec.ref || rec.refNumber || rec.ref_number || '';
     var pdfName = 'Fire_Alarm_' + (rawRef || 'cert').replace(/[^\w-]/g, '_') + '.pdf';

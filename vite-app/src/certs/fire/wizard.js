@@ -1667,7 +1667,8 @@ function _showFirePrintHint() {
   });
 }
 
-async function _fireGeneratePDF(rec, returnBlob) {
+// The only fire PDF builder: Save as PDF and email must both use it so clients get what is on screen
+export async function _fireGeneratePDF(rec, asBase64) {
   if (typeof window.jspdf === 'undefined' && typeof jsPDF === 'undefined') {
     throw new Error('jsPDF not loaded');
   }
@@ -1696,19 +1697,7 @@ async function _fireGeneratePDF(rec, returnBlob) {
     ]).catch(function(){});
   } catch(e) {}
 
-  var siteHistory = null;
-  try {
-    var addr = rec.premises_address || rec.premAddr1 || rec.premisesName || '';
-    if (addr) {
-      var { data: hist } = await sb.from('fire_certs')
-        .select('test_date,cert_type,outcome,ref_number')
-        .ilike('premises_address', '%' + addr.split(',')[0].trim() + '%')
-        .order('test_date', { ascending: false })
-        .limit(10);
-      siteHistory = hist || null;
-    }
-  } catch(_) {}
-
+  var siteHistory = await _fetchSiteHistory(rec);
   var certHtml = fireBuildCertHTML(rec, siteHistory);
   var iframe = document.createElement('iframe');
   iframe.style.cssText = 'position:absolute;left:-9999px;top:0;width:794px;height:6000px;border:none;';
@@ -1749,7 +1738,7 @@ async function _fireGeneratePDF(rec, returnBlob) {
       pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297);
     }
     document.body.removeChild(iframe);
-    if (returnBlob) return pdf.output('blob');
+    if (asBase64) return pdf.output('datauristring').split(',')[1];
     pdf.save('Fire_Alarm_' + (rec.ref || 'certificate') + '.pdf');
   } catch(e) {
     try { document.body.removeChild(iframe); } catch(ee) {}
