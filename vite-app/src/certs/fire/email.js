@@ -27,13 +27,15 @@ async function _fetchSiteHistory(rec) {
   try {
     var matchTerm = (rec.premPostcode || '').trim() || (rec.premAddr1 || rec.premisesName || '').trim();
     if (!matchTerm) return [];
-    var { data } = await sb.from('fire_certs')
+    var timeout = new Promise(res => setTimeout(() => res({ data: null }), 5000));
+    var query = sb.from('fire_certs')
       .select('ref_number,test_date,outcome,cert_type')
       .ilike('premises_address', '%' + matchTerm + '%')
       .neq('ref_number', rec.ref || '')
       .is('deleted_at', null)
       .order('test_date', { ascending: false })
       .limit(10);
+    var { data } = await Promise.race([query, timeout]);
     return data || [];
   } catch (e) { return []; }
 }

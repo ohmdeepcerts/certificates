@@ -726,5 +726,17 @@ export async function downloadFirePdf(rec, siteHistory) {
 export async function getFirePdfBase64(rec, siteHistory) {
   const pdfMake = await _loadPdfMake();
   const def = buildFirePdfDef(rec, siteHistory);
-  return new Promise(resolve => pdfMake.createPdf(def).getBase64(resolve));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('PDF generation timed out')), 30000);
+    try {
+      pdfMake.createPdf(def).getBase64(b64 => {
+        clearTimeout(timer);
+        if (b64) resolve(b64);
+        else reject(new Error('PDF generation returned empty'));
+      });
+    } catch (err) {
+      clearTimeout(timer);
+      reject(err);
+    }
+  });
 }
