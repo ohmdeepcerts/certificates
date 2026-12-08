@@ -704,16 +704,27 @@ function buildFirePdfDef(r, siteHistory) {
   };
 }
 
-// ── Public API ─────────────────────────────────────────────────────────────
-export async function downloadFirePdf(rec, siteHistory) {
+// ── Shared pdfmake loader ───────────────────────────────────────────────────
+async function _loadPdfMake() {
   const pdfMakeModule  = await import('pdfmake/build/pdfmake');
   const vfsFontsModule = await import('pdfmake/build/vfs_fonts');
   const pdfMake  = pdfMakeModule.default  || pdfMakeModule;
   const vfsFonts = vfsFontsModule.default || vfsFontsModule;
   pdfMake.vfs = vfsFonts;
+  return pdfMake;
+}
 
+// ── Public API ─────────────────────────────────────────────────────────────
+export async function downloadFirePdf(rec, siteHistory) {
+  const pdfMake = await _loadPdfMake();
   const def = buildFirePdfDef(rec, siteHistory);
   const rawRef = rec.refNumber || rec.ref_number || rec.ref || 'FA';
   const filename = `Fire_Alarm_${String(rawRef).replace(/[\\/:"*?<>|]/g, '-')}.pdf`;
   pdfMake.createPdf(def).download(filename);
+}
+
+export async function getFirePdfBase64(rec, siteHistory) {
+  const pdfMake = await _loadPdfMake();
+  const def = buildFirePdfDef(rec, siteHistory);
+  return new Promise(resolve => pdfMake.createPdf(def).getBase64(resolve));
 }

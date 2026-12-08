@@ -1,8 +1,9 @@
 {
   "v": "2.4.50",
-  "build": 222,
+  "build": 223,
   "new": 1,
   "changes": [
+    "Fixed: Fire alarm certificate email now sends a proper PDF attachment — the previous version was sending the wrong file type, so recipients could not open the certificate. The PDF now matches what you see when you tap Save as PDF.",
     "Fixed: Staff panel now loads correctly again — a code error introduced in the last update was stopping the staff list from appearing at all.",
     "Improved: Staff panel now shows an Email not confirmed warning badge on any account that cannot log in because the email address was never verified. A Confirm Email button lets you unblock them instantly — no more needing to do it manually behind the scenes.",
     "Fixed: New staff accounts created by an admin can now log in straight away — email confirmation is no longer required, as the admin already verified the person when creating the account.",

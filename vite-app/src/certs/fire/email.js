@@ -1,9 +1,15 @@
 import { sb } from '../../lib/supabase.js';
 import { state } from '../../lib/state.js';
-import { toast, showOverlay, hideOverlay } from '../../lib/utils.js';
+import { toast, showOverlay, hideOverlay, showEmailProgress, finishEmailProgress } from '../../lib/utils.js';
 import { getSetting } from '../../lib/settings.js';
 import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.js';
-import { fireBuildCertHTML } from './pdf.js';
+import { getFirePdfBase64 } from './pdf-pdfmake.js';
+
+const _EMAIL_STEPS = [
+  { label: 'Loading certificate' },
+  { label: 'Generating PDF' },
+  { label: 'Sending email' },
+];
 
 export async function fireEmailCert(rec) {
   var toEmail = prompt('Send certificate to email address:', rec.clientEmail || '');
@@ -13,64 +19,86 @@ export async function fireEmailCert(rec) {
 }
 
 export async function fireAutoEmail(rec, silent = false) {
-  var toEmail = (rec.clientEmail||'').trim();
+  var toEmail = (rec.clientEmail || '').trim();
   if (!toEmail) return;
   await _sendFireEmail(rec, toEmail, silent);
 }
 
-async function _sendFireEmail(rec, toEmail, silent) {
-  showOverlay('Sending certificate…');
+async function _fetchSiteHistory(rec) {
   try {
-    var certHtml = fireBuildCertHTML(rec);
-    var blob = new Blob([certHtml], { type:'text/html' });
-    var reader = new FileReader();
-    reader.onloadend = async () => {
+    var matchTerm = (rec.premPostcode || '').trim() || (rec.premAddr1 || rec.premisesName || '').trim();
+    if (!matchTerm) return [];
+    var { data } = await sb.from('fire_certs')
+      .select('ref_number,test_date,outcome,cert_type')
+      .ilike('premises_address', '%' + matchTerm + '%')
+      .neq('ref_number', rec.ref || '')
+      .is('deleted_at', null)
+      .order('test_date', { ascending: false })
+      .limit(10);
+    return data || [];
+  } catch (e) { return []; }
+}
+
+async function _sendFireEmail(rec, toEmail, silent) {
+  if (!silent) showEmailProgress(_EMAIL_STEPS, 0);
+  else showOverlay('Sending certificate…');
+
+  try {
+    if (!silent) showEmailProgress(_EMAIL_STEPS, 1);
+    var siteHistory = await _fetchSiteHistory(rec);
+    var b64 = await getFirePdfBase64(rec, siteHistory);
+
+    var rawRef = rec.ref || rec.refNumber || rec.ref_number || '';
+    var pdfName = 'Fire_Alarm_' + (rawRef || 'cert').replace(/[^\w-]/g, '_') + '.pdf';
+    var client  = rec.clientName || 'Client';
+    var subj    = buildEmailSubject('Fire Alarm Certificate', rawRef, rec.premAddr1 || '');
+    var bcc     = getSetting('email_bcc', '');
+    var cc      = getGlobalCC();
+    var html    = _buildFireEmailHTML(rec);
+
+    if (!silent) showEmailProgress(_EMAIL_STEPS, 2);
+    var result = await sendBrevoEmail(toEmail, client, subj, html, b64, pdfName, bcc || undefined, cc || undefined);
+
+    if (!silent) { finishEmailProgress(); await new Promise(res => setTimeout(res, 600)); }
+
+    if (result && !result.error) {
       try {
-        var b64 = reader.result.split(',')[1];
-        var pdfName = 'fire-alarm-cert-' + (rec.ref||'cert').replace(/[^a-z0-9]/gi,'-').replace(/-+/g,'-') + '.pdf';
-        var client = rec.clientName || 'Client';
-        var subj = buildEmailSubject('Fire Alarm Certificate', rec.ref || '', rec.premAddr1 || '');
-        var bcc = getSetting('email_bcc','');
-        var cc  = getGlobalCC();
-        var html = _buildFireEmailHTML(rec);
-        var result = await sendBrevoEmail(toEmail, client, subj, html, b64, pdfName, bcc||undefined, cc||undefined);
-        hideOverlay();
-        if (result && !result.error) {
-          try {
-            await sb.from('email_sends').insert({
-              cert_ref: rec.ref, cert_type: rec.certType || 'FA',
-              to_email: toEmail, subject: subj,
-              sent_by: state.currentUser?.id,
-              sent_by_email: state.currentUser?.email,
-              sent_at: new Date().toISOString(),
-            });
-          } catch(e) {}
-          if (!silent) toast('Certificate sent to ' + toEmail, 'success');
-        }
-      } catch(e) { hideOverlay(); if (!silent) toast('Email failed: ' + e.message, 'error'); }
-    };
-    reader.readAsDataURL(blob);
-  } catch(e) { hideOverlay(); if (!silent) toast('Email failed: ' + e.message, 'error'); }
+        await sb.from('email_sends').insert({
+          cert_ref: rawRef,
+          cert_type: rec.certType || 'FA',
+          to_email: toEmail,
+          subject: subj,
+          sent_by: state.currentUser?.id,
+          sent_by_email: state.currentUser?.email,
+          sent_at: new Date().toISOString(),
+        });
+      } catch (e) {}
+      if (!silent) toast('Certificate sent to ' + toEmail, 'success');
+    }
+  } catch (e) {
+    hideOverlay();
+    if (!silent) toast('Email failed: ' + e.message, 'error');
+  }
 }
 
 function _buildFireEmailHTML(rec) {
-  var e = function(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); };
-  var co = getSetting('company_name', 'OHM Electrical Engineering Ltd');
-  var coPhone = getSetting('company_phone', getSetting('el_co_phone', ''));
+  var e = function(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+  var co        = getSetting('company_name', 'OHM Electrical Engineering Ltd');
+  var coPhone   = getSetting('company_phone', getSetting('el_co_phone', ''));
   var coWebsite = getSetting('el_co_website', '');
   var addrParts = [rec.premisesName, rec.premAddr1, rec.premAddr2, rec.premAddr3, rec.premPostcode].filter(Boolean);
-  var addrHtml = addrParts.map(e).join('<br>');
-  var sat = (rec.outcome || '').toUpperCase() === 'SATISFACTORY' || (rec.outcome || '').toUpperCase() === 'PASS';
+  var addrHtml  = addrParts.map(e).join('<br>');
+  var sat       = (rec.outcome || '').toUpperCase() === 'SATISFACTORY' || (rec.outcome || '').toUpperCase() === 'PASS';
   var contactParts = [];
-  if (coPhone) contactParts.push(e(coPhone));
+  if (coPhone)   contactParts.push(e(coPhone));
   if (coWebsite) contactParts.push('<a href="' + e(coWebsite) + '" style="color:#d97706;text-decoration:none">' + e(coWebsite.replace(/^https?:\/\//, '')) + '</a>');
   var contactLine = contactParts.join('&ensp;&middot;&ensp;');
   var calUrl = rec.nextInspDate ? (function() {
     var parts = (rec.nextInspDate || '').split('/');
     if (parts.length !== 3) return '';
     var yyyymmdd = parts[2] + parts[1] + parts[0];
-    var _d = new Date(+parts[2], +parts[1]-1, +parts[0]+1);
-    var nextDay = '' + _d.getFullYear() + String(_d.getMonth()+1).padStart(2,'0') + String(_d.getDate()).padStart(2,'0');
+    var _d = new Date(+parts[2], +parts[1] - 1, +parts[0] + 1);
+    var nextDay = '' + _d.getFullYear() + String(_d.getMonth() + 1).padStart(2, '0') + String(_d.getDate()).padStart(2, '0');
     return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='
       + encodeURIComponent('Fire Alarm Inspection Due — ' + (addrParts[1] || addrParts[0] || ''))
       + '&dates=' + yyyymmdd + '/' + nextDay
