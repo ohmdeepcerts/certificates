@@ -1597,10 +1597,12 @@ async function _fetchSiteHistory(rec) {
       .is('deleted_at', null)
       .limit(200);
     var key = _propertyKey(rec);
-    var sortable = function(h) { return (h.test_date || '').split('/').reverse().join(''); };
+    var sortable = function(ukDate) { return (ukDate || '').split('/').reverse().join(''); };
+    var thisVisit = sortable(rec.testDate);
+    // History means visits dated before this certificate, so a re-download never gains later ones
     return (data || [])
-      .filter(function(h) { return _propertyKey(h) === key; })
-      .sort(function(a, b) { return sortable(b).localeCompare(sortable(a)); })
+      .filter(function(h) { return _propertyKey(h) === key && h.test_date && (!thisVisit || sortable(h.test_date) < thisVisit); })
+      .sort(function(a, b) { return sortable(b.test_date).localeCompare(sortable(a.test_date)); })
       .slice(0, 10);
   } catch(e) { return []; }
 }

@@ -1,8 +1,9 @@
 {
   "v": "2.4.50",
-  "build": 231,
-  "new": 2,
+  "build": 232,
+  "new": 1,
   "changes": [
+    "Changed: Service history on fire alarm certificates now shows only visits dated before that certificate.",
     "Fixed: Service history on fire alarm certificates now lists only that property — it could include other flats or houses with the same postcode.",
     "Fixed: Fire alarm service history is now in date order, newest first.",
     "Fixed: Removed a stray scroll arrow beside the tabs in Audit Log and Settings.",
