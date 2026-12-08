@@ -787,7 +787,13 @@ export async function elSendEmail(rec) {
       var pdfName = (rec.ref||'cert').replace(/[\s/\\]+/g,'-') + '.pdf';
       var result = await sendBrevoEmail(to, rec.clientName||'', subject, emailHtml, b64, pdfName, bcc, cc);
       hideOverlay();
-      if (result && result.error) { toast('Email failed: '+result.error,'error'); return; }
+      if (!result) return;
+      sb.from('email_sends').insert({
+        cert_type: 'el', cert_ref: rec.ref,
+        to_email: to, subject,
+        brevo_message_id: result.messageId || null,
+        sent_by: state.currentUser?.id, sent_by_email: state.currentUser?.email
+      }).then(({ error }) => { if (error) console.warn('email_sends insert:', error.message); });
       toast('Email sent to '+to,'success');
       document.getElementById('el-email-modal')?.remove();
     } catch(e) { hideOverlay(); toast('Email error: '+e.message,'error'); }

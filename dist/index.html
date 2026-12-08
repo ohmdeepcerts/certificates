@@ -17,9 +17,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&family=Crimson+Pro:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-  <script type="module" crossorigin src="./assets/index-TsmPkkPt.js"></script>
+  <script type="module" crossorigin src="./assets/index-B0Ip8NKJ.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/supabase-7KcKRj6y.js">
-  <link rel="modulepreload" crossorigin href="./assets/cert-pat-CDC-Rr55.js">
+  <link rel="modulepreload" crossorigin href="./assets/cert-pat-VtjUKKlI.js">
   <link rel="stylesheet" crossorigin href="./assets/index-BU_Zk4tA.css">
 </head>
 <body>
@@ -1546,6 +1546,10 @@ ALTER TABLE public.el_certs ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;</pr
     <!-- AUDIT -->
     <div class="view" id="view-audit">
       <div class="view-header"><div><div class="view-title">Audit Log</div><div class="view-subtitle" id="audit-subtitle">All system activity</div></div></div>
+      <div class="settings-tabs" id="audit-tabs">
+        <button class="settings-tab active" data-tab="activity" onclick="switchAuditTab('activity')">Activity</button>
+        <button class="settings-tab" data-tab="emails" onclick="switchAuditTab('emails')">✉ Emails sent</button>
+      </div>
       <div id="audit-list"><div class="empty-state"><div class="empty-icon">📄</div><p>Loading…</p></div></div>
       <div id="audit-pagination" hidden style="display:flex;align-items:center;gap:10px;justify-content:center;padding:16px 0;font-size:13px">
         <button class="btn btn-secondary btn-sm" id="audit-prev-btn" onclick="prevAuditPage()">← Prev</button>

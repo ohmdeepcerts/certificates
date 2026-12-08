@@ -1542,6 +1542,10 @@ ALTER TABLE public.el_certs ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;</pr
     <!-- AUDIT -->
     <div class="view" id="view-audit">
       <div class="view-header"><div><div class="view-title">Audit Log</div><div class="view-subtitle" id="audit-subtitle">All system activity</div></div></div>
+      <div class="settings-tabs" id="audit-tabs">
+        <button class="settings-tab active" data-tab="activity" onclick="switchAuditTab('activity')">Activity</button>
+        <button class="settings-tab" data-tab="emails" onclick="switchAuditTab('emails')">✉ Emails sent</button>
+      </div>
       <div id="audit-list"><div class="empty-state"><div class="empty-icon">📄</div><p>Loading…</p></div></div>
       <div id="audit-pagination" hidden style="display:flex;align-items:center;gap:10px;justify-content:center;padding:16px 0;font-size:13px">
         <button class="btn btn-secondary btn-sm" id="audit-prev-btn" onclick="prevAuditPage()">← Prev</button>

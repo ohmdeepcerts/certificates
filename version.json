@@ -1,8 +1,11 @@
 {
   "v": "2.4.50",
-  "build": 228,
-  "new": 2,
+  "build": 229,
+  "new": 3,
   "changes": [
+    "New: The Audit Log now has an Emails sent tab showing when each certificate was emailed, who it went to and who sent it.",
+    "Fixed: PAT and Emergency Lighting emails are now recorded in the Emails sent list.",
+    "Fixed: An invalid email address no longer shows an Email sent message.",
     "Fixed: The PDF attached to fire alarm certificate emails is now the same certificate you see on screen and get from Save as PDF.",
     "Fixed: The service history on a saved fire alarm certificate PDF now matches the on-screen preview.",
     "Fixed: The fire alarm Email button now fills in your Fallback email and shows the CC and BCC before you send.",

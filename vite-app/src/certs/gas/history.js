@@ -205,6 +205,7 @@ export async function emailCP12FromList(id) {
     const b64 = await buildCP12PdfBase64();
     showEmailProgress(_steps, 2);
     const result = await sendBrevoEmail(toEmail, toName, subject, html, b64, pdfName, bcc, _gasCC || undefined);
+    if (!result) return;
     finishEmailProgress();
     await new Promise(res => setTimeout(res, 600));
     sb.from('email_sends').insert({
@@ -347,6 +348,7 @@ export async function emailGas(autoTriggered = false) {
     if (!autoTriggered) showEmailProgress([{ label: 'Loading certificate' }, { label: 'Rendering PDF' }, { label: 'Sending email' }], 2);
     const bcc = getSetting('email_bcc', '');
     const result = await sendBrevoEmail(toEmail, toName, subject, html, b64, pdfName, bcc, _gasCC2 || undefined);
+    if (!result) return;
     if (!autoTriggered) { finishEmailProgress(); await new Promise(res => setTimeout(res, 600)); }
     sb.from('email_sends').insert({
       cert_id: r.id, cert_type: 'gas', cert_ref: r.ref_number,

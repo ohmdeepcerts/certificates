@@ -53,9 +53,16 @@ export async function emailPATFromList(id, autoTriggered = false) {
     const subj = buildEmailSubject('PAT Test', r.ref_number || '', r.property_address || '');
     const cc = getGlobalCC();
 
-    await sendBrevoEmail(toEmail, client, subj, html, b64, pdfName, bcc, cc || undefined);
+    const result = await sendBrevoEmail(toEmail, client, subj, html, b64, pdfName, bcc, cc || undefined);
+    if (!result) return;
 
     if (!autoTriggered) { finishEmailProgress(); await new Promise(res => setTimeout(res, 600)); }
+    sb.from('email_sends').insert({
+      cert_id: r.id, cert_type: 'pat', cert_ref: r.ref_number,
+      to_email: toEmail, to_name: client, subject: subj,
+      brevo_message_id: result.messageId || null,
+      sent_by: state.currentUser?.id, sent_by_email: state.currentUser?.email
+    }).then(({ error }) => { if (error) console.warn('email_sends insert:', error.message); });
     toast('Email sent to ' + toEmail + (bcc ? ' (BCC: ' + bcc + ')' : ''), 'success');
     await logAppEvent('EMAILED', 'pat', r.id, r.ref_number);
   } catch (e) {
