@@ -1,6 +1,6 @@
 import { sb } from '../../lib/supabase.js';
 import { state } from '../../lib/state.js';
-import { toast, showOverlay, hideOverlay, showEmailProgress, finishEmailProgress } from '../../lib/utils.js';
+import { toast, showOverlay, hideOverlay, showEmailProgress, finishEmailProgress, prompt2 } from '../../lib/utils.js';
 import { getSetting } from '../../lib/settings.js';
 import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.js';
 import { getFirePdfBase64 } from './pdf-pdfmake.js';
@@ -12,9 +12,8 @@ const _EMAIL_STEPS = [
 ];
 
 export async function fireEmailCert(rec) {
-  var toEmail = prompt('Send certificate to email address:', rec.clientEmail || '');
-  if (!toEmail || !toEmail.trim()) return;
-  toEmail = toEmail.trim();
+  var toEmail = await prompt2('Send certificate to email address:', 'client@example.com', rec.clientEmail || '');
+  if (!toEmail) return;
   await _sendFireEmail(rec, toEmail, false);
 }
 

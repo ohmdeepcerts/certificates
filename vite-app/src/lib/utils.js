@@ -82,6 +82,36 @@ export function confirm2(title, msg, cb) {
   });
 }
 
+// ── Inline prompt (replaces browser prompt() which is blocked in some contexts) ──
+export function prompt2(title, placeholder, defaultValue = '') {
+  return new Promise(resolve => {
+    const id = '__prompt2_overlay';
+    document.getElementById(id)?.remove();
+    const el = document.createElement('div');
+    el.id = id;
+    el.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);padding:20px';
+    el.innerHTML = `
+      <div style="background:var(--card-bg,#fff);border-radius:10px;padding:24px 28px;width:100%;max-width:400px;box-shadow:0 8px 40px rgba(0,0,0,.22)">
+        <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:14px">${title}</div>
+        <input id="__prompt2_input" type="email" autocomplete="email" placeholder="${placeholder}"
+          value="${(defaultValue||'').replace(/"/g,'&quot;')}"
+          style="width:100%;box-sizing:border-box;padding:9px 12px;border:1.5px solid var(--border,#e2e8f0);border-radius:7px;font-size:14px;color:var(--text);background:var(--input-bg,#fff);outline:none;margin-bottom:16px">
+        <div style="display:flex;gap:10px;justify-content:flex-end">
+          <button id="__prompt2_cancel" style="padding:8px 18px;border-radius:7px;border:1px solid var(--border,#e2e8f0);background:var(--btn-sec-bg,#f8fafc);color:var(--text);font-size:13px;font-weight:600;cursor:pointer">Cancel</button>
+          <button id="__prompt2_ok" style="padding:8px 20px;border-radius:7px;border:none;background:#1d4ed8;color:#fff;font-size:13px;font-weight:700;cursor:pointer">Send</button>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    const inp = document.getElementById('__prompt2_input');
+    const done = val => { el.remove(); resolve(val); };
+    document.getElementById('__prompt2_ok').onclick     = () => { const v = inp.value.trim(); if (v) done(v); else inp.focus(); };
+    document.getElementById('__prompt2_cancel').onclick = () => done(null);
+    el.addEventListener('click', e => { if (e.target === el) done(null); });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { const v = inp.value.trim(); if (v) done(v); } if (e.key === 'Escape') done(null); });
+    setTimeout(() => { inp.focus(); inp.select(); }, 50);
+  });
+}
+
 // ── Delete helpers (unified across all cert types) ─────────────────────────
 function _softDeleteSilent(tbl, id, afterFn) {
   const ts = new Date().toISOString();
