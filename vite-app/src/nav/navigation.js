@@ -120,7 +120,7 @@ export function _doNavigate(view) {
   if (view === 'settings')   loadSettingsUI();
   if (view === 'audit')      loadAuditLog();
   if (view === 'staff')      import('../staff/staff.js').then(m => m.loadStaff());
-  if (view === 'compliance') import('../directory/directory.js').then(m => m.loadCompliance());
+  if (view === 'compliance') import('../dashboard/dashboard.js').then(m => m.loadCompliance());
   if (view === 'directory')  import('../directory/directory.js').then(m => m.renderDirectoryPage());
   if (view === 'appliances') import('../directory/directory.js').then(m => m.renderAppliancesPage());
 }

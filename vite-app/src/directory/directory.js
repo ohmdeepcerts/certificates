@@ -1556,7 +1556,3 @@ export async function saveApplianceRecord() {
   toast(_appEditId ? 'Appliance updated ✓' : 'Appliance saved ✓', 'success');
   closeApplianceEditModal(); renderAppliancesPage();
 }
-
-export async function loadCompliance() {
-  await _loadDirCerts();
-}

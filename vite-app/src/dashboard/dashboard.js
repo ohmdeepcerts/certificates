@@ -4,7 +4,6 @@ import { toast, showOverlay, hideOverlay, confirm2, esc } from '../lib/utils.js'
 import { navigate } from '../nav/navigation.js';
 import { getSetting } from '../lib/settings.js';
 import { patFd } from '../certs/pat/form.js';
-import { parseGasDate } from '../certs/gas/helpers.js';
 import { hlText, sortByWordStart } from '../lib/search.js';
 
 let _gsTimer = null;
@@ -213,166 +212,235 @@ export async function globalSearch(q) {
 }
 
 // ========== DASHBOARD ==========
+// Every figure on this page is worked out in the database by dashboard_data(), so the page no longer
+// downloads every certificate. The rules (issued, next due, renewed, overdue) are written at the top of
+// migration_dashboard_data.sql.
+let _dashData = null;
+let _dashChartTab = 'forecast';
+let _numKeyHandler = null;
+const _KIND_COLOR = { pat: '#3b82f6', gas: '#10b981', el: '#8b5cf6', fire: '#ef4444' };
+const _KIND_SHORT = { pat: 'PAT', gas: 'Gas', el: 'EL', fire: 'Fire' };
+const _ymParts = ym => String(ym).split('-').map(Number);
+const _monthLong = (y, m) => new Date(y, m - 1, 1).toLocaleString('en-GB', { month: 'long' });
+const _monthShort = (y, m) => new Date(y, m - 1, 1).toLocaleString('en-GB', { month: 'short' });
+const _plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+const _fmtDay = s => { const p = String(s || '').split('-').map(Number); return p.length === 3 && p[0] ? new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : ''; };
+const _oneLine = v => String(v || '').replace(/\s+/g, ' ').trim();
+
 export async function loadDashboard() {
   // Update date subtitle
   const dateSub = document.getElementById('dash-date-sub');
   if (dateSub) dateSub.textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
-  let pats, gases, els, fires;
-  if (!navigator.onLine) {
+  const remOn = getSetting('reminder_enabled', 'on') !== 'off';
+  const remDays = parseInt(getSetting('reminder_days', '30')) || 30;
+  let d = null;
+  if (navigator.onLine) {
     try {
-      const _dc = JSON.parse(localStorage.getItem('_cache_dashboard') || 'null');
-      if (_dc) { pats = _dc.pats; gases = _dc.gases; els = _dc.els; fires = _dc.fires; const _ago = new Date(_dc.ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); toast('Offline — showing dashboard loaded at ' + _ago, 'info'); }
-    } catch {}
-  } else {
-    const [{ data: _dp }, { data: _dg }, { data: _de }, { data: _df }] = await Promise.all([
-      sb.from('pat_reports').select('id,ref_number,status,test_date,appliances,property_address,engineer,created_at').is('deleted_at', null).order('created_at', { ascending: false }),
-      sb.from('gas_certs').select('id,ref_number,status,cert_date,next_check_date,install_address,engineer,created_at').is('deleted_at', null).order('created_at', { ascending: false }),
-      sb.from('el_certs').select('id,ref_number,data,created_at').is('deleted_at', null).order('created_at', { ascending: false }),
-      sb.from('fire_certs').select('id,ref_number,outcome,premises_address,cert_type,created_at').is('deleted_at', null).order('created_at', { ascending: false })
-    ]);
-    pats = _dp; gases = _dg; els = _de; fires = _df;
-    try { localStorage.setItem('_cache_dashboard', JSON.stringify({ pats, gases, els, fires, ts: Date.now() })); } catch {}
+      const { data, error } = await sb.rpc('dashboard_data', { p_reminder_days: remDays });
+      if (error) throw error;
+      if (data) {
+        d = data;
+        try { localStorage.setItem('_cache_dashboard2', JSON.stringify({ d, ts: Date.now() })); localStorage.removeItem('_cache_dashboard'); } catch {}
+      }
+    } catch (e) { console.warn('Dashboard figures failed', e); }
   }
-  if (!pats && !gases && !els) {
-    const actEl = document.getElementById('dash-activity'); if (actEl) actEl.innerHTML = '<div class="empty-state"><div class="empty-icon">📵</div><p>Offline — no cached data</p></div>';
+  if (!d) {
+    try {
+      const c = JSON.parse(localStorage.getItem('_cache_dashboard2') || 'null');
+      if (c && c.d) {
+        d = c.d;
+        const ago = new Date(c.ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        toast((navigator.onLine ? 'Could not get the latest figures. Showing the dashboard loaded at ' : 'Offline — showing dashboard loaded at ') + ago, 'info');
+      }
+    } catch {}
+  }
+  if (!d) {
+    const msg = navigator.onLine ? 'Could not load the dashboard. Check your signal and press Refresh.' : 'Offline — no saved dashboard yet';
+    ['dash-attention', 'dash-renewals', 'dash-activity'].forEach(id => { const e = document.getElementById(id); if (e) e.innerHTML = '<div class="empty-state" style="padding:8px 0"><div class="empty-icon">📵</div><p>' + msg + '</p></div>'; });
     return;
   }
-
-  const today = new Date(); const in30 = new Date(today); in30.setDate(in30.getDate() + 30);
-
-  // PAT stats
-  const patTotal = pats?.length || 0;
-  const patDone = (pats || []).filter(r => r.status === 'completed').length;
-  let patDue = 0;
-  (pats || []).filter(r => r.status === 'completed').forEach(r => {
-    (r.appliances || []).forEach(a => { const nt = a.nextTest || a.next_test; if (nt) { const d = new Date(nt); if (d >= today && d <= in30) patDue++; } });
-  });
-
-  // Gas stats
-  const gasTotal = gases?.length || 0;
-  const gasDone = (gases || []).filter(r => r.status === 'completed').length;
-  let gasDue = 0;
-  const _gasRenewals = [];
-  (gases || []).filter(r => r.status === 'completed' && r.next_check_date).forEach(r => {
-    const d = parseGasDate(r.next_check_date); if (!d) return;
-    if (d >= today && d <= in30) gasDue++;
-    const daysLeft = Math.round((d - today) / 86400000);
-    if (daysLeft <= 60) _gasRenewals.push({ type: 'gas', label: (r.install_address || r.ref_number || '').substring(0, 38), date: d, days: daysLeft, overdue: d < today });
-  });
-
-  // EL stats
-  const elCerts = (els || []).map(r => ({ ...(r.data || {}), id: r.id, ref_number: r.ref_number, created_at: r.created_at }));
-  const elTotal = elCerts.length;
-  const elSat = elCerts.filter(r => r.outcome === 'SATISFACTORY').length;
-  const elUnsat = elCerts.filter(r => r.outcome === 'UNSATISFACTORY').length;
-  const _elRenewals = [];
-  elCerts.filter(r => r.nextTestDate || r.nextInspDate).forEach(r => {
-    const nd = r.nextTestDate || r.nextInspDate; if (!nd) return;
-    let d; if (nd.includes('/')) { const p = nd.split('/'); d = new Date(parseInt(p[2]), parseInt(p[1])-1, parseInt(p[0])); } else { d = new Date(nd); }
-    if (isNaN(d)) return;
-    const daysLeft = Math.round((d - today) / 86400000);
-    if (daysLeft <= 60) _elRenewals.push({ type: 'el', label: (r.premAddr1 || r.premisesAddress || r.ref_number || '').substring(0, 38), date: d, days: daysLeft, overdue: d < today });
-  });
-
-  // Fire stats
-  const fireTotal = fires?.length || 0;
-  const fireDone = (fires || []).filter(r => (r.outcome||'').toUpperCase() === 'SATISFACTORY').length;
-
-  // Populate stat IDs (legacy + new)
-  const _set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-  _set('stat-pat-total', patTotal); _set('stat-pat-complete', patDone); _set('stat-pat-due', patDue);
-  _set('stat-gas-total', gasTotal); _set('stat-gas-complete', gasDone); _set('stat-gas-due', gasDue);
-  _set('stat-el-total', elTotal); _set('stat-el-sat', elSat); _set('stat-el-unsat', elUnsat);
-  _set('stat-fire-total', fireTotal); _set('stat-fire-complete', fireDone);
-  _set('ins-total', patTotal+gasTotal+elTotal+fireTotal); _set('ins-pat', patDone); _set('ins-gas', gasDone); _set('ins-el', elSat); _set('ins-fire', fireDone);
-
-  // Compliance badge
-  const compBadge = document.getElementById('compliance-badge');
-  if (compBadge) { const tot = patDue + gasDue; compBadge.textContent = tot; compBadge.hidden = tot === 0; }
-
-  // Health score
-  _renderHealthScore(patTotal, patDone, patDue, gasTotal, gasDone, gasDue, elTotal, elSat, elUnsat, fireTotal, fireDone);
-
-  // Sparklines (from last 6 months of created_at)
-  _drawDashSparks(pats, gases, els, fires);
-
-  // Charts
-  _buildDashCharts(pats, gases, els, fires);
-
-  // Renewals widget (combine gas + el, sorted by days)
-  const allRenewals = [..._gasRenewals, ..._elRenewals].sort((a, b) => a.days - b.days).slice(0, 6);
-  _buildDashRenewals(allRenewals);
-
-  // Activity feed
-  _buildDashActivity(pats || [], gases || [], els || [], fires || []);
-
-  // Expiry reminders banner (legacy)
-  try {
-    const _remEnabled = getSetting('reminder_enabled', 'on');
-    if (_remEnabled !== 'off') {
-      const _remDays = parseInt(getSetting('reminder_days', '30')) || 30;
-      const _remCutoff = new Date(today); _remCutoff.setDate(_remCutoff.getDate() + _remDays);
-      const _expItems = [];
-      (pats || []).filter(r => r.status === 'completed').forEach(r => {
-        (r.appliances || []).forEach(a => { const nt = a.nextTest || a.next_test; if (nt) { const d = new Date(nt); if (d >= today && d <= _remCutoff) _expItems.push({ type: 'PAT', label: `PAT — ${r.ref_number || r.id.slice(-6).toUpperCase()}`, date: nt, days: Math.round((d - today) / 86400000) }); } });
-      });
-      (gases || []).filter(r => r.status === 'completed' && r.next_check_date).forEach(r => {
-        const d = parseGasDate(r.next_check_date); if (d && d >= today && d <= _remCutoff) { const addr = (r.install_address || '').substring(0, 30); _expItems.push({ type: 'Gas', label: `Gas CP12 — ${addr || r.id.slice(-6).toUpperCase()}`, date: r.next_check_date, days: Math.round((d - today) / 86400000) }); }
-      });
-      elCerts.filter(r => r.nextInspDate).forEach(r => {
-        const d = new Date(r.nextInspDate); if (d && d >= today && d <= _remCutoff) { _expItems.push({ type: 'EL', label: `EL — ${r.address1 || r.premAddr1 || r.id || ''}`.substring(0, 40), date: r.nextInspDate, days: Math.round((d - today) / 86400000) }); }
-      });
-      const _banner = document.getElementById('expiry-reminder-banner');
-      if (_banner) {
-        if (_expItems.length) {
-          _expItems.sort((a, b) => a.days - b.days);
-          _banner.hidden = false;
-          _banner.innerHTML = '<strong>🔔 Expiry Reminders</strong> — ' + _expItems.length + ' certificate' + (1 === _expItems.length ? '' : 's') + ' expiring within ' + _remDays + ' days:<ul style="margin:8px 0 0;padding-left:20px">' + _expItems.slice(0, 8).map(i => `<li style="margin-bottom:3px">${i.label} <span style="color:${i.days <= 7 ? 'var(--error)' : 'var(--muted)'}">(${i.days === 0 ? 'today' : i.days + ' day' + (1 === i.days ? '' : 's')})</span></li>`).join('') + (_expItems.length > 8 ? `<li>…and ${_expItems.length - 8} more</li>` : '') + `</ul><button onclick="this.closest('#expiry-reminder-banner').hidden=true" style="margin-top:8px;background:none;border:none;color:var(--muted);cursor:pointer;font-size:12px;padding:0">Dismiss</button>`;
-        } else { _banner.hidden = true; }
-      }
-    }
-  } catch (e) { }
+  _dashData = d;
+  _renderDashboard(d, remOn, remDays);
 }
 
-function _renderHealthScore(patTotal, patDone, patDue, gasTotal, gasDone, gasDue, elTotal, elSat, elUnsat, fireTotal, fireDone) {
-  const total = patTotal + gasTotal + elTotal + fireTotal;
-  if (!total) { const s = document.getElementById('dash-health-score'); if (s) s.innerHTML = '—<sup>%</sup>'; return; }
-  const issues = patDue + gasDue + elUnsat;
+function _renderDashboard(d, remOn, remDays) {
+  const T = d.totals || {}; const A = d.attention || {};
+  const zero = { all: 0, issued: 0, drafts: 0, unsatisfactory: 0, overdue: 0, due_30: 0 };
+  const c = { pat: { ...zero, ...(T.pat || {}) }, gas: { ...zero, ...(T.gas || {}) }, el: { ...zero, ...(T.el || {}) }, fire: { ...zero, ...(T.fire || {}) } };
+  const total = c.pat.all + c.gas.all + c.el.all + c.fire.all;
+  const elSat = c.el.issued - c.el.unsatisfactory;
+
+  // Stat tiles (legacy + new ids)
+  const _set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+  _set('stat-pat-total', c.pat.all); _set('stat-pat-complete', c.pat.issued); _set('stat-pat-due', c.pat.due_30);
+  _set('stat-gas-total', c.gas.all); _set('stat-gas-complete', c.gas.issued); _set('stat-gas-due', c.gas.due_30);
+  _set('stat-el-total', c.el.all); _set('stat-el-sat', elSat); _set('stat-el-unsat', c.el.unsatisfactory);
+  _set('stat-fire-total', c.fire.all); _set('stat-fire-complete', c.fire.issued);
+  _set('ins-total', total); _set('ins-pat', c.pat.issued); _set('ins-gas', c.gas.issued); _set('ins-el', elSat); _set('ins-fire', c.fire.issued);
+
+  // Sidebar badge = what Renewals & Expiry lists by default (overdue plus due in the next 60 days)
+  const compBadge = document.getElementById('compliance-badge');
+  if (compBadge) { const n = Number(A.due_60) || 0; compBadge.textContent = n; compBadge.hidden = n === 0; }
+
+  _renderHealthScore(c, A, total);
+  _renderAttention(A);
+
+  // Sparklines (certificates issued in each of the last 6 months)
+  const m6 = d.issued_monthly || [];
+  const col = k => m6.map(m => m[k] || 0);
+  _drawSpark('spark-pat', col('pat'), '#3b82f6');
+  _drawSpark('spark-gas', col('gas'), '#10b981');
+  _drawSpark('spark-el', col('el'), '#8b5cf6');
+  _drawSpark('spark-fire', col('fire'), '#ef4444');
+
+  _buildDashChart(d);
+  _buildDashMix(d);
+  _buildDashRenewals(d.renewals || []);
+  _buildDashActivity(d.activity || []);
+  _renderReminders(d, remOn, remDays);
+}
+
+function _renderHealthScore(c, A, total) {
+  const scoreEl = document.getElementById('dash-health-score');
+  if (!total) { if (scoreEl) scoreEl.innerHTML = '—<sup>%</sup>'; return; }
+  const overdue = Number(A.overdue) || 0, due30 = Number(A.due_30) || 0;
+  const unsat = c.el.unsatisfactory + c.fire.unsatisfactory;
+  const issues = overdue + due30 + unsat;
   const score = Math.max(0, Math.round(100 - (issues / Math.max(total, 1)) * 100));
-  const el = document.getElementById('dash-health-score');
-  if (el) { el.innerHTML = score + '<sup>%</sup>'; el.style.color = score >= 85 ? '#3fb950' : score >= 65 ? '#d29922' : '#f85149'; }
+  if (scoreEl) { scoreEl.innerHTML = score + '<sup>%</sup>'; scoreEl.style.color = score >= 85 ? '#3fb950' : score >= 65 ? '#d29922' : '#f85149'; }
   const sub = document.getElementById('dash-health-sub');
   if (sub) sub.textContent = `${total} active certificates · ${issues || 'no'} issue${issues === 1 ? '' : 's'} · updated just now`;
   const pills = document.getElementById('dash-health-pills'); if (!pills) return;
+  const elSat = c.el.issued - c.el.unsatisfactory;
   const parts = [];
-  if (patDone > 0)  parts.push(`<span class="dhpill dhpill-g">PAT ${patDone} issued</span>`);
-  if (gasDone > 0)  parts.push(`<span class="dhpill dhpill-g">Gas ${gasDone} issued</span>`);
-  if (elSat > 0)    parts.push(`<span class="dhpill dhpill-g">EL ${elSat} satisfactory</span>`);
-  if (fireDone > 0) parts.push(`<span class="dhpill dhpill-g">Fire ${fireDone} issued</span>`);
-  if (patDue > 0)   parts.push(`<span class="dhpill dhpill-w">${patDue} PAT due</span>`);
-  if (gasDue > 0)   parts.push(`<span class="dhpill dhpill-w">${gasDue} Gas due</span>`);
-  if (elUnsat > 0)  parts.push(`<span class="dhpill dhpill-e">${elUnsat} EICR unsatisfactory</span>`);
+  if (c.pat.issued > 0)  parts.push(`<span class="dhpill dhpill-g">PAT ${c.pat.issued} issued</span>`);
+  if (c.gas.issued > 0)  parts.push(`<span class="dhpill dhpill-g">Gas ${c.gas.issued} issued</span>`);
+  if (elSat > 0)         parts.push(`<span class="dhpill dhpill-g">EL ${elSat} satisfactory</span>`);
+  if (c.fire.issued > 0) parts.push(`<span class="dhpill dhpill-g">Fire ${c.fire.issued} issued</span>`);
+  if (overdue > 0)       parts.push(`<span class="dhpill dhpill-e">${overdue} overdue</span>`);
+  ['pat', 'gas', 'el', 'fire'].forEach(k => { if (c[k].due_30 > 0) parts.push(`<span class="dhpill dhpill-w">${c[k].due_30} ${_KIND_SHORT[k]} due</span>`); });
+  if (c.el.unsatisfactory > 0)   parts.push(`<span class="dhpill dhpill-e">${c.el.unsatisfactory} EICR unsatisfactory</span>`);
+  if (c.fire.unsatisfactory > 0) parts.push(`<span class="dhpill dhpill-e">${c.fire.unsatisfactory} Fire unsatisfactory</span>`);
   pills.innerHTML = parts.join('');
 }
 
-function _drawDashSparks(pats, gases, els, fires) {
-  const now = new Date();
-  const buckets = () => Array(6).fill(0);
-  const mIdx = d => { const m = Math.floor((now - new Date(d)) / (30.5 * 86400000)); return m >= 0 && m < 6 ? 5 - m : -1; };
-  const pb = buckets(), gb = buckets(), eb = buckets(), fb = buckets();
-  (pats || []).forEach(r => { const i = mIdx(r.created_at); if (i >= 0) pb[i]++; });
-  (gases || []).forEach(r => { const i = mIdx(r.created_at); if (i >= 0) gb[i]++; });
-  (els || []).forEach(r => { const i = mIdx(r.created_at); if (i >= 0) eb[i]++; });
-  (fires || []).forEach(r => { const i = mIdx(r.created_at); if (i >= 0) fb[i]++; });
-  _drawSpark('spark-pat', pb, '#3b82f6');
-  _drawSpark('spark-gas', gb, '#10b981');
-  _drawSpark('spark-el',  eb, '#8b5cf6');
-  _drawSpark('spark-fire', fb, '#ef4444');
+// The four tiles that say what needs a person's attention today.
+function _renderAttention(A) {
+  const el = document.getElementById('dash-attention'); if (!el) return;
+  const n = v => Number(v) || 0;
+  const overdue = n(A.overdue), due30 = n(A.due_30), drafts = n(A.drafts_waiting), missing = n(A.numbers_missing), repeated = n(A.numbers_repeated);
+  const toCheck = missing + repeated;
+  const numNote = toCheck
+    ? [missing ? _plural(missing, 'certificate has', 'certificates have') + ' no number.' : '', repeated ? _plural(repeated, 'number is', 'numbers are') + ' used more than once.' : ''].filter(Boolean).join(' ')
+    : 'Every certificate number is in order.';
+  const tiles = [
+    { label: 'Overdue', value: overdue, level: overdue ? 'bad' : 'ok',
+      note: overdue ? _plural(overdue, 'certificate is', 'certificates are') + ' past the due date.' : 'Nothing is past its due date.',
+      action: overdue ? 'See the overdue list' : 'See all renewals', go: overdue ? "dashOpenRenewals('overdue')" : "dashOpenRenewals('60')" },
+    { label: 'Due in 30 days', value: due30, level: due30 ? 'warn' : 'ok',
+      note: due30 ? _plural(due30, 'certificate is', 'certificates are') + ' due in the next 30 days.' : (A.first_due ? 'The first renewal is on ' + _fmtDay(A.first_due) + '.' : 'No renewal dates yet.'),
+      action: due30 ? 'See what is due' : 'See the forecast', go: due30 ? "dashOpenRenewals('30')" : "dashChartTab('forecast',true)" },
+    { label: 'Drafts waiting', value: drafts, level: drafts ? 'warn' : 'ok',
+      note: drafts ? (drafts === 1 ? 'A PAT or gas draft is' : 'PAT and gas drafts are') + ' more than 3 days old.' : 'No drafts older than 3 days.',
+      action: 'Open the drafts', go: 'dashOpenDrafts()' },
+    { label: 'Numbers to check', value: toCheck, level: toCheck ? 'warn' : 'ok', note: numNote, action: 'Review them', go: 'dashNumbersReview()' }
+  ];
+  el.innerHTML = tiles.map(t => `<div class="dash-attn ${t.level}"><div class="dash-attn-lbl">${t.label}</div><div class="dash-attn-num">${t.value}</div><div class="dash-attn-note">${t.note}</div><button type="button" class="dash-attn-act" onclick="${t.go}">${t.action}</button></div>`).join('');
+}
+
+export function dashOpenRenewals(urgency) {
+  const set = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
+  set('comp-urgency', urgency || '60'); set('comp-type', ''); set('comp-search', '');
+  navigate('compliance');
+}
+export function dashOpenDrafts() {
+  const T = (_dashData && _dashData.totals) || {};
+  navigate(((T.gas && T.gas.drafts) || 0) > 0 || !((T.pat && T.pat.drafts) || 0) ? 'gas-history' : 'pat-history');
+}
+
+// Chart card: "Renewals coming up" (default) and "Certificates issued".
+export function dashChartTab(which, scroll) {
+  _dashChartTab = which === 'issued' ? 'issued' : 'forecast';
+  if (_dashData) _buildDashChart(_dashData);
+  if (scroll) document.getElementById('dash-chart-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function _forecastSpec(d) {
+  const f = d.forecast || [];
+  if (!f.length) return { title: 'Renewals coming up', sub: 'No renewal dates yet.', insight: '', label: 'No renewals are due yet.' };
+  const byYm = Object.fromEntries(f.map(r => [r.ym, r]));
+  const [y0, m0] = _ymParts(f[0].ym), [y1, m1] = _ymParts(f[f.length - 1].ym);
+  const rows = []; let y = y0, m = m0;
+  while (y < y1 || (y === y1 && m <= m1)) { const ym = y + '-' + String(m).padStart(2, '0'); rows.push({ ym, y, m, ...(byYm[ym] || {}) }); if (++m > 12) { m = 1; y++; } }
+  const tot = r => (r.pat || 0) + (r.gas || 0) + (r.el || 0) + (r.fire || 0);
+  const all = rows.reduce((s, r) => s + tot(r), 0);
+  const top = [...rows].sort((a, b) => tot(b) - tot(a) || (a.ym < b.ym ? -1 : 1)).slice(0, 2).filter(r => tot(r) > 0).sort((a, b) => (a.ym < b.ym ? -1 : 1));
+  let insight = '';
+  if (top.length === 2 && (tot(top[0]) + tot(top[1])) / all >= 0.4) {
+    const names = top[0].y === top[1].y ? `${_monthLong(top[0].y, top[0].m)} and ${_monthLong(top[1].y, top[1].m)} ${top[1].y}` : `${_monthLong(top[0].y, top[0].m)} ${top[0].y} and ${_monthLong(top[1].y, top[1].m)} ${top[1].y}`;
+    insight = `${tot(top[0]) + tot(top[1])} of your ${all} certificates fall due in ${names}.`;
+  } else if (all) { insight = `${all} certificates have a renewal coming up.`; }
+  const first = (d.attention || {}).first_due;
+  if (first) insight += ` The first renewal is on ${_fmtDay(first)}.`;
+  const span = y0 === y1 ? `by month in ${y0}` : `by month from ${_monthShort(y0, m0)} ${y0} to ${_monthShort(y1, m1)} ${y1}`;
+  const label = `Bar chart of certificates due for renewal each month, ${_monthLong(y0, m0)} ${y0} to ${_monthLong(y1, m1)} ${y1}.` + (top.length ? ' ' + top.map(r => `${_monthLong(r.y, r.m)} ${r.y} has ${tot(r)}`).join(' and ') + '.' : '');
+  return {
+    title: 'Renewals coming up', sub: `When each certificate's next test or inspection is due, ${span}`, insight, label,
+    labels: rows.map(r => r.y === y0 ? _monthShort(r.y, r.m) : `${_monthShort(r.y, r.m)} '${String(r.y).slice(2)}`),
+    series: { pat: rows.map(r => r.pat || 0), gas: rows.map(r => r.gas || 0), el: rows.map(r => r.el || 0), fire: rows.map(r => r.fire || 0) }
+  };
+}
+
+function _issuedSpec(d) {
+  const m6 = (d.issued_monthly || []).map(r => { const [y, m] = _ymParts(r.ym); return { ...r, y, m }; });
+  if (!m6.length) return { title: 'Certificates issued', sub: '', insight: '', label: 'No certificates issued yet.' };
+  const tot = r => (r.pat || 0) + (r.gas || 0) + (r.el || 0) + (r.fire || 0);
+  const first = m6[0], cur = m6[m6.length - 1], prev = m6.length > 1 ? m6[m6.length - 2] : null;
+  const insight = prev ? `${_monthLong(prev.y, prev.m)} had ${tot(prev)} certificates. ${tot(cur)} ${tot(cur) === 1 ? 'has' : 'have'} been issued so far in ${_monthLong(cur.y, cur.m)}.` : '';
+  return {
+    title: 'Certificates issued', sub: `By month since ${_monthLong(first.y, first.m)} ${first.y}. ${_monthLong(cur.y, cur.m)} is the month so far.`, insight,
+    label: `Bar chart of certificates issued each month from ${_monthLong(first.y, first.m)} to ${_monthLong(cur.y, cur.m)} ${cur.y}.` + (prev ? ` ${_monthLong(prev.y, prev.m)} has ${tot(prev)}.` : ''),
+    labels: m6.map(r => _monthShort(r.y, r.m)),
+    series: { pat: m6.map(r => r.pat || 0), gas: m6.map(r => r.gas || 0), el: m6.map(r => r.el || 0), fire: m6.map(r => r.fire || 0) }
+  };
+}
+
+function _buildDashChart(d) {
+  const fcOn = _dashChartTab === 'forecast';
+  const spec = fcOn ? _forecastSpec(d) : _issuedSpec(d);
+  const tF = document.getElementById('dash-tab-forecast'), tI = document.getElementById('dash-tab-issued');
+  if (tF) { tF.classList.toggle('active', fcOn); tF.setAttribute('aria-selected', fcOn ? 'true' : 'false'); }
+  if (tI) { tI.classList.toggle('active', !fcOn); tI.setAttribute('aria-selected', fcOn ? 'false' : 'true'); }
+  const setT = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+  setT('dash-chart-title', spec.title); setT('dash-chart-sub', spec.sub || ' '); setT('dash-chart-insight', spec.insight || '');
+  const cv = document.getElementById('dash-chart-monthly'); if (cv) cv.setAttribute('aria-label', spec.label || '');
+  const Chart = window.Chart; if (!Chart) return;
+  if (_dashChartMonthly) { _dashChartMonthly.destroy(); _dashChartMonthly = null; }
+  if (!cv || !spec.series) return;
+  const gridC = 'rgba(255,255,255,.06)', tickC = '#8b949e';
+  _dashChartMonthly = new Chart(cv, {
+    type: 'bar',
+    data: { labels: spec.labels, datasets: ['pat', 'gas', 'el', 'fire'].map(k => ({ label: _KIND_SHORT[k], data: spec.series[k], backgroundColor: _KIND_COLOR[k] + '80' })) },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { font: { size: 10 }, color: tickC } } }, scales: { x: { stacked: true, grid: { color: gridC }, ticks: { color: tickC, font: { size: 10 } } }, y: { stacked: true, beginAtZero: true, grid: { color: gridC }, ticks: { color: tickC, font: { size: 10 }, precision: 0 } } } }
+  });
+}
+
+function _buildDashMix(d) {
+  const Chart = window.Chart; if (!Chart) return;
+  if (_dashChartMix) { _dashChartMix.destroy(); _dashChartMix = null; }
+  const xCtx = document.getElementById('dash-chart-mix'); if (!xCtx) return;
+  const T = d.totals || {}; const all = k => (T[k] && T[k].all) || 0;
+  const tickC = '#8b949e';
+  _dashChartMix = new Chart(xCtx, {
+    type: 'doughnut',
+    data: { labels: ['PAT', 'Gas CP12', 'Electrical', 'Fire Alarm'], datasets: [{ data: [all('pat'), all('gas'), all('el'), all('fire')], backgroundColor: ['#3b82f6', '#10b981', '#8b5cf6', '#ef4444'], borderWidth: 0, hoverOffset: 6 }] },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '60%', plugins: { legend: { position: 'right', labels: { font: { size: 10 }, color: tickC, padding: 10, boxWidth: 10 } } } }
+  });
 }
 
 function _drawSpark(id, data, color) {
-  const canvas = document.getElementById(id); if (!canvas) return;
+  const canvas = document.getElementById(id); if (!canvas || data.length < 2) return;
   const W = canvas.offsetWidth || 180, H = 34;
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d');
@@ -388,121 +456,112 @@ function _drawSpark(id, data, color) {
   ctx.fillStyle = color + '28'; ctx.fill();
 }
 
-function _buildDashCharts(pats, gases, els, fires) {
-  const Chart = window.Chart; if (!Chart) return;
-  const now = new Date();
-  const months = Array.from({ length: 6 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
-    return { label: d.toLocaleString('default', { month: 'short' }), ym: d.getFullYear() + '-' + (d.getMonth() + 1).toString().padStart(2, '0') };
-  });
-  const mkB = () => Object.fromEntries(months.map(m => [m.ym, 0]));
-  const ym = d => { const dt = new Date(d); return dt.getFullYear() + '-' + (dt.getMonth() + 1).toString().padStart(2, '0'); };
-  const pb = mkB(), gb = mkB(), eb = mkB(), fb = mkB();
-  (pats || []).forEach(r => { const k = ym(r.created_at); if (k in pb) pb[k]++; });
-  (gases || []).forEach(r => { const k = ym(r.created_at); if (k in gb) gb[k]++; });
-  (els || []).forEach(r => { const k = ym(r.created_at); if (k in eb) eb[k]++; });
-  (fires || []).forEach(r => { const k = ym(r.created_at); if (k in fb) fb[k]++; });
-  const labels = months.map(m => m.label);
-  const gridC = 'rgba(255,255,255,.06)', tickC = '#8b949e';
-
-  if (_dashChartMonthly) { _dashChartMonthly.destroy(); _dashChartMonthly = null; }
-  const mCtx = document.getElementById('dash-chart-monthly'); if (mCtx) {
-    _dashChartMonthly = new Chart(mCtx, {
-      type: 'bar',
-      data: { labels, datasets: [
-        { label: 'PAT',  data: months.map(m => pb[m.ym]), backgroundColor: '#3b82f680' },
-        { label: 'Gas',  data: months.map(m => gb[m.ym]), backgroundColor: '#10b98180' },
-        { label: 'EL',   data: months.map(m => eb[m.ym]), backgroundColor: '#8b5cf680' },
-        { label: 'Fire', data: months.map(m => fb[m.ym]), backgroundColor: '#ef444480' }
-      ]},
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { font: { size: 10 }, color: tickC } } }, scales: { x: { stacked: true, grid: { color: gridC }, ticks: { color: tickC, font: { size: 10 } } }, y: { stacked: true, grid: { color: gridC }, ticks: { color: tickC, font: { size: 10 } } } } }
-    });
-  }
-
-  if (_dashChartMix) { _dashChartMix.destroy(); _dashChartMix = null; }
-  const xCtx = document.getElementById('dash-chart-mix'); if (xCtx) {
-    const totP = (pats||[]).length, totG = (gases||[]).length, totE = (els||[]).length, totF = (fires||[]).length;
-    _dashChartMix = new Chart(xCtx, {
-      type: 'doughnut',
-      data: { labels: ['PAT','Gas CP12','Electrical','Fire Alarm'], datasets: [{ data: [totP, totG, totE, totF], backgroundColor: ['#3b82f6','#10b981','#8b5cf6','#ef4444'], borderWidth: 0, hoverOffset: 6 }] },
-      options: { responsive: true, maintainAspectRatio: false, cutout: '60%', plugins: { legend: { position: 'right', labels: { font: { size: 10 }, color: tickC, padding: 10, boxWidth: 10 } } } }
-    });
-  }
-}
-
 function _buildDashRenewals(items) {
   const el = document.getElementById('dash-renewals'); if (!el) return;
   if (!items.length) { el.innerHTML = '<div class="empty-state" style="padding:12px 0"><div class="empty-icon">✓</div><p>No renewals due in next 60 days</p></div>'; return; }
+  const what = { gas: 'Annual gas safety check', pat: 'PAT retest due', fire: 'Fire alarm inspection due', el: 'Periodic inspection due' };
+  const lbl = { gas: 'GAS', pat: 'PAT', fire: 'FIRE', el: 'EICR' };
   el.innerHTML = items.map(i => {
     const cls = i.overdue ? 'red' : i.days <= 14 ? 'amber' : 'green';
     const daysTxt = i.overdue ? `<span style="font-size:11px">${Math.abs(i.days)}d ago</span>` : `<span style="font-size:15px">${i.days}</span><span>DAYS</span>`;
-    const typeLbl = i.type === 'gas' ? 'GAS' : i.type === 'el' ? 'EICR' : i.type.toUpperCase();
-    return `<div class="dash-ren-row"><div class="dash-ren-days ${cls}">${daysTxt}</div><div class="dash-ren-info"><strong>${i.label || '—'}</strong><span>${i.type === 'gas' ? 'Annual gas safety check' : 'Periodic inspection due'}</span></div><div class="dash-ren-type ${i.type}">${typeLbl}</div></div>`;
+    const kind = what[i.type] ? i.type : 'el';
+    return `<div class="dash-ren-row"><div class="dash-ren-days ${cls}">${daysTxt}</div><div class="dash-ren-info"><strong>${esc(_oneLine(i.address || i.ref || '—').substring(0, 38))}</strong><span>${what[kind]}</span></div><div class="dash-ren-type ${kind}">${lbl[kind]}</div></div>`;
   }).join('');
 }
 
-function _buildDashActivity(pats, gases, els, fires) {
+function _buildDashActivity(items) {
   const el = document.getElementById('dash-activity'); if (!el) return;
-  // Newest first, judged by the real date and time. The list used to be sorted by the words
-  // "Today" / "Yesterday" / "3d ago", which put "Yesterday" above "Today" and "9d ago" above "10d ago".
+  // The database sends the 8 newest, newest first, judged by the real date and time.
   const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const when = ts => {
+  const when = iso => {
+    const ts = iso ? new Date(iso).getTime() : 0;
     if (!ts) return '—';
     const days = Math.round((dayStart(new Date()) - dayStart(new Date(ts))) / 86400000);
     return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days + 'd ago';
   };
-  const place = v => String(v || '').replace(/\s+/g, ' ').trim().substring(0, 45) || 'No address';
-  const row = (type, r, address, st) => {
-    const ts = (r.created_at ? new Date(r.created_at).getTime() : 0) || 0;
-    return { type, ts, name: r.ref_number || String(r.id || '').slice(-6).toUpperCase(), meta: place(address), time: when(ts), status: st[0], statusLbl: st[1] };
-  };
-  const byStatus = s => s === 'completed' ? ['issued', 'Issued'] : ['draft', 'Draft'];
-  const byOutcome = o => { const u = String(o || '').toUpperCase(); return u === 'SATISFACTORY' ? ['issued', 'Issued'] : u === 'UNSATISFACTORY' ? ['unsat', 'Unsatisfactory'] : ['draft', 'Draft']; };
-  const rows = [
-    ...pats.map(r => row('pat', r, r.property_address, byStatus(r.status))),
-    ...gases.map(r => row('gas', r, r.install_address, byStatus(r.status))),
-    ...els.map(r => { const d = r.data || {}; return row('el', r, d.premAddr1 || d.premisesName || d.premisesAddress, byOutcome(d.outcome)); }),
-    ...fires.map(r => row('fire', r, r.premises_address, byOutcome(r.outcome)))
-  ];
-  rows.sort((a, b) => b.ts - a.ts);
-  if (!rows.length) { el.innerHTML = '<div class="empty-state" style="padding:8px 0"><div class="empty-icon">📋</div><p>No certificates yet</p></div>'; return; }
-  el.innerHTML = rows.slice(0, 8).map(r =>
-    `<div class="dash-act-row"><div class="dash-act-dot ${r.type}"></div><div class="dash-act-info"><div class="dash-act-name">${esc(r.name)}</div><div class="dash-act-meta">${esc(r.meta)}</div></div><div class="dash-act-time">${r.time}</div><div class="dash-act-status das-${r.status}">${r.statusLbl}</div></div>`
-  ).join('');
+  const labels = { issued: 'Issued', draft: 'Draft', unsat: 'Unsatisfactory' };
+  if (!items.length) { el.innerHTML = '<div class="empty-state" style="padding:8px 0"><div class="empty-icon">📋</div><p>No certificates yet</p></div>'; return; }
+  el.innerHTML = items.map(r => {
+    const st = labels[r.status] ? r.status : 'draft';
+    const name = r.ref || String(r.id || '').slice(-6).toUpperCase();
+    const meta = _oneLine(r.address).substring(0, 45) || 'No address';
+    const kind = _KIND_COLOR[r.type] ? r.type : 'pat';
+    return `<div class="dash-act-row"><div class="dash-act-dot ${kind}"></div><div class="dash-act-info"><div class="dash-act-name">${esc(name)}</div><div class="dash-act-meta">${esc(meta)}</div></div><div class="dash-act-time">${when(r.at)}</div><div class="dash-act-status das-${st}">${labels[st]}</div></div>`;
+  }).join('');
 }
 
+// Expiry reminders banner (the "Remind me … days before" setting)
+function _renderReminders(d, remOn, remDays) {
+  const banner = document.getElementById('expiry-reminder-banner'); if (!banner) return;
+  const items = d.reminders || [];
+  const total = Number(d.reminders_total) || items.length;
+  if (!remOn || !total) { banner.hidden = true; return; }
+  const label = i => {
+    const a = _oneLine(i.address).substring(0, 34);
+    if (i.type === 'pat') return 'PAT — ' + (i.ref || String(i.id).slice(-6).toUpperCase());
+    return (i.type === 'gas' ? 'Gas CP12 — ' : i.type === 'el' ? 'EL — ' : 'Fire alarm — ') + (a || i.ref || String(i.id).slice(-6).toUpperCase());
+  };
+  banner.hidden = false;
+  banner.innerHTML = '<strong>🔔 Expiry Reminders</strong> — ' + total + ' certificate' + (total === 1 ? '' : 's') + ' expiring within ' + remDays + ' days:<ul style="margin:8px 0 0;padding-left:20px">'
+    + items.map(i => `<li style="margin-bottom:3px">${esc(label(i))} <span style="color:${i.days <= 7 ? 'var(--error)' : 'var(--muted)'}">(${i.days === 0 ? 'today' : i.days + ' day' + (i.days === 1 ? '' : 's')})</span></li>`).join('')
+    + (total > items.length ? `<li>…and ${total - items.length} more</li>` : '')
+    + `</ul><button onclick="this.closest('#expiry-reminder-banner').hidden=true" style="margin-top:8px;background:none;border:none;color:var(--muted);cursor:pointer;font-size:12px;padding:0">Dismiss</button>`;
+}
+
+// "Numbers to check": the certificates with no number, or sharing a full number with another.
+export async function dashNumbersReview() {
+  showOverlay('Loading…');
+  let rows = [];
+  try {
+    const { data, error } = await sb.rpc('numbers_to_check');
+    if (error) throw error;
+    rows = data || [];
+  } catch (e) { hideOverlay(); toast('Could not load the list. Check your signal and try again.', 'error'); return; }
+  hideOverlay();
+  dashCloseNumbers();
+  const rowsHtml = rows.length ? rows.map(r => {
+    const kind = _KIND_SHORT[r.type] ? r.type : 'pat';
+    return `<div class="dash-num-row"><span class="dash-ren-type ${kind}">${_KIND_SHORT[kind]}</span><div style="flex:1;min-width:0"><div class="dash-num-ref">${r.ref ? esc(r.ref) : 'No number'}</div><div class="dash-num-meta">${esc(r.problem)}${r.address ? ' · ' + esc(_oneLine(r.address).substring(0, 60)) : ''}</div></div><button type="button" class="btn btn-secondary btn-sm" onclick="dashOpenCert('${kind}','${esc(r.id)}')">Open</button></div>`;
+  }).join('') : '<p style="margin:0">Every certificate number is in order.</p>';
+  document.body.insertAdjacentHTML('beforeend',
+    `<div class="dash-modal-back" id="dash-num-modal" onclick="if(event.target===this)dashCloseNumbers()"><div class="dash-modal" role="dialog" aria-modal="true" aria-labelledby="dash-num-title"><div class="dash-modal-hdr"><div class="dash-modal-title" id="dash-num-title">Numbers to check</div><button type="button" class="dash-modal-x" onclick="dashCloseNumbers()" aria-label="Close">✕</button></div><div class="dash-modal-body"><p style="margin:0;color:var(--muted);line-height:1.5">These certificates have no number, or share a full number with another certificate of the same kind. Older certificates keep the number they were issued with. Nothing here is changed for you.</p>${rowsHtml}</div></div></div>`);
+  _numKeyHandler = e => { if (e.key === 'Escape') dashCloseNumbers(); };
+  document.addEventListener('keydown', _numKeyHandler);
+  document.querySelector('#dash-num-modal .dash-modal-x')?.focus();
+}
+export function dashCloseNumbers() {
+  document.getElementById('dash-num-modal')?.remove();
+  if (_numKeyHandler) { document.removeEventListener('keydown', _numKeyHandler); _numKeyHandler = null; }
+}
+export function dashOpenCert(type, id) {
+  dashCloseNumbers();
+  if (type === 'pat') window.loadPATForm?.(id);
+  else if (type === 'gas') { navigate('gas-new'); window.loadGasForm?.(id); }
+  else if (type === 'el') navigate('el-history');
+  else navigate('fire-history');
+}
+
+// ========== RENEWALS & EXPIRY ==========
+// The list comes from renewals_list(), the same rules as the dashboard, so the two always agree.
 export async function loadCompliance() {
   const el = document.getElementById('comp-list');
   if (el) el.innerHTML = '<div class="empty-state"><div class="empty-icon">⏰</div><p>Loading…</p></div>';
-  const today = new Date();
-  const items = [];
-  const [{ data: pats }, { data: gases }, { data: els }] = await Promise.all([
-    sb.from('pat_reports').select('id,ref_number,property_address,appliances,engineer').eq('status', 'completed').is('deleted_at', null),
-    sb.from('gas_certs').select('id,ref_number,install_address,next_check_date,engineer,cert_date').eq('status', 'completed').is('deleted_at', null),
-    sb.from('el_certs').select('id,ref_number,data,created_at').is('deleted_at', null).order('created_at', { ascending: false })
-  ]);
-  (pats || []).forEach(r => {
-    const dates = (r.appliances || []).map(a => { const nd = a.nextTest || a.next_test; return nd ? new Date(nd) : null; }).filter(Boolean);
-    if (!dates.length) return;
-    const earliest = new Date(Math.min(...dates.map(d => d.getTime())));
-    const count = (r.appliances || []).length;
-    items.push({ type: 'pat', id: r.id, ref: r.ref_number || '—', address: r.property_address || '—', engineer: r.engineer || '—', label: count + ' appliance' + (count === 1 ? '' : 's'), assetId: '', due: earliest, overdue: earliest < today, daysLeft: Math.round((earliest - today) / 86400000) });
+  let rows;
+  try {
+    const { data, error } = await sb.rpc('renewals_list');
+    if (error) throw error;
+    rows = data || [];
+  } catch (e) {
+    console.warn('Renewals failed', e);
+    if (el) el.innerHTML = '<div class="empty-state"><div class="empty-icon">📵</div><p>Could not load renewals. Check your signal and press Refresh.</p></div>';
+    return;
+  }
+  _compAll = rows.map(r => {
+    const p = String(r.due || '').split('-').map(Number);
+    return { type: r.type, id: r.id, ref: r.ref || '—', address: _oneLine(r.address) || '—', engineer: r.engineer || '—', label: r.label || '', assetId: '', certDate: r.cert_date || '', due: new Date(p[0], (p[1] || 1) - 1, p[2] || 1), overdue: !!r.overdue, daysLeft: r.days };
   });
-  (gases || []).forEach(r => {
-    if (!r.next_check_date) return;
-    const d = parseGasDate(r.next_check_date); if (!d) return;
-    items.push({ type: 'gas', id: r.id, ref: r.ref_number || '—', address: r.install_address || '—', engineer: r.engineer || '—', label: 'Annual Gas Safety Check', assetId: '', certDate: r.cert_date || '', due: d, overdue: d < today, daysLeft: Math.round((d - today) / 86400000) });
-  });
-  (els || []).forEach(r => {
-    const d = r.data || {}; const nd = d.nextTestDate || ''; if (!nd) return;
-    const parts = nd.split('/'); if (parts.length !== 3) return;
-    const due = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0])); if (isNaN(due)) return;
-    const addr = [d.premAddr1, d.premAddr2, d.premAddr3, d.premPostcode].filter(Boolean).join(', ') || d.premisesAddress || '—';
-    items.push({ type: 'el', id: r.id, ref: r.ref_number || d.ref || '—', address: addr, engineer: d.engineerName || '—', label: (d.certType || 'EL') + ' Certificate', assetId: '', certDate: d.testDate || '', due, overdue: due < today, daysLeft: Math.round((due - today) / 86400000) });
-  });
-  _compAll = items;
   const compBadge = document.getElementById('compliance-badge');
-  if (compBadge) { const tot = items.filter(i => i.daysLeft <= 60).length; compBadge.textContent = tot; compBadge.hidden = tot === 0; }
+  if (compBadge) { const tot = _compAll.filter(i => i.daysLeft <= 60).length; compBadge.textContent = tot; compBadge.hidden = tot === 0; }
   filterCompliance();
 }
 
@@ -511,7 +570,6 @@ export function filterCompliance() {
   const type = document.getElementById('comp-type')?.value || '';
   const urgency = document.getElementById('comp-urgency')?.value || '60';
   const sort = document.getElementById('comp-sort')?.value || 'date-asc';
-  const today = new Date();
   let items = [..._compAll];
   if (urgency === 'overdue') items = items.filter(i => i.overdue);
   else if (urgency === '7') items = items.filter(i => i.daysLeft <= 7);
@@ -527,21 +585,26 @@ export function filterCompliance() {
   const thisWeek = items.filter(i => !i.overdue && i.daysLeft <= 7).length;
   const thisMonth = items.filter(i => !i.overdue && i.daysLeft > 7 && i.daysLeft <= 30).length;
   const sub = document.getElementById('comp-subtitle');
-  if (sub) sub.textContent = `${_compAll.length} total items across PAT, Gas & EL · ${_compAll.filter(i => i.overdue).length} overdue`;
+  if (sub) sub.textContent = `${_compAll.length} total items across PAT, Gas, EL & Fire · ${_compAll.filter(i => i.overdue).length} overdue`;
   const summary = document.getElementById('comp-summary');
   if (summary && items.length) {
     summary.innerHTML = `<span style="color:var(--error);font-weight:600">⚠ ${overdue} overdue</span><span style="color:#92400e;font-weight:600">⏰ ${thisWeek} this week</span><span style="color:var(--muted)">📅 ${thisMonth} this month</span><span style="color:var(--muted);margin-left:auto">${items.length} shown</span>`;
   } else if (summary) { summary.innerHTML = ''; }
   const el = document.getElementById('comp-list'); if (!el) return;
   if (!items.length) { el.innerHTML = '<div class="empty-state"><div class="empty-icon">✓</div><p>Nothing due for the selected filters</p></div>'; return; }
+  const badge = {
+    pat: '<span style="background:#dbeafe;color:#1e40af;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">📋 PAT</span>',
+    gas: '<span style="background:#fef3c7;color:#92400e;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">🔥 Gas</span>',
+    el: '<span style="background:#ede9fe;color:#5b21b6;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">⚡ EL</span>',
+    fire: '<span style="background:#fee2e2;color:#991b1b;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">🔔 Fire</span>'
+  };
   el.innerHTML = items.map(i => {
     const dStr = i.due.toLocaleDateString('en-GB');
     const urgClass = i.overdue ? 'overdue' : i.daysLeft <= 7 ? 'urgent' : 'due';
     const urgLabel = i.overdue ? `OVERDUE ${Math.abs(i.daysLeft)}d ago` : i.daysLeft === 0 ? 'TODAY' : i.daysLeft === 1 ? 'Tomorrow' : 'Due ' + dStr;
-    const typeBadge = i.type === 'pat' ? `<span style="background:#dbeafe;color:#1e40af;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">📋 PAT</span>` : i.type === 'el' ? `<span style="background:#ede9fe;color:#5b21b6;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">⚡ EL</span>` : `<span style="background:#fef3c7;color:#92400e;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">🔥 Gas</span>`;
     const meta = i.type === 'pat' ? `${i.label}${i.assetId ? ' · Asset: ' + i.assetId : ''}` : i.certDate ? `Last cert: ${i.certDate}` : i.label || 'Annual Safety Check';
-    const action = i.type === 'pat' ? `<button class="btn btn-primary btn-sm" onclick="loadPATForm('${i.id}')">Open PAT</button>` : i.type === 'el' ? `<button class="btn btn-primary btn-sm" onclick="startNewEL()">New EL</button>` : `<button class="btn btn-primary btn-sm" onclick="startNewGas()">New Gas</button>`;
-    return `<div class="cert-row"><div class="cert-row-info"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${typeBadge}<span class="cert-ref">${i.ref}</span><span class="badge badge-${urgClass}">${urgLabel}</span></div><div class="cert-address">${i.address}</div><div class="cert-meta">${meta} · Engineer: ${i.engineer}</div></div>${action}</div>`;
+    const action = i.type === 'pat' ? `<button class="btn btn-primary btn-sm" onclick="loadPATForm('${esc(i.id)}')">Open PAT</button>` : i.type === 'el' ? `<button class="btn btn-primary btn-sm" onclick="startNewEL()">New EL</button>` : i.type === 'fire' ? `<button class="btn btn-primary btn-sm" onclick="startNewFire()">New Fire</button>` : `<button class="btn btn-primary btn-sm" onclick="startNewGas()">New Gas</button>`;
+    return `<div class="cert-row"><div class="cert-row-info"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${badge[i.type] || badge.gas}<span class="cert-ref">${esc(i.ref)}</span><span class="badge badge-${urgClass}">${urgLabel}</span></div><div class="cert-address">${esc(i.address)}</div><div class="cert-meta">${esc(meta)} · Engineer: ${esc(i.engineer)}</div></div>${action}</div>`;
   }).join('');
 }
 
@@ -561,6 +624,12 @@ Object.assign(window, {
   loadCompliance,
   loadCompliancePage: loadCompliance,
   filterCompliance,
+  dashChartTab,
+  dashOpenRenewals,
+  dashOpenDrafts,
+  dashNumbersReview,
+  dashCloseNumbers,
+  dashOpenCert,
   loadAnalytics,
   loadAnalyticsPage: loadAnalytics,
   loadRecycleBin,

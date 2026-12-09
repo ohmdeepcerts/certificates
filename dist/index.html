@@ -17,10 +17,10 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&family=Crimson+Pro:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-  <script type="module" crossorigin src="./assets/index-JoZ_ugp8.js"></script>
+  <script type="module" crossorigin src="./assets/index-C4iypbml.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/supabase-7KcKRj6y.js">
-  <link rel="modulepreload" crossorigin href="./assets/cert-pat-kn9urwMV.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-DkHu0RIn.css">
+  <link rel="modulepreload" crossorigin href="./assets/cert-pat-DwmS5wch.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-ppgzT-84.css">
 </head>
 <body>
 <!-- ===== AUTH SCREEN ===== -->
@@ -211,6 +211,9 @@
       </div>
       <!-- Expiry reminder banner (existing) -->
       <div id="expiry-reminder-banner" hidden style="background:var(--warn-bg,#fef3c7);border:1px solid var(--warn-border,#f59e0b);border-radius:var(--radius);padding:14px 16px;margin-bottom:14px;font-size:13px"></div>
+      <!-- Needs attention -->
+      <div class="dash-sec-label">Needs attention</div>
+      <div class="dash-attn-grid" id="dash-attention"><div class="empty-state" style="padding:8px 0"><p>Loading…</p></div></div>
       <!-- Compliance health score -->
       <div class="dash-health" id="dash-health">
         <div class="dash-health-score" id="dash-health-score">—<sup>%</sup></div>
@@ -258,9 +261,17 @@
       </div>
       <!-- Charts row -->
       <div class="dash-charts-row">
-        <div class="dash-card">
-          <div class="dash-card-title">Monthly Volume</div>
-          <div style="position:relative;height:190px"><canvas id="dash-chart-monthly"></canvas></div>
+        <div class="dash-card" id="dash-chart-card">
+          <div class="dash-card-header wrap">
+            <div class="dash-card-title" id="dash-chart-title">Renewals coming up</div>
+            <div class="dash-tabs" role="tablist" aria-label="Chart">
+              <button type="button" class="dash-tab active" id="dash-tab-forecast" role="tab" aria-selected="true" onclick="dashChartTab('forecast')">Renewals</button>
+              <button type="button" class="dash-tab" id="dash-tab-issued" role="tab" aria-selected="false" onclick="dashChartTab('issued')">Issued</button>
+            </div>
+          </div>
+          <div class="dash-chart-sub" id="dash-chart-sub">&nbsp;</div>
+          <div style="position:relative;height:190px"><canvas id="dash-chart-monthly" role="img" aria-label="Chart of renewals coming up"></canvas></div>
+          <div class="dash-chart-insight" id="dash-chart-insight"></div>
         </div>
         <div class="dash-card">
           <div class="dash-card-title">Certificate Mix</div>
@@ -498,7 +509,7 @@
     <!-- COMPLIANCE -->
     <div class="view" id="view-compliance">
       <div class="view-header">
-        <div><div class="view-title">Compliance</div><div class="view-subtitle" id="comp-subtitle">PAT &amp; Gas renewals in one place</div></div>
+        <div><div class="view-title">Compliance</div><div class="view-subtitle" id="comp-subtitle">PAT, Gas, EL &amp; Fire renewals in one place</div></div>
         <button class="btn btn-secondary btn-sm" onclick="loadCompliance()">↻ Refresh</button>
       </div>
       <div class="list-controls" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
@@ -508,6 +519,7 @@
           <option value="pat">PAT Only</option>
           <option value="gas">Gas Only</option>
           <option value="el">EL Only</option>
+          <option value="fire">Fire Only</option>
         </select>
         <select id="comp-urgency" onchange="filterCompliance()" style="padding:8px 12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text)">
           <option value="60">Due in 60 days</option>
@@ -1499,7 +1511,10 @@ ALTER TABLE public.gas_certs ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 ALTER TABLE public.el_certs ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 ALTER TABLE public.pat_reports ADD COLUMN IF NOT EXISTS deleted_by UUID;
 ALTER TABLE public.gas_certs ADD COLUMN IF NOT EXISTS deleted_by UUID;
-ALTER TABLE public.el_certs ADD COLUMN IF NOT EXISTS deleted_by UUID;</pre>
+ALTER TABLE public.el_certs ADD COLUMN IF NOT EXISTS deleted_by UUID;
+
+-- Step 9: Dashboard and Renewals numbers — run the file migration_dashboard_data.sql from the repository.
+-- It adds 2 views and 3 read-only functions that work out issued, due and overdue in one place.</pre>
             <button class="btn btn-secondary btn-sm" onclick="copyStaffSQL()" style="position:absolute;top:10px;right:10px;font-size:11px" id="copy-sql-btn">📋 Copy</button>
           </div>
         </div>

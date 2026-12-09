@@ -146,7 +146,6 @@ function _buildPATCertHTML(r) {
 
 // ─── Module-level state ───────────────────────────────
 let _patSortApps = 0, _patSortExp = 0;
-let _compAll = [];
 let _patPage = 1, _patFiltered = [], _patCurrentQ = '';
 
 // ─── History helpers ──────────────────────────────────
@@ -326,81 +325,6 @@ export async function copyPAT(id) {
     await loadPATForm(newR.id);
   } catch (e) { toast('Copy error: ' + e.message, 'error'); }
   finally { hideOverlay(); }
-}
-
-// ─── Renewals / Compliance ────────────────────────────
-export async function loadCompliance() {
-  const el = document.getElementById('comp-list');
-  if (el) el.innerHTML = '<div class="empty-state"><div class="empty-icon">⏰</div><p>Loading…</p></div>';
-  const today = new Date();
-  const items = [];
-  const [{ data: pats }, { data: gases }, { data: els }] = await Promise.all([
-    sb.from('pat_reports').select('id,ref_number,property_address,appliances,engineer').eq('status', 'completed').is('deleted_at', null),
-    sb.from('gas_certs').select('id,ref_number,install_address,next_check_date,engineer,cert_date').eq('status', 'completed').is('deleted_at', null),
-    sb.from('el_certs').select('id,ref_number,data,created_at').is('deleted_at', null).order('created_at', { ascending: false })
-  ]);
-  (pats || []).forEach(r => {
-    const dates = (r.appliances || []).map(a => { const nd = a.nextTest || a.next_test; return nd ? new Date(nd) : null; }).filter(Boolean);
-    if (!dates.length) return;
-    const earliest = new Date(Math.min(...dates.map(d => d.getTime())));
-    const count = (r.appliances || []).length;
-    items.push({ type: 'pat', id: r.id, ref: r.ref_number || '—', address: r.property_address || '—', engineer: r.engineer || '—', label: count + ' appliance' + (count === 1 ? '' : 's'), assetId: '', due: earliest, overdue: earliest < today, daysLeft: Math.round((earliest - today) / 86400000) });
-  });
-  (gases || []).forEach(r => {
-    if (!r.next_check_date) return;
-    const d = parseGasDate(r.next_check_date); if (!d) return;
-    items.push({ type: 'gas', id: r.id, ref: r.ref_number || '—', address: r.install_address || '—', engineer: r.engineer || '—', label: 'Annual Gas Safety Check', assetId: '', certDate: r.cert_date || '', due: d, overdue: d < today, daysLeft: Math.round((d - today) / 86400000) });
-  });
-  (els || []).forEach(r => {
-    const d = r.data || {}; const nd = d.nextTestDate || ''; if (!nd) return;
-    const parts = nd.split('/'); if (parts.length !== 3) return;
-    const due = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0])); if (isNaN(due)) return;
-    const addr = [d.premAddr1, d.premAddr2, d.premAddr3, d.premPostcode].filter(Boolean).join(', ') || d.premisesAddress || '—';
-    items.push({ type: 'el', id: r.id, ref: r.ref_number || d.ref || '—', address: addr, engineer: d.engineerName || '—', label: (d.certType || 'EL') + ' Certificate', assetId: '', certDate: d.testDate || '', due, overdue: due < today, daysLeft: Math.round((due - today) / 86400000) });
-  });
-  _compAll = items;
-  const compBadge = document.getElementById('compliance-badge');
-  if (compBadge) { const tot = items.filter(i => i.daysLeft <= 60).length; compBadge.textContent = tot; compBadge.hidden = tot === 0; }
-  filterCompliance();
-}
-
-export function filterCompliance() {
-  const search = (document.getElementById('comp-search')?.value || '').toLowerCase().trim();
-  const type = document.getElementById('comp-type')?.value || '';
-  const urgency = document.getElementById('comp-urgency')?.value || '60';
-  const sort = document.getElementById('comp-sort')?.value || 'date-asc';
-  const today = new Date();
-  let items = [..._compAll];
-  if (urgency === 'overdue') items = items.filter(i => i.overdue);
-  else if (urgency === '7') items = items.filter(i => i.daysLeft <= 7);
-  else if (urgency === '30') items = items.filter(i => i.daysLeft <= 30);
-  else if (urgency === '60') items = items.filter(i => i.daysLeft <= 60);
-  if (type) items = items.filter(i => i.type === type);
-  if (search) items = items.filter(i => i.address.toLowerCase().includes(search) || i.ref.toLowerCase().includes(search) || i.label.toLowerCase().includes(search) || i.assetId.toLowerCase().includes(search) || i.engineer.toLowerCase().includes(search));
-  if (sort === 'date-asc') items.sort((a, b) => a.due - b.due);
-  else if (sort === 'date-desc') items.sort((a, b) => b.due - a.due);
-  else if (sort === 'address') items.sort((a, b) => a.address.localeCompare(b.address));
-  else if (sort === 'type') items.sort((a, b) => a.type.localeCompare(b.type) || a.due - b.due);
-  const overdue = items.filter(i => i.overdue).length;
-  const thisWeek = items.filter(i => !i.overdue && i.daysLeft <= 7).length;
-  const thisMonth = items.filter(i => !i.overdue && i.daysLeft > 7 && i.daysLeft <= 30).length;
-  const sub = document.getElementById('comp-subtitle');
-  if (sub) sub.textContent = `${_compAll.length} total items across PAT, Gas & EL · ${_compAll.filter(i => i.overdue).length} overdue`;
-  const summary = document.getElementById('comp-summary');
-  if (summary && items.length) {
-    summary.innerHTML = `<span style="color:var(--error);font-weight:600">⚠ ${overdue} overdue</span><span style="color:#92400e;font-weight:600">⏰ ${thisWeek} this week</span><span style="color:var(--muted)">📅 ${thisMonth} this month</span><span style="color:var(--muted);margin-left:auto">${items.length} shown</span>`;
-  } else if (summary) { summary.innerHTML = ''; }
-  const elList = document.getElementById('comp-list'); if (!elList) return;
-  if (!items.length) { elList.innerHTML = '<div class="empty-state"><div class="empty-icon">✓</div><p>Nothing due for the selected filters</p></div>'; return; }
-  elList.innerHTML = items.map(i => {
-    const dStr = i.due.toLocaleDateString('en-GB');
-    const urgClass = i.overdue ? 'overdue' : i.daysLeft <= 7 ? 'urgent' : 'due';
-    const urgLabel = i.overdue ? `OVERDUE ${Math.abs(i.daysLeft)}d ago` : i.daysLeft === 0 ? 'TODAY' : i.daysLeft === 1 ? 'Tomorrow' : 'Due ' + dStr;
-    const typeBadge = i.type === 'pat' ? `<span style="background:#dbeafe;color:#1e40af;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">📋 PAT</span>` : i.type === 'el' ? `<span style="background:#ede9fe;color:#5b21b6;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">⚡ EL</span>` : `<span style="background:#fef3c7;color:#92400e;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">🔥 Gas</span>`;
-    const meta = i.type === 'pat' ? `${i.label}${i.assetId ? ' · Asset: ' + i.assetId : ''}` : i.certDate ? `Last cert: ${i.certDate}` : i.label || 'Annual Safety Check';
-    const action = i.type === 'pat' ? `<button class="btn btn-primary btn-sm" onclick="loadPATForm('${i.id}')">Open PAT</button>` : i.type === 'el' ? `<button class="btn btn-primary btn-sm" onclick="startNewEL()">New EL</button>` : `<button class="btn btn-primary btn-sm" onclick="startNewGas()">New Gas</button>`;
-    return `<div class="cert-row"><div class="cert-row-info"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${typeBadge}<span class="cert-ref">${i.ref}</span><span class="badge badge-${urgClass}">${urgLabel}</span></div><div class="cert-address">${i.address}</div><div class="cert-meta">${meta} · Engineer: ${i.engineer}</div></div>${action}</div>`;
-  }).join('');
 }
 
 // ── History preview panel ─────────────────────────────────────────────────────
