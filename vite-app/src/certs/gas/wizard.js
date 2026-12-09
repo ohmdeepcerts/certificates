@@ -6,7 +6,8 @@ import { toast } from '../../lib/utils.js';
 import { state, isAdmin } from '../../lib/state.js';
 import { _refSettings, _pcScore, _refAddrPart } from '../_core/refgen.js';
 // Circular-safe: cp12.js imports { gwRender, gwInitState, _gwUpdateTitle, mgwSyncToDesktopForm, mgwActive } from here.
-import { setCP12Field, toggleCP12AppRow, oneYearMinusOneDayUK, saveGas, completeGas } from './cp12.js';
+import { setCP12Field, toggleCP12AppRow, oneYearMinusOneDayUK, saveGas, completeGas, loadGasForm } from './cp12.js';
+import { gasCheckAtPropertyStep, gasCheckBeforeIssue } from './duplicates.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 
 // ── OLD MGW WIZARD ────────────────────────────────────────
@@ -953,10 +954,20 @@ export function gwRemoveApp(i) { _gw.appliances.splice(i, 1); gwRender(); }
 export function gwAddDefect() { _gw.defects.push({ text: '', warn: 'N/A' }); gwRender(); }
 export function gwRemoveDefect(i) { _gw.defects.splice(i, 1); gwRender(); }
 
-export function gwNext() {
+var _gwDupBusy = false;
+export async function gwNext() {
   if (_gw.step === 1) {
     if (!(_gw.installAddr1 || '').trim()) { toast('Installation address line 1 is required', 'warn'); return; }
     if (!(_gw.installPostcode || '').trim()) { toast('Installation postcode is required', 'warn'); return; }
+    // A certificate for this property may already exist (new certificates only)
+    if (!state.editingGasId) {
+      if (_gwDupBusy) return;
+      _gwDupBusy = true;
+      try {
+        if (!(await gasCheckAtPropertyStep(_gwInstallAddr(), _gw.installPostcode, loadGasForm))) return;
+      } finally { _gwDupBusy = false; }
+      if (_gw.step !== 1) return;   // the engineer moved on while the check ran
+    }
   }
   if (_gw.step === 2) {
     if (!(_gw.landlordAddr1 || '').trim()) { toast('Landlord address line 1 is required', 'warn'); return; }
@@ -1031,6 +1042,8 @@ export function gwSyncToCP12() {
 }
 
 export async function gwIssue() {
+  // Asked before the wizard is hidden, so Cancel leaves the engineer on the Review step
+  if (!(await gasCheckBeforeIssue(_gwInstallAddr(), _gw.installPostcode, state.editingGasId))) return;
   gwSyncToCP12();
   var wiz = document.getElementById('mobile-gas-wizard'); if (wiz) wiz.hidden = true;
   var wrap = document.getElementById('cp12Wrap');
