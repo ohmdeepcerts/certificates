@@ -1,8 +1,9 @@
 {
-  "v": "2.4.59",
-  "build": 241,
-  "new": 2,
+  "v": "2.4.60",
+  "build": 242,
+  "new": 1,
   "changes": [
+    "Fixed: On a phone the fire alarm certificate form was wider than the screen, so the right-hand buttons such as F and N/A were cut off. It now fits the screen.",
     "New: Fire alarm certificates now have Pass all buttons on the Schedule, Devices, Testing and Interfaces steps. A whole list is filled in with one tap and you only change the exceptions. They never overwrite an answer you have already given, and they leave equipment that may not be fitted for you to answer.",
     "Changed: A new fire alarm device now starts with the same type and zone as the one before it.",
     "New: The assistant on the Dashboard is back and answers from your own certificates. Ask what is due, what is overdue or how many drafts are waiting, and it shows the list under the answer. Every number in an answer is checked against your records first. An admin switches it on in Settings.",
