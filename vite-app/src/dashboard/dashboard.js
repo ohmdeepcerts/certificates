@@ -8,8 +8,6 @@ import { hlText, sortByWordStart } from '../lib/search.js';
 
 let _gsTimer = null;
 let _compAll = [];
-let _dashChartMonthly = null;
-let _dashChartMix = null;
 
 // ========== RECYCLE BIN ==========
 let _binItems = [];   // exactly what the page lists: "Delete All" removes these and nothing else
@@ -203,7 +201,7 @@ export async function globalSearch(q) {
       gasSorted.forEach(r => rows.push({ type: 'Gas', label: hlText(r.ref_number||'—', q), sub: hlText((r.install_address||'').substring(0,50), q), status: r.status, action: "navigate('gas-new');loadGasForm('"+r.id+"')" }));
       elSorted.forEach(r  => rows.push({ type: 'EL',  label: hlText(r.ref_number||'—', q), sub: hlText((r.premises_name||'').substring(0,50), q), status: r.outcome, action: "navigate('el-history')" }));
       fireSorted.forEach(r => rows.push({ type: 'FA',  label: hlText(r.ref_number||'—', q), sub: hlText((r.premises_address||'').substring(0,50), q), status: r.outcome, action: "navigate('fire-history')" }));
-    } catch (ex) { box.innerHTML = '<div style="padding:12px 16px;color:var(--muted);font-size:13px">Search error</div>'; return; }
+    } catch (ex) { box.innerHTML = '<div style="padding:12px 16px;color:var(--muted);font-size:13px">' + (navigator.onLine ? 'Search error' : 'Search needs a signal') + '</div>'; return; }
     if (!rows.length) { box.innerHTML = '<div style="padding:12px 16px;color:var(--muted);font-size:13px">No results for "' + esc(q) + '"</div>'; return; }
     const typeColor = { PAT: '#dbeafe', Gas: '#fef3c7', EL: '#ede9fe', FA: '#dcfce7' };
     const typeText  = { PAT: '#1e40af', Gas: '#92400e', EL: '#5b21b6', FA: '#166534' };
@@ -212,29 +210,56 @@ export async function globalSearch(q) {
 }
 
 // ========== DASHBOARD ==========
-// Every figure on this page is worked out in the database by dashboard_data(), so the page no longer
-// downloads every certificate. The rules (issued, next due, renewed, overdue) are written at the top of
-// migration_dashboard_data.sql.
+// Every figure comes from dashboard_data(), worked out in the database (see migration_dashboard_data.sql),
+// so the page no longer downloads every certificate. The last copy is saved on the device (about 4 kB),
+// so the dashboard also opens without a signal.
 let _dashData = null;
 let _dashChartTab = 'forecast';
 let _numKeyHandler = null;
+let _dashWired = false;
+let _syncState = { pending: 0, total: 0, syncing: false, failed: 0 };
+const _KINDS = ['pat', 'gas', 'el', 'fire'];
 const _KIND_COLOR = { pat: '#3b82f6', gas: '#10b981', el: '#8b5cf6', fire: '#ef4444' };
+const _KIND_NAME = { pat: 'PAT', gas: 'Gas', el: 'Emergency lighting', fire: 'Fire alarm' };
 const _KIND_SHORT = { pat: 'PAT', gas: 'Gas', el: 'EL', fire: 'Fire' };
 const _ymParts = ym => String(ym).split('-').map(Number);
 const _monthLong = (y, m) => new Date(y, m - 1, 1).toLocaleString('en-GB', { month: 'long' });
-const _monthShort = (y, m) => new Date(y, m - 1, 1).toLocaleString('en-GB', { month: 'short' });
+const _MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const _monthShort = (y, m) => _MONTHS[m - 1];
 const _plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 const _fmtDay = s => { const p = String(s || '').split('-').map(Number); return p.length === 3 && p[0] ? new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : ''; };
 const _oneLine = v => String(v || '').replace(/\s+/g, ' ').trim();
+const _dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+const _hhmm = d => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+// "Today 09:12", "Yesterday 16:55", "Mon 7 Dec"
+function _whenLabel(iso) {
+  const t = iso ? new Date(iso) : null;
+  if (!t || isNaN(t)) return '—';
+  const now = new Date();
+  const days = Math.round((_dayStart(now) - _dayStart(t)) / 86400000);
+  if (days <= 0) return 'Today ' + _hhmm(t);
+  if (days === 1) return 'Yesterday ' + _hhmm(t);
+  const wd = days < 7 ? t.toLocaleDateString('en-GB', { weekday: 'short' }) + ' ' : '';
+  return wd + t.getDate() + ' ' + _MONTHS[t.getMonth()] + (t.getFullYear() !== now.getFullYear() ? ' ' + t.getFullYear() : '');
+}
+
+function _wireDashboard() {
+  if (_dashWired) return; _dashWired = true;
+  // The offline queue tells us when something is waiting to upload, uploading or refused
+  window.addEventListener('ohm-sync', e => { _syncState = { ..._syncState, ...(e.detail || {}) }; _renderSyncPill(); });
+  // Back online while looking at the dashboard: get the latest figures
+  window.addEventListener('online', () => { if (state.currentView === 'dashboard') loadDashboard(); });
+}
 
 export async function loadDashboard() {
-  // Update date subtitle
-  const dateSub = document.getElementById('dash-date-sub');
-  if (dateSub) dateSub.textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  _wireDashboard();
+  _renderHeader();
+  _refreshSyncState();
 
   const remOn = getSetting('reminder_enabled', 'on') !== 'off';
   const remDays = parseInt(getSetting('reminder_days', '30')) || 30;
-  let d = null;
+  let d = null, saved = null;
   if (navigator.onLine) {
     try {
       const { data, error } = await sb.rpc('dashboard_data', { p_reminder_days: remDays });
@@ -248,81 +273,81 @@ export async function loadDashboard() {
   if (!d) {
     try {
       const c = JSON.parse(localStorage.getItem('_cache_dashboard2') || 'null');
-      if (c && c.d) {
-        d = c.d;
-        const ago = new Date(c.ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-        toast((navigator.onLine ? 'Could not get the latest figures. Showing the dashboard loaded at ' : 'Offline — showing dashboard loaded at ') + ago, 'info');
-      }
+      if (c && c.d) { d = c.d; saved = { ts: c.ts, offline: !navigator.onLine }; }
     } catch {}
   }
   if (!d) {
-    const msg = navigator.onLine ? 'Could not load the dashboard. Check your signal and press Refresh.' : 'Offline — no saved dashboard yet';
-    ['dash-attention', 'dash-renewals', 'dash-activity'].forEach(id => { const e = document.getElementById(id); if (e) e.innerHTML = '<div class="empty-state" style="padding:8px 0"><div class="empty-icon">📵</div><p>' + msg + '</p></div>'; });
+    const msg = navigator.onLine ? 'Could not load the dashboard. Check your signal and press Refresh.' : 'Offline, and no saved figures yet. Open the dashboard once with a signal.';
+    ['dash-attention', 'dash-activity'].forEach(id => { const e = document.getElementById(id); if (e) e.innerHTML = '<div class="dash2-empty">' + msg + '</div>'; });
     return;
   }
   _dashData = d;
-  _renderDashboard(d, remOn, remDays);
+  _renderDashboard(d, remOn, remDays, saved);
 }
 
-function _renderDashboard(d, remOn, remDays) {
-  const T = d.totals || {}; const A = d.attention || {};
-  const zero = { all: 0, issued: 0, drafts: 0, unsatisfactory: 0, overdue: 0, due_30: 0 };
-  const c = { pat: { ...zero, ...(T.pat || {}) }, gas: { ...zero, ...(T.gas || {}) }, el: { ...zero, ...(T.el || {}) }, fire: { ...zero, ...(T.fire || {}) } };
-  const total = c.pat.all + c.gas.all + c.el.all + c.fire.all;
-  const elSat = c.el.issued - c.el.unsatisfactory;
+function _renderHeader() {
+  const n = new Date();
+  const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+  set('dash-date-sub', n.toLocaleDateString('en-GB', { weekday: 'long' }) + ' ' + n.getDate() + ' ' + n.toLocaleDateString('en-GB', { month: 'long' }) + ' ' + n.getFullYear());
+  const h = n.getHours();
+  set('dash-greeting', h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening');
+}
 
-  // Stat tiles (legacy + new ids)
-  const _set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-  _set('stat-pat-total', c.pat.all); _set('stat-pat-complete', c.pat.issued); _set('stat-pat-due', c.pat.due_30);
-  _set('stat-gas-total', c.gas.all); _set('stat-gas-complete', c.gas.issued); _set('stat-gas-due', c.gas.due_30);
-  _set('stat-el-total', c.el.all); _set('stat-el-sat', elSat); _set('stat-el-unsat', c.el.unsatisfactory);
-  _set('stat-fire-total', c.fire.all); _set('stat-fire-complete', c.fire.issued);
-  _set('ins-total', total); _set('ins-pat', c.pat.issued); _set('ins-gas', c.gas.issued); _set('ins-el', elSat); _set('ins-fire', c.fire.issued);
+// "All saved. Nothing waiting to upload" and its busier states
+function _refreshSyncState() {
+  import('../lib/offline.js').then(m => m.queueCount()).then(n => {
+    _syncState.pending = n;
+    if (!n) { _syncState.failed = 0; _syncState.syncing = false; }
+    _renderSyncPill();
+  }).catch(() => {});
+}
+function _renderSyncPill() {
+  const pill = document.getElementById('dash-sync-pill'), dot = document.getElementById('dash-sync-dot'), text = document.getElementById('dash-sync-text');
+  if (!pill || !dot || !text) return;
+  const s = _syncState;
+  const waiting = !s.syncing && s.pending > 0;
+  let level = 'ok', msg = 'All saved. Nothing waiting to upload';
+  if (s.syncing) { level = 'warn'; msg = 'Uploading. ' + Math.max(0, (s.total || 0) - (s.pending || 0)) + ' of ' + (s.total || 0) + ' done'; }
+  else if (s.pending > 0 && s.failed) { level = 'bad'; msg = _plural(s.pending, 'certificate is', 'certificates are') + ' saved on this device but not uploaded. Tap to try again'; }
+  else if (s.pending > 0) { level = 'warn'; msg = _plural(s.pending, 'certificate is', 'certificates are') + ' saved on this device, waiting to upload. Tap to upload'; }
+  dot.className = 'dash2-dot ' + level;
+  text.textContent = msg;
+  pill.onclick = waiting ? () => { import('../lib/offline.js').then(m => m.syncQueue()); } : null;
+  pill.onkeydown = waiting ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pill.click(); } } : null;
+  if (waiting) { pill.setAttribute('role', 'button'); pill.tabIndex = 0; } else { pill.removeAttribute('role'); pill.removeAttribute('tabindex'); }
+}
+
+function _renderDashboard(d, remOn, remDays, saved) {
+  const A = d.attention || {};
+
+  const note = document.getElementById('dash-saved-note');
+  if (note) {
+    if (saved) {
+      const t = _hhmm(new Date(saved.ts));
+      note.textContent = saved.offline ? 'Offline. Showing the figures saved at ' + t + '.' : 'Could not get the latest figures. Showing the copy saved at ' + t + '.';
+      note.hidden = false;
+    } else { note.hidden = true; }
+  }
+
+  const ep = document.getElementById('dash-email-pill');
+  if (ep) {
+    const em = d.emails;
+    if (em) {
+      const sent = Number(em.sent_30d) || 0, failed = Number(em.failed_30d) || 0;
+      ep.hidden = false;
+      ep.innerHTML = esc(_plural(sent, 'email', 'emails') + ' sent in 30 days') + (failed ? ', <strong style="color:var(--warn)">' + failed + ' failed</strong>' : '');
+    } else { ep.hidden = true; }
+  }
 
   // Sidebar badge = what Renewals & Expiry lists by default (overdue plus due in the next 60 days)
   const compBadge = document.getElementById('compliance-badge');
   if (compBadge) { const n = Number(A.due_60) || 0; compBadge.textContent = n; compBadge.hidden = n === 0; }
 
-  _renderHealthScore(c, A, total);
   _renderAttention(A);
-
-  // Sparklines (certificates issued in each of the last 6 months)
-  const m6 = d.issued_monthly || [];
-  const col = k => m6.map(m => m[k] || 0);
-  _drawSpark('spark-pat', col('pat'), '#3b82f6');
-  _drawSpark('spark-gas', col('gas'), '#10b981');
-  _drawSpark('spark-el', col('el'), '#8b5cf6');
-  _drawSpark('spark-fire', col('fire'), '#ef4444');
-
-  _buildDashChart(d);
-  _buildDashMix(d);
-  _buildDashRenewals(d.renewals || []);
-  _buildDashActivity(d.activity || []);
+  _renderChart(d);
+  _renderActivity(d.activity || []);
+  const all = document.getElementById('dash-act-all'); if (all) all.hidden = !_isAdminUser();
   _renderReminders(d, remOn, remDays);
-}
-
-function _renderHealthScore(c, A, total) {
-  const scoreEl = document.getElementById('dash-health-score');
-  if (!total) { if (scoreEl) scoreEl.innerHTML = '—<sup>%</sup>'; return; }
-  const overdue = Number(A.overdue) || 0, due30 = Number(A.due_30) || 0;
-  const unsat = c.el.unsatisfactory + c.fire.unsatisfactory;
-  const issues = overdue + due30 + unsat;
-  const score = Math.max(0, Math.round(100 - (issues / Math.max(total, 1)) * 100));
-  if (scoreEl) { scoreEl.innerHTML = score + '<sup>%</sup>'; scoreEl.style.color = score >= 85 ? '#3fb950' : score >= 65 ? '#d29922' : '#f85149'; }
-  const sub = document.getElementById('dash-health-sub');
-  if (sub) sub.textContent = `${total} active certificates · ${issues || 'no'} issue${issues === 1 ? '' : 's'} · updated just now`;
-  const pills = document.getElementById('dash-health-pills'); if (!pills) return;
-  const elSat = c.el.issued - c.el.unsatisfactory;
-  const parts = [];
-  if (c.pat.issued > 0)  parts.push(`<span class="dhpill dhpill-g">PAT ${c.pat.issued} issued</span>`);
-  if (c.gas.issued > 0)  parts.push(`<span class="dhpill dhpill-g">Gas ${c.gas.issued} issued</span>`);
-  if (elSat > 0)         parts.push(`<span class="dhpill dhpill-g">EL ${elSat} satisfactory</span>`);
-  if (c.fire.issued > 0) parts.push(`<span class="dhpill dhpill-g">Fire ${c.fire.issued} issued</span>`);
-  if (overdue > 0)       parts.push(`<span class="dhpill dhpill-e">${overdue} overdue</span>`);
-  ['pat', 'gas', 'el', 'fire'].forEach(k => { if (c[k].due_30 > 0) parts.push(`<span class="dhpill dhpill-w">${c[k].due_30} ${_KIND_SHORT[k]} due</span>`); });
-  if (c.el.unsatisfactory > 0)   parts.push(`<span class="dhpill dhpill-e">${c.el.unsatisfactory} EICR unsatisfactory</span>`);
-  if (c.fire.unsatisfactory > 0) parts.push(`<span class="dhpill dhpill-e">${c.fire.unsatisfactory} Fire unsatisfactory</span>`);
-  pills.innerHTML = parts.join('');
 }
 
 // The four tiles that say what needs a person's attention today.
@@ -346,7 +371,7 @@ function _renderAttention(A) {
       action: 'Open the drafts', go: 'dashOpenDrafts()' },
     { label: 'Numbers to check', value: toCheck, level: toCheck ? 'warn' : 'ok', note: numNote, action: 'Review them', go: 'dashNumbersReview()' }
   ];
-  el.innerHTML = tiles.map(t => `<div class="dash-attn ${t.level}"><div class="dash-attn-lbl">${t.label}</div><div class="dash-attn-num">${t.value}</div><div class="dash-attn-note">${t.note}</div><button type="button" class="dash-attn-act" onclick="${t.go}">${t.action}</button></div>`).join('');
+  el.innerHTML = tiles.map(t => `<div class="dash2-attn"><div class="dash2-attn-lbl"><span class="dash2-dot ${t.level}"></span>${t.label}</div><div class="dash2-attn-num">${t.value}</div><div class="dash2-attn-note">${t.note}</div><button type="button" class="dash2-link" onclick="${t.go}">${t.action}</button></div>`).join('');
 }
 
 export function dashOpenRenewals(urgency) {
@@ -359,16 +384,16 @@ export function dashOpenDrafts() {
   navigate(((T.gas && T.gas.drafts) || 0) > 0 || !((T.pat && T.pat.drafts) || 0) ? 'gas-history' : 'pat-history');
 }
 
-// Chart card: "Renewals coming up" (default) and "Certificates issued".
+// Chart card: "Coming up" (default) and "Issued".
 export function dashChartTab(which, scroll) {
   _dashChartTab = which === 'issued' ? 'issued' : 'forecast';
-  if (_dashData) _buildDashChart(_dashData);
+  if (_dashData) _renderChart(_dashData);
   if (scroll) document.getElementById('dash-chart-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 function _forecastSpec(d) {
   const f = d.forecast || [];
-  if (!f.length) return { title: 'Renewals coming up', sub: 'No renewal dates yet.', insight: '', label: 'No renewals are due yet.' };
+  if (!f.length) return { title: 'Renewals coming up', sub: 'No renewal dates yet.', lead: '', insight: '', label: 'No renewals are due yet.' };
   const byYm = Object.fromEntries(f.map(r => [r.ym, r]));
   const [y0, m0] = _ymParts(f[0].ym), [y1, m1] = _ymParts(f[f.length - 1].ym);
   const rows = []; let y = y0, m = m0;
@@ -376,117 +401,82 @@ function _forecastSpec(d) {
   const tot = r => (r.pat || 0) + (r.gas || 0) + (r.el || 0) + (r.fire || 0);
   const all = rows.reduce((s, r) => s + tot(r), 0);
   const top = [...rows].sort((a, b) => tot(b) - tot(a) || (a.ym < b.ym ? -1 : 1)).slice(0, 2).filter(r => tot(r) > 0).sort((a, b) => (a.ym < b.ym ? -1 : 1));
-  let insight = '';
+  let insight = '', lead = 'Coming up.';
   if (top.length === 2 && (tot(top[0]) + tot(top[1])) / all >= 0.4) {
     const names = top[0].y === top[1].y ? `${_monthLong(top[0].y, top[0].m)} and ${_monthLong(top[1].y, top[1].m)} ${top[1].y}` : `${_monthLong(top[0].y, top[0].m)} ${top[0].y} and ${_monthLong(top[1].y, top[1].m)} ${top[1].y}`;
     insight = `${tot(top[0]) + tot(top[1])} of your ${all} certificates fall due in ${names}.`;
+    lead = 'Plan ahead.';
   } else if (all) { insight = `${all} certificates have a renewal coming up.`; }
   const first = (d.attention || {}).first_due;
   if (first) insight += ` The first renewal is on ${_fmtDay(first)}.`;
   const span = y0 === y1 ? `by month in ${y0}` : `by month from ${_monthShort(y0, m0)} ${y0} to ${_monthShort(y1, m1)} ${y1}`;
   const label = `Bar chart of certificates due for renewal each month, ${_monthLong(y0, m0)} ${y0} to ${_monthLong(y1, m1)} ${y1}.` + (top.length ? ' ' + top.map(r => `${_monthLong(r.y, r.m)} ${r.y} has ${tot(r)}`).join(' and ') + '.' : '');
   return {
-    title: 'Renewals coming up', sub: `When each certificate's next test or inspection is due, ${span}`, insight, label,
+    title: 'Renewals coming up', sub: `When each certificate's next test or inspection is due, ${span}`, lead, insight, label,
     labels: rows.map(r => r.y === y0 ? _monthShort(r.y, r.m) : `${_monthShort(r.y, r.m)} '${String(r.y).slice(2)}`),
+    titles: rows.map(r => `${_monthLong(r.y, r.m)} ${r.y}`),
     series: { pat: rows.map(r => r.pat || 0), gas: rows.map(r => r.gas || 0), el: rows.map(r => r.el || 0), fire: rows.map(r => r.fire || 0) }
   };
 }
 
 function _issuedSpec(d) {
   const m6 = (d.issued_monthly || []).map(r => { const [y, m] = _ymParts(r.ym); return { ...r, y, m }; });
-  if (!m6.length) return { title: 'Certificates issued', sub: '', insight: '', label: 'No certificates issued yet.' };
+  if (!m6.length) return { title: 'Certificates issued', sub: 'Nothing issued yet.', lead: '', insight: '', label: 'No certificates issued yet.' };
   const tot = r => (r.pat || 0) + (r.gas || 0) + (r.el || 0) + (r.fire || 0);
   const first = m6[0], cur = m6[m6.length - 1], prev = m6.length > 1 ? m6[m6.length - 2] : null;
-  const insight = prev ? `${_monthLong(prev.y, prev.m)} had ${tot(prev)} certificates. ${tot(cur)} ${tot(cur) === 1 ? 'has' : 'have'} been issued so far in ${_monthLong(cur.y, cur.m)}.` : '';
+  let lead = '', insight = '';
+  if (prev) {
+    const busiest = m6.slice(0, -1).every(r => tot(prev) >= tot(r));
+    lead = busiest ? 'Busiest month so far.' : 'Last month.';
+    insight = `${_monthLong(prev.y, prev.m)} had ${tot(prev)} certificates. ${tot(cur)} ${tot(cur) === 1 ? 'has' : 'have'} been issued so far in ${_monthLong(cur.y, cur.m)}.`;
+  }
   return {
-    title: 'Certificates issued', sub: `By month since ${_monthLong(first.y, first.m)} ${first.y}. ${_monthLong(cur.y, cur.m)} is the month so far.`, insight,
+    title: 'Certificates issued', sub: `By month since ${_monthLong(first.y, first.m)} ${first.y}. ${_monthLong(cur.y, cur.m)} is the month so far.`, lead, insight,
     label: `Bar chart of certificates issued each month from ${_monthLong(first.y, first.m)} to ${_monthLong(cur.y, cur.m)} ${cur.y}.` + (prev ? ` ${_monthLong(prev.y, prev.m)} has ${tot(prev)}.` : ''),
     labels: m6.map(r => _monthShort(r.y, r.m)),
+    titles: m6.map(r => `${_monthLong(r.y, r.m)} ${r.y}`),
     series: { pat: m6.map(r => r.pat || 0), gas: m6.map(r => r.gas || 0), el: m6.map(r => r.el || 0), fire: m6.map(r => r.fire || 0) }
   };
 }
 
-function _buildDashChart(d) {
+// Bars are plain HTML, not a canvas, so the chart also works offline and prints well.
+function _renderChart(d) {
   const fcOn = _dashChartTab === 'forecast';
   const spec = fcOn ? _forecastSpec(d) : _issuedSpec(d);
   const tF = document.getElementById('dash-tab-forecast'), tI = document.getElementById('dash-tab-issued');
   if (tF) { tF.classList.toggle('active', fcOn); tF.setAttribute('aria-selected', fcOn ? 'true' : 'false'); }
   if (tI) { tI.classList.toggle('active', !fcOn); tI.setAttribute('aria-selected', fcOn ? 'false' : 'true'); }
   const setT = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-  setT('dash-chart-title', spec.title); setT('dash-chart-sub', spec.sub || ' '); setT('dash-chart-insight', spec.insight || '');
-  const cv = document.getElementById('dash-chart-monthly'); if (cv) cv.setAttribute('aria-label', spec.label || '');
-  const Chart = window.Chart; if (!Chart) return;
-  if (_dashChartMonthly) { _dashChartMonthly.destroy(); _dashChartMonthly = null; }
-  if (!cv || !spec.series) return;
-  const gridC = 'rgba(255,255,255,.06)', tickC = '#8b949e';
-  _dashChartMonthly = new Chart(cv, {
-    type: 'bar',
-    data: { labels: spec.labels, datasets: ['pat', 'gas', 'el', 'fire'].map(k => ({ label: _KIND_SHORT[k], data: spec.series[k], backgroundColor: _KIND_COLOR[k] + '80' })) },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { font: { size: 10 }, color: tickC } } }, scales: { x: { stacked: true, grid: { color: gridC }, ticks: { color: tickC, font: { size: 10 } } }, y: { stacked: true, beginAtZero: true, grid: { color: gridC }, ticks: { color: tickC, font: { size: 10 }, precision: 0 } } } }
-  });
-}
-
-function _buildDashMix(d) {
-  const Chart = window.Chart; if (!Chart) return;
-  if (_dashChartMix) { _dashChartMix.destroy(); _dashChartMix = null; }
-  const xCtx = document.getElementById('dash-chart-mix'); if (!xCtx) return;
-  const T = d.totals || {}; const all = k => (T[k] && T[k].all) || 0;
-  const tickC = '#8b949e';
-  _dashChartMix = new Chart(xCtx, {
-    type: 'doughnut',
-    data: { labels: ['PAT', 'Gas CP12', 'Electrical', 'Fire Alarm'], datasets: [{ data: [all('pat'), all('gas'), all('el'), all('fire')], backgroundColor: ['#3b82f6', '#10b981', '#8b5cf6', '#ef4444'], borderWidth: 0, hoverOffset: 6 }] },
-    options: { responsive: true, maintainAspectRatio: false, cutout: '60%', plugins: { legend: { position: 'right', labels: { font: { size: 10 }, color: tickC, padding: 10, boxWidth: 10 } } } }
-  });
-}
-
-function _drawSpark(id, data, color) {
-  const canvas = document.getElementById(id); if (!canvas || data.length < 2) return;
-  const W = canvas.offsetWidth || 180, H = 34;
-  canvas.width = W; canvas.height = H;
-  const ctx = canvas.getContext('2d');
-  const max = Math.max(...data, 1);
-  ctx.beginPath();
-  data.forEach((v, i) => {
-    const x = (i / (data.length - 1)) * W;
-    const y = H - (v / max) * (H - 4) - 2;
-    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-  });
-  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
-  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
-  ctx.fillStyle = color + '28'; ctx.fill();
-}
-
-function _buildDashRenewals(items) {
-  const el = document.getElementById('dash-renewals'); if (!el) return;
-  if (!items.length) { el.innerHTML = '<div class="empty-state" style="padding:12px 0"><div class="empty-icon">✓</div><p>No renewals due in next 60 days</p></div>'; return; }
-  const what = { gas: 'Annual gas safety check', pat: 'PAT retest due', fire: 'Fire alarm inspection due', el: 'Periodic inspection due' };
-  const lbl = { gas: 'GAS', pat: 'PAT', fire: 'FIRE', el: 'EICR' };
-  el.innerHTML = items.map(i => {
-    const cls = i.overdue ? 'red' : i.days <= 14 ? 'amber' : 'green';
-    const daysTxt = i.overdue ? `<span style="font-size:11px">${Math.abs(i.days)}d ago</span>` : `<span style="font-size:15px">${i.days}</span><span>DAYS</span>`;
-    const kind = what[i.type] ? i.type : 'el';
-    return `<div class="dash-ren-row"><div class="dash-ren-days ${cls}">${daysTxt}</div><div class="dash-ren-info"><strong>${esc(_oneLine(i.address || i.ref || '—').substring(0, 38))}</strong><span>${what[kind]}</span></div><div class="dash-ren-type ${kind}">${lbl[kind]}</div></div>`;
+  setT('dash-chart-title', spec.title); setT('dash-chart-sub', spec.sub || ' ');
+  const wrap = document.getElementById('dash-chart-wrap'), bars = document.getElementById('dash-bars'), labs = document.getElementById('dash-bar-labels'), ins = document.getElementById('dash-chart-insight');
+  if (wrap) wrap.setAttribute('aria-label', spec.label || '');
+  if (!bars || !labs) return;
+  if (!spec.series) { bars.innerHTML = '<div class="dash2-empty" style="width:100%">' + esc(spec.sub || 'Nothing to show yet.') + '</div>'; labs.innerHTML = ''; if (ins) ins.hidden = true; return; }
+  const n = spec.labels.length;
+  const totals = spec.labels.map((_, i) => _KINDS.reduce((s, k) => s + (spec.series[k][i] || 0), 0));
+  const scale = 140 / Math.max(...totals, 1);
+  const h = v => (v > 0 ? Math.max(1, Math.round(v * scale)) : 0);
+  if (wrap) wrap.style.minWidth = Math.max(280, n * 28) + 'px';
+  bars.innerHTML = spec.labels.map((_, i) => {
+    const tip = `${spec.titles[i]}: ` + _KINDS.filter(k => spec.series[k][i] > 0).map(k => `${_KIND_NAME[k]} ${spec.series[k][i]}`).join(', ') + (totals[i] ? '' : 'none') + ` (total ${totals[i]})`;
+    return `<div class="dash2-bar-col" title="${esc(tip)}"><div class="dash2-bar-val">${totals[i]}</div><div class="dash2-bar-stack">${_KINDS.map(k => `<div style="height:${h(spec.series[k][i])}px;background:${_KIND_COLOR[k]}"></div>`).join('')}</div></div>`;
   }).join('');
+  labs.innerHTML = spec.labels.map(l => `<div>${esc(l)}</div>`).join('');
+  if (ins) { ins.hidden = !spec.insight; ins.innerHTML = spec.insight ? `<strong>${esc(spec.lead)}</strong> ${esc(spec.insight)}` : ''; }
 }
 
-function _buildDashActivity(items) {
+function _renderActivity(items) {
   const el = document.getElementById('dash-activity'); if (!el) return;
-  // The database sends the 8 newest, newest first, judged by the real date and time.
-  const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const when = iso => {
-    const ts = iso ? new Date(iso).getTime() : 0;
-    if (!ts) return '—';
-    const days = Math.round((dayStart(new Date()) - dayStart(new Date(ts))) / 86400000);
-    return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days + 'd ago';
-  };
+  if (!items.length) { el.innerHTML = '<div class="dash2-empty">No certificates yet</div>'; return; }
   const labels = { issued: 'Issued', draft: 'Draft', unsat: 'Unsatisfactory' };
-  if (!items.length) { el.innerHTML = '<div class="empty-state" style="padding:8px 0"><div class="empty-icon">📋</div><p>No certificates yet</p></div>'; return; }
   el.innerHTML = items.map(r => {
+    const kind = _KIND_NAME[r.type] ? r.type : 'pat';
     const st = labels[r.status] ? r.status : 'draft';
-    const name = r.ref || String(r.id || '').slice(-6).toUpperCase();
-    const meta = _oneLine(r.address).substring(0, 45) || 'No address';
-    const kind = _KIND_COLOR[r.type] ? r.type : 'pat';
-    return `<div class="dash-act-row"><div class="dash-act-dot ${kind}"></div><div class="dash-act-info"><div class="dash-act-name">${esc(name)}</div><div class="dash-act-meta">${esc(meta)}</div></div><div class="dash-act-time">${when(r.at)}</div><div class="dash-act-status das-${st}">${labels[st]}</div></div>`;
+    const who = r.engineer ? ' by ' + _oneLine(r.engineer) : '';
+    let meta = st === 'draft' ? 'Saved as a draft' + who : st === 'unsat' ? 'Unsatisfactory result' + (who ? ', issued' + who : '') : 'Issued' + who;
+    if (r.emailed) meta += r.emailed_to ? ' and emailed to ' + _oneLine(r.emailed_to) : ' and emailed';
+    const title = _oneLine(r.address) || r.ref || 'No address';
+    return `<div class="dash2-act"><span class="dash2-chip ${kind}">${_KIND_NAME[kind]}</span><div class="dash2-act-main"><div class="dash2-act-title" title="${esc(r.ref || '')}">${esc(title)}</div><div class="dash2-act-meta">${esc(meta)}</div></div><div class="dash2-act-when">${esc(_whenLabel(r.at))}</div><span class="dash2-act-status ${st}">${labels[st]}</span></div>`;
   }).join('');
 }
 
@@ -505,7 +495,7 @@ function _renderReminders(d, remOn, remDays) {
   banner.innerHTML = '<strong>🔔 Expiry Reminders</strong> — ' + total + ' certificate' + (total === 1 ? '' : 's') + ' expiring within ' + remDays + ' days:<ul style="margin:8px 0 0;padding-left:20px">'
     + items.map(i => `<li style="margin-bottom:3px">${esc(label(i))} <span style="color:${i.days <= 7 ? 'var(--error)' : 'var(--muted)'}">(${i.days === 0 ? 'today' : i.days + ' day' + (i.days === 1 ? '' : 's')})</span></li>`).join('')
     + (total > items.length ? `<li>…and ${total - items.length} more</li>` : '')
-    + `</ul><button onclick="this.closest('#expiry-reminder-banner').hidden=true" style="margin-top:8px;background:none;border:none;color:var(--muted);cursor:pointer;font-size:12px;padding:0">Dismiss</button>`;
+    + `</ul><button type="button" onclick="this.closest('#expiry-reminder-banner').hidden=true" style="margin-top:8px;background:none;border:none;color:var(--muted);cursor:pointer;font-size:12px;padding:0">Dismiss</button>`;
 }
 
 // "Numbers to check": the certificates with no number, or sharing a full number with another.

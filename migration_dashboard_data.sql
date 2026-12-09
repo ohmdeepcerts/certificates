@@ -212,10 +212,22 @@ begin
     'reminders_total', (select count(*) from du where due_on >= v_today and due_on <= v_today + v_rem),
     'activity', (
       select coalesce(jsonb_agg(to_jsonb(r) order by r.at desc, r.id), '[]'::jsonb)
-      from (select type, id, ref_number as ref, address,
-                   case when issued then issued_at else created_at end as at,
-                   case when not issued then 'draft' when unsatisfactory then 'unsat' else 'issued' end as status
-            from ov order by case when issued then issued_at else created_at end desc, id limit 8) r
+      from (
+        select a.type, a.id, a.ref_number as ref, a.address, a.engineer, a.at, a.status,
+               (em.cert_id is not null) as emailed, em.to_name as emailed_to
+        from (select type, id, ref_number, address, engineer,
+                     case when issued then issued_at else created_at end as at,
+                     case when not issued then 'draft' when unsatisfactory then 'unsat' else 'issued' end as status
+              from ov order by case when issued then issued_at else created_at end desc, id limit 8) a
+        left join lateral (select e.cert_id, nullif(btrim(e.to_name), '') as to_name
+                           from public.email_sends e
+                           where e.cert_id = a.id and e.cert_type = a.type
+                           order by e.created_at desc limit 1) em on true
+      ) r
+    ),
+    'emails', jsonb_build_object(
+      'sent_30d', (select count(*) from public.email_sends where created_at >= now() - interval '30 days' and coalesce(status, 'sent') in ('sent', 'delivered')),
+      'failed_30d', (select count(*) from public.email_sends where created_at >= now() - interval '30 days' and coalesce(status, 'sent') not in ('sent', 'delivered'))
     )
   ) into v_out;
   return v_out;

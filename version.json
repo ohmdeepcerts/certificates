@@ -1,8 +1,16 @@
 {
-  "v": "2.4.56",
-  "build": 238,
+  "v": "2.4.57",
+  "build": 239,
   "new": 8,
   "changes": [
+    "Changed: The Dashboard has a new layout. Needs attention comes first, then the renewals chart and recent activity, with the assistant box on the right. On a phone everything stacks in one column.",
+    "New: The top of the Dashboard shows whether everything is saved or waiting to upload, and how many emails were sent in the last 30 days. Tap the saved message to upload anything still waiting.",
+    "Improved: Recent Activity now shows the address, the day and time, who issued each certificate and whether it was emailed.",
+    "Improved: The Dashboard looks right in both the light and dark themes, including the reminder box.",
+    "Improved: The renewals chart is now drawn by the page itself, so it also works without a signal.",
+    "Improved: Without a signal the Dashboard shows the figures it saved last time and says when they were saved. The saved copy is now about 4 kB instead of about 500 kB, and the Dashboard refreshes by itself when the signal returns.",
+    "Removed: The Compliance Health Score, the total counts, the tiles for each certificate type, the Certificate Mix chart and the Upcoming Renewals box. Renewals & Expiry still lists everything that is due, and Analytics still shows the last six months.",
+    "Improved: Searching without a signal now says it needs a signal.",
     "New: The Dashboard now has a Needs attention row showing certificates that are overdue, certificates due in the next 30 days, drafts waiting more than 3 days, and certificate numbers to check.",
     "New: The Dashboard now shows when renewals are coming up, month by month, for PAT, Gas, Emergency Lighting and Fire Alarm. The Issued tab shows the last six months.",
     "New: Tap Review them under Numbers to check to see which certificates have no number or share a number.",

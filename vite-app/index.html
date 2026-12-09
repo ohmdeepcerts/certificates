@@ -199,113 +199,84 @@
 
     <!-- DASHBOARD -->
     <div class="view active" id="view-dashboard">
-      <div class="view-header"><div><div class="view-title">Dashboard</div><div class="view-subtitle" id="dash-date-sub">Overview of all certificates</div></div><div style="display:flex;gap:8px;align-items:center"><button class="btn btn-secondary btn-sm" onclick="hardRefresh()" title="Hard refresh (clear cache)">↺ Refresh</button></div></div>
-      <!-- Global search -->
-      <div style="position:relative;margin-bottom:14px">
-        <input id="global-search" class="search-input" placeholder="🔍  Search all certificates — PAT, Gas, EL, Fire by address, ref, client…" oninput="globalSearch(this.value)" onfocus="document.getElementById('gs-results').hidden=false" onblur="setTimeout(()=>{const r=document.getElementById('gs-results');if(r)r.hidden=true;},200)" style="width:100%;box-sizing:border-box;font-size:14px;padding:11px 16px">
-        <div id="gs-results" hidden style="position:absolute;top:100%;left:0;right:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 8px 24px rgba(0,0,0,.18);z-index:200;max-height:380px;overflow-y:auto"></div>
-      </div>
-      <!-- Expiry reminder banner (existing) -->
-      <div id="expiry-reminder-banner" hidden style="background:var(--warn-bg,#fef3c7);border:1px solid var(--warn-border,#f59e0b);border-radius:var(--radius);padding:14px 16px;margin-bottom:14px;font-size:13px"></div>
-      <!-- Needs attention -->
-      <div class="dash-sec-label">Needs attention</div>
-      <div class="dash-attn-grid" id="dash-attention"><div class="empty-state" style="padding:8px 0"><p>Loading…</p></div></div>
-      <!-- Compliance health score -->
-      <div class="dash-health" id="dash-health">
-        <div class="dash-health-score" id="dash-health-score">—<sup>%</sup></div>
-        <div class="dash-health-info">
-          <h3>Compliance Health Score</h3>
-          <p id="dash-health-sub">Loading certificate data…</p>
+      <div class="dash2">
+
+        <header class="dash2-head">
+          <div>
+            <div class="dash2-date" id="dash-date-sub">&nbsp;</div>
+            <h1 class="dash2-greet" id="dash-greeting">Hello</h1>
+          </div>
+          <div class="dash2-pills">
+            <span class="dash2-pill" id="dash-sync-pill" aria-live="polite"><span class="dash2-dot" id="dash-sync-dot"></span><span id="dash-sync-text">All saved. Nothing waiting to upload</span></span>
+            <span class="dash2-pill" id="dash-email-pill" hidden></span>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="hardRefresh()" title="Hard refresh (clear cache)">↺ Refresh</button>
+          </div>
+        </header>
+
+        <div class="dash2-note" id="dash-saved-note" role="status" hidden></div>
+
+        <!-- Global search -->
+        <div style="position:relative">
+          <input id="global-search" class="search-input" placeholder="🔍  Search all certificates — PAT, Gas, EL, Fire by address, ref, client…" oninput="globalSearch(this.value)" onfocus="document.getElementById('gs-results').hidden=false" onblur="setTimeout(()=>{const r=document.getElementById('gs-results');if(r)r.hidden=true;},200)" style="width:100%;box-sizing:border-box;font-size:14px;padding:11px 16px">
+          <div id="gs-results" hidden style="position:absolute;top:100%;left:0;right:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 8px 24px rgba(0,0,0,.18);z-index:200;max-height:380px;overflow-y:auto"></div>
         </div>
-        <div class="dash-health-pills" id="dash-health-pills"></div>
-      </div>
-      <!-- Smart Insights -->
-      <div class="dash-insights-strip">
-        <div class="dash-ins-tile all"><div class="dash-ins-num" id="ins-total">—</div><div class="dash-ins-lbl">Total Certs</div></div>
-        <div class="dash-ins-tile pat"><div class="dash-ins-num" id="ins-pat">—</div><div class="dash-ins-lbl">PAT Issued</div></div>
-        <div class="dash-ins-tile gas"><div class="dash-ins-num" id="ins-gas">—</div><div class="dash-ins-lbl">Gas Issued</div></div>
-        <div class="dash-ins-tile el"><div class="dash-ins-num" id="ins-el">—</div><div class="dash-ins-lbl">EL Satisfactory</div></div>
-        <div class="dash-ins-tile fire"><div class="dash-ins-num" id="ins-fire">—</div><div class="dash-ins-lbl">Fire Issued</div></div>
-      </div>
-      <!-- 4 cert type stat cards -->
-      <div class="dash-sec-label">Certificate Overview</div>
-      <div class="dash-stats-grid">
-        <div class="dash-stat pat">
-          <div class="dash-stat-top"><div class="dash-stat-lbl">PAT Testing</div><div class="dash-stat-badge pat">OHM</div></div>
-          <div class="dash-stat-num" id="stat-pat-total">—</div>
-          <div class="dash-stat-sub"><span id="stat-pat-complete">—</span> issued &middot; <span id="stat-pat-due" style="color:var(--warn)">—</span> due soon</div>
-          <canvas class="dash-spark" id="spark-pat"></canvas>
-        </div>
-        <div class="dash-stat gas">
-          <div class="dash-stat-top"><div class="dash-stat-lbl">Gas / CP12</div><div class="dash-stat-badge gas">MK</div></div>
-          <div class="dash-stat-num" id="stat-gas-total">—</div>
-          <div class="dash-stat-sub"><span id="stat-gas-complete">—</span> issued &middot; <span id="stat-gas-due" style="color:var(--warn)">—</span> due soon</div>
-          <canvas class="dash-spark" id="spark-gas"></canvas>
-        </div>
-        <div class="dash-stat el">
-          <div class="dash-stat-top"><div class="dash-stat-lbl">Emergency Lighting</div><div class="dash-stat-badge el">OHM</div></div>
-          <div class="dash-stat-num" id="stat-el-total">—</div>
-          <div class="dash-stat-sub"><span id="stat-el-sat">—</span> satisfactory &middot; <span id="stat-el-unsat" style="color:var(--error)">—</span> unsat</div>
-          <canvas class="dash-spark" id="spark-el"></canvas>
-        </div>
-        <div class="dash-stat fire">
-          <div class="dash-stat-top"><div class="dash-stat-lbl">Fire Alarm</div><div class="dash-stat-badge fire">OHM</div></div>
-          <div class="dash-stat-num" id="stat-fire-total">—</div>
-          <div class="dash-stat-sub"><span id="stat-fire-complete">—</span> issued</div>
-          <canvas class="dash-spark" id="spark-fire"></canvas>
-        </div>
-      </div>
-      <!-- Charts row -->
-      <div class="dash-charts-row">
-        <div class="dash-card" id="dash-chart-card">
-          <div class="dash-card-header wrap">
-            <div class="dash-card-title" id="dash-chart-title">Renewals coming up</div>
-            <div class="dash-tabs" role="tablist" aria-label="Chart">
-              <button type="button" class="dash-tab active" id="dash-tab-forecast" role="tab" aria-selected="true" onclick="dashChartTab('forecast')">Renewals</button>
-              <button type="button" class="dash-tab" id="dash-tab-issued" role="tab" aria-selected="false" onclick="dashChartTab('issued')">Issued</button>
+
+        <!-- Expiry reminder banner (the reminder setting) -->
+        <div id="expiry-reminder-banner" class="dash2-banner" hidden></div>
+
+        <div class="dash2-grid">
+          <div class="dash2-main">
+
+            <section aria-labelledby="dash-attn-h">
+              <h2 class="dash2-h" id="dash-attn-h">Needs attention</h2>
+              <div class="dash2-attn-grid" id="dash-attention"><div class="dash2-empty">Loading…</div></div>
+            </section>
+
+            <section class="dash2-card" id="dash-chart-card" aria-labelledby="dash-chart-title">
+              <div class="dash2-chart-head">
+                <div>
+                  <h2 class="dash2-h" id="dash-chart-title">Renewals coming up</h2>
+                  <div class="dash2-sub" id="dash-chart-sub">&nbsp;</div>
+                </div>
+                <div class="dash2-tabs" role="tablist" aria-label="Chart">
+                  <button type="button" class="dash2-tab active" id="dash-tab-forecast" role="tab" aria-selected="true" onclick="dashChartTab('forecast')">Coming up</button>
+                  <button type="button" class="dash2-tab" id="dash-tab-issued" role="tab" aria-selected="false" onclick="dashChartTab('issued')">Issued</button>
+                </div>
+              </div>
+              <div class="dash2-chart-scroll">
+                <div class="dash2-chart-inner" id="dash-chart-wrap" role="img" aria-label="Chart of renewals coming up">
+                  <div class="dash2-bars" id="dash-bars" aria-hidden="true"></div>
+                  <div class="dash2-bar-labels" id="dash-bar-labels" aria-hidden="true"></div>
+                </div>
+              </div>
+              <div class="dash2-legend"><span><i style="background:#3b82f6"></i>PAT</span><span><i style="background:#10b981"></i>Gas</span><span><i style="background:#8b5cf6"></i>Emergency lighting</span><span><i style="background:#ef4444"></i>Fire alarm</span></div>
+              <div class="dash2-insight" id="dash-chart-insight" hidden></div>
+            </section>
+
+            <section class="dash2-card" aria-labelledby="dash-act-h">
+              <div class="dash2-act-head"><h2 class="dash2-h" id="dash-act-h">Recent activity</h2><button type="button" class="dash2-link" id="dash-act-all" onclick="navigate('audit')" hidden>See all</button></div>
+              <div id="dash-activity"><div class="dash2-empty">Loading…</div></div>
+            </section>
+
+          </div>
+
+          <aside class="dash2-aside" aria-label="Assistant">
+            <div class="dash2-aside-card">
+              <div class="dash2-aside-hdr">
+                <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>
+                <div class="dash2-aside-title"><strong>Assistant</strong><span>Switched off while it is rebuilt</span></div>
+                <span class="dash2-off">Off</span>
+              </div>
+              <div class="dash2-aside-body">
+                <p><strong>The assistant is switched off while it is rebuilt.</strong></p>
+                <p>Its old answers were fixed text that was never checked against your certificates or the regulations, so they could be wrong. They have been removed.</p>
+                <p>The new one will answer from your own certificates and from checked rule notes, and will show where each answer came from.</p>
+                <p>For now, use the search box above, or open <a onclick="navigate('compliance')">Renewals &amp; Expiry</a> to see what is due.</p>
+              </div>
             </div>
-          </div>
-          <div class="dash-chart-sub" id="dash-chart-sub">&nbsp;</div>
-          <div style="position:relative;height:190px"><canvas id="dash-chart-monthly" role="img" aria-label="Chart of renewals coming up"></canvas></div>
-          <div class="dash-chart-insight" id="dash-chart-insight"></div>
+          </aside>
         </div>
-        <div class="dash-card">
-          <div class="dash-card-title">Certificate Mix</div>
-          <div style="position:relative;height:190px"><canvas id="dash-chart-mix"></canvas></div>
-        </div>
-      </div>
-      <!-- Renewals + AI chat -->
-      <div class="dash-bottom-row">
-        <div class="dash-card" style="margin-bottom:0">
-          <div class="dash-card-header">
-            <div class="dash-card-title">Upcoming Renewals</div>
-            <a onclick="navigate('compliance')" style="font-size:11px;color:var(--accent);cursor:pointer">See all →</a>
-          </div>
-          <div id="dash-renewals"><div class="empty-state" style="padding:12px 0"><div class="empty-icon">⏳</div><p>Loading…</p></div></div>
-        </div>
-        <div class="dash-ai-card off">
-          <div class="dash-ai-hdr">
-            <div class="dash-ai-dot"></div>
-            <div class="dash-ai-hdr-text"><strong>Compliance Assistant</strong><span>Switched off while it is rebuilt</span></div>
-            <div class="dash-ai-badge">OFF</div>
-          </div>
-          <div class="dash-ai-msgs" id="dash-ai-msgs">
-            <div class="dash-ai-note">
-              <p><strong>The assistant is switched off while it is rebuilt.</strong></p>
-              <p>Its old answers were fixed text that was never checked against your certificates or the regulations, so they could be wrong. They have been removed.</p>
-              <p>The new one will answer from your own certificates and from checked rule notes, and will show where each answer came from.</p>
-              <p>For now, use the search box at the top, or open <a onclick="navigate('compliance')">Renewals &amp; Expiry</a> to see what is due.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-      <!-- Recent activity -->
-      <div class="dash-card">
-        <div class="dash-card-header"><div class="dash-card-title">Recent Activity</div></div>
-        <div id="dash-activity"><div class="empty-state" style="padding:8px 0"><div class="empty-icon">⏳</div><p>Loading…</p></div></div>
-        <!-- legacy containers kept for JS compatibility -->
-        <div id="recent-pat-list" hidden></div>
-        <div id="recent-gas-list" hidden></div>
+
       </div>
     </div>
 

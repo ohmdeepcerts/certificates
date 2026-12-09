@@ -101,6 +101,8 @@ export function setOfflinePills(offline) {
 }
 
 export function setSyncBadge(pending, total, syncing, failed = 0) {
+  // The Dashboard shows the same state in its header, so tell it too
+  try { window.dispatchEvent(new CustomEvent('ohm-sync', { detail: { pending, total, syncing: !!syncing, failed } })); } catch {}
   const el = document.getElementById('sync-badge');
   if (!el) return;
   clearTimeout(_syncBadgeTimer);
@@ -124,6 +126,11 @@ export function setSyncBadge(pending, total, syncing, failed = 0) {
   } else {
     el.style.display = 'none';
   }
+}
+
+// How many certificates are saved on this device and still waiting to upload
+export async function queueCount() {
+  try { return (await idbGetAll()).length; } catch { return 0; }
 }
 
 export async function refreshSyncBadge() {
