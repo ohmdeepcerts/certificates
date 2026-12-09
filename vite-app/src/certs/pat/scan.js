@@ -3,6 +3,7 @@
 
 import { getSetting } from '../../lib/settings.js';
 import { toast } from '../../lib/utils.js';
+import { aiScan } from '../../lib/assistant-api.js';
 import { patApps, patCalcNext, renderPATRows, doPatPreview } from './form.js';
 
 // ─── Module-level state ───────────────────────────────
@@ -42,38 +43,20 @@ export async function runScan() {
   if (!_scanImgData) { toast('Choose a photo first', 'warn'); return; }
   const btn = document.getElementById('scan-go-btn');
   btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Reading…';
-  const b64 = _scanImgData.split(',')[1];
-  let items = null;
-  const geminiKey = getSetting('gemini_key', '');
-  if (geminiKey) {
-    try { items = await scanWithGemini(b64, geminiKey); } catch (e) { console.warn('Gemini scan failed', e); }
-  }
+  let items = null, img = _scanImgData;
+  // 1. AI reading, done by the secure server function (the Gemini key is no longer in the browser).
+  //    It also shrinks the photo first, so a big phone photo uploads quickly.
+  const ai = await aiScan(_scanImgData);
+  if (ai.small) img = ai.small;
+  if (ai.ok && ai.items.length) items = ai.items;
+  else if (!ai.ok && !ai.off) console.warn('AI scan failed', ai.error);
+  // 2. If AI is switched off or finds nothing, use the free public OCR service, as before
   if (!items || !items.length) {
     document.getElementById('scan-status').textContent = 'Trying OCR fallback…';
-    try { items = await scanWithOCRSpace(b64); } catch (e) { toast('Scan failed: ' + e.message, 'error'); }
+    try { items = await scanWithOCRSpace(String(img).split(',')[1]); } catch (e) { toast('Scan failed: ' + e.message, 'error'); }
   }
   btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Scan Handwriting';
   renderScanResults(items || []);
-}
-
-// ─── Gemini vision API ───────────────────────────────
-async function scanWithGemini(b64, apiKey) {
-  const prompt = 'You are reading a handwritten PAT (Portable Appliance Test) log sheet. Extract every row and return ONLY a raw JSON array like: [{"assetId":"A001","description":"Kettle"},{"assetId":"A002","description":"Toaster"}]. No markdown, no explanation, just the JSON array.';
-  const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash-lite'];
-  for (const model of models) {
-    try {
-      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: b64 } }] }] })
-      });
-      if (!resp.ok) continue;
-      const j = await resp.json();
-      const text = j.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      const match = text.match(/\[[\s\S]*\]/);
-      if (match) { const arr = JSON.parse(match[0]); if (Array.isArray(arr) && arr.length) return arr; }
-    } catch (e) { console.warn(model, e); }
-  }
-  return null;
 }
 
 // ─── OCR.Space fallback ──────────────────────────────

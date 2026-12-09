@@ -17,10 +17,10 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&family=Crimson+Pro:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-  <script type="module" crossorigin src="./assets/index-DR_8HcTK.js"></script>
+  <script type="module" crossorigin src="./assets/index-EIMmWuPD.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/supabase-7KcKRj6y.js">
-  <link rel="modulepreload" crossorigin href="./assets/cert-pat-lO0Yk2Jp.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-z6fuNk7D.css">
+  <link rel="modulepreload" crossorigin href="./assets/cert-pat-BK1yzDky.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-DtSI4h2O.css">
 </head>
 <body>
 <!-- ===== AUTH SCREEN ===== -->
@@ -268,14 +268,11 @@
             <div class="dash2-aside-card">
               <div class="dash2-aside-hdr">
                 <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>
-                <div class="dash2-aside-title"><strong>Assistant</strong><span>Switched off while it is rebuilt</span></div>
-                <span class="dash2-off">Off</span>
+                <div class="dash2-aside-title"><strong>Assistant</strong><span id="asst-sub">Checking…</span></div>
+                <span class="dash2-off" id="asst-pill">Off</span>
               </div>
-              <div class="dash2-aside-body">
-                <p><strong>The assistant is switched off while it is rebuilt.</strong></p>
-                <p>Its old answers were fixed text that was never checked against your certificates or the regulations, so they could be wrong. They have been removed.</p>
-                <p>The new one will answer from your own certificates and from checked rule notes, and will show where each answer came from.</p>
-                <p>For now, use the search box above, or open <a onclick="navigate('compliance')">Renewals &amp; Expiry</a> to see what is due.</p>
+              <div class="dash2-aside-body" id="asst-body">
+                <p class="asst-muted">Loading…</p>
               </div>
             </div>
           </aside>
@@ -1293,13 +1290,56 @@
             <div class="field-group" style="grid-column:1/-1"><label>Ideal Postcodes API Key</label><input type="password" id="s-idealpc-key" placeholder="ak_…"><div style="font-size:11px;color:var(--muted);margin-top:4px">Leave blank to disable address autocomplete.</div></div>
           </div>
         </div>
-        <div class="form-section">
-          <div class="form-section-title"><i class="fa-solid fa-wand-magic-sparkles"></i> AI Handwriting Scan</div>
-          <div style="background:var(--accent-dim);border:1px solid var(--accent);border-radius:6px;padding:12px 14px;font-size:13px;margin-bottom:14px;color:var(--accent)">
-            Add a free Gemini API key for the best scan accuracy. If left blank, scans fall back to a free public OCR service automatically.
+        <div class="form-section" id="asst-admin" data-nodirty hidden>
+          <div class="form-section-title"><i class="fa-solid fa-wand-magic-sparkles"></i> AI: Dashboard Assistant, Handwriting Scan and AI Rewrite</div>
+          <div class="asst-adm-note">
+            All three use one Gemini key, kept in the database's secure store. No browser ever sees it, and it cannot be shown again after saving. Questions about certificates are answered from your own records, and every number in an answer is checked against them before anyone sees it.
           </div>
-          <div class="field-grid">
-            <div class="field-group" style="grid-column:1/-1"><label>Gemini API Key (free)</label><input type="password" id="s-gemini-key" placeholder="AIzaSy…"><div style="font-size:11px;color:var(--muted);margin-top:4px">Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a></div></div>
+          <div id="asst-adm-status" class="asst-adm-status"></div>
+
+          <div class="asst-adm-block">
+            <h4>1. Gemini key</h4>
+            <div class="asst-adm-row">
+              <input type="password" id="asst-key-in" autocomplete="off" placeholder="Paste a new key to replace the saved one" aria-label="New Gemini key">
+              <button type="button" class="btn btn-secondary btn-sm" id="asst-key-btn" onclick="assistantSaveKey()">Save key</button>
+            </div>
+            <div class="asst-adm-help">Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>. It is checked with Google before it is saved.</div>
+          </div>
+
+          <div class="asst-adm-block">
+            <h4>2. Paid plan</h4>
+            <label class="asst-adm-check"><input type="checkbox" id="asst-paid" onchange="assistantPaidNote()"> This key is on a paid plan (billing is turned on for it in Google AI Studio)</label>
+            <div class="asst-adm-help" id="asst-paid-note">Until this is ticked, nothing from your certificates is sent to Google by the assistant, the handwriting scan or AI Rewrite. Google's terms say a paid plan's prompts and answers are not used to improve its products. On the free plan they may be, and the free plan's limits are also too small for this.</div>
+          </div>
+
+          <div class="asst-adm-block">
+            <h4>3. Switch on, limits and models</h4>
+            <label class="asst-adm-check"><input type="checkbox" id="asst-on"> Assistant on the dashboard is switched on for all active staff</label>
+            <div class="field-grid" style="align-items:end">
+              <div class="field-group"><label for="asst-limit-ask">Questions per person per day</label><input type="number" id="asst-limit-ask" min="1" max="500" step="1"></div>
+              <div class="field-group"><label for="asst-limit-web">Official-site searches per person per day</label><input type="number" id="asst-limit-web" min="0" max="200" step="1"></div>
+              <div class="field-group"><label for="asst-cap">Monthly budget, US dollars (0 = no limit)</label><input type="number" id="asst-cap" min="0" max="10000" step="1"></div>
+            </div>
+            <div class="field-grid">
+              <div class="field-group"><label for="asst-m-router">Quick model (picks the lookup)</label><input type="text" id="asst-m-router" autocomplete="off" spellcheck="false"></div>
+              <div class="field-group"><label for="asst-m-writer">Writing model</label><input type="text" id="asst-m-writer" autocomplete="off" spellcheck="false"></div>
+              <div class="field-group"><label for="asst-m-backup">Backup model</label><input type="text" id="asst-m-backup" autocomplete="off" spellcheck="false"></div>
+            </div>
+            <div class="asst-adm-row">
+              <button type="button" class="btn btn-primary btn-sm" id="asst-save-btn" onclick="assistantSaveSettings()">Save assistant settings</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="asst-probe-btn" onclick="assistantProbe()">Check the models</button>
+            </div>
+            <div id="asst-probe" class="asst-adm-out" aria-live="polite"></div>
+          </div>
+
+          <div class="asst-adm-block">
+            <h4>4. Test questions</h4>
+            <div class="asst-adm-help">50 questions: 30 about certificates, 15 about rules and 5 that try to trick it. Nothing is changed. The first run uses made-up certificates, so nothing real is sent to Google.</div>
+            <div class="asst-adm-row">
+              <button type="button" class="btn btn-secondary btn-sm" id="asst-test-fix" onclick="assistantRunTests('fixture')">Test with made-up data</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="asst-test-live" onclick="assistantRunTests('live')">Test with my real certificates</button>
+            </div>
+            <div id="asst-tests" class="asst-adm-out" aria-live="polite"></div>
           </div>
         </div>
       </div>
@@ -1485,7 +1525,11 @@ ALTER TABLE public.gas_certs ADD COLUMN IF NOT EXISTS deleted_by UUID;
 ALTER TABLE public.el_certs ADD COLUMN IF NOT EXISTS deleted_by UUID;
 
 -- Step 9: Dashboard and Renewals numbers — run the file migration_dashboard_data.sql from the repository.
--- It adds 2 views and 3 read-only functions that work out issued, due and overdue in one place.</pre>
+-- It adds 2 views and 3 read-only functions that work out issued, due and overdue in one place.
+
+-- Step 10: Dashboard assistant — run the file migration_assistant.sql from the repository, then deploy the
+-- "assistant" function from supabase/functions/assistant. It adds the checked rule notes, the usage log and
+-- fixed read-only lookups, and moves the Gemini key into the database's secure store.</pre>
             <button class="btn btn-secondary btn-sm" onclick="copyStaffSQL()" style="position:absolute;top:10px;right:10px;font-size:11px" id="copy-sql-btn">📋 Copy</button>
           </div>
         </div>

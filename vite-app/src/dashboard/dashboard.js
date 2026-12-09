@@ -5,6 +5,7 @@ import { navigate } from '../nav/navigation.js';
 import { getSetting } from '../lib/settings.js';
 import { patFd } from '../certs/pat/form.js';
 import { hlText, sortByWordStart } from '../lib/search.js';
+import { initAssistant } from './assistant.js';
 
 let _gsTimer = null;
 let _compAll = [];
@@ -256,6 +257,7 @@ export async function loadDashboard() {
   _wireDashboard();
   _renderHeader();
   _refreshSyncState();
+  initAssistant();   // the assistant panel looks after itself; it never holds up the figures
 
   const remOn = getSetting('reminder_enabled', 'on') !== 'off';
   const remDays = parseInt(getSetting('reminder_days', '30')) || 30;

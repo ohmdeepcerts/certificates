@@ -2,6 +2,7 @@ import { sb } from '../../lib/supabase.js';
 import { state, isAdmin } from '../../lib/state.js';
 import { toast, showOverlay, hideOverlay, confirm2, _softDelete, _deleteCert, esc, _addrColor, _addrInitials, _ibtn } from '../../lib/utils.js';
 import { getSetting } from '../../lib/settings.js';
+import { aiRewrite } from '../../lib/assistant-api.js';
 import { navigate } from '../../nav/navigation.js';
 import { buildCertRefSeq, NO_NUMBER, _pcScore, _refAddrPart } from '../_core/refgen.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
@@ -1207,30 +1208,15 @@ export function fireSyncAccept(store, key, val) {
 }
 
 export async function fireRewriteLimitations() {
-  var key = getSetting('gemini_key', '');
-  if (!key) { toast('No Gemini API key set — add it in Settings'); return; }
   var text = (_w.inspLimitations || '').trim();
   if (!text) { toast('Type something in the Limitations field first'); return; }
   var btn = document.getElementById('fire-lim-ai-btn');
   if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Rewriting…'; }
-  var prompt = 'You are writing for a UK fire alarm inspection report. Rewrite the following "Limitations of Inspection" text to be professional, clear and concise. Fix all spelling and grammar. Use formal, passive-voice wording suitable for a legal inspection document. Keep all factual content intact. Return ONLY the rewritten text with no commentary, no markdown, no quotation marks:\n\n' + text;
-  var models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash-lite'];
-  var result = null;
-  for (var i = 0; i < models.length; i++) {
-    try {
-      var resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + models[i] + ':generateContent?key=' + encodeURIComponent(key), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
-      });
-      if (!resp.ok) continue;
-      var data = await resp.json();
-      result = (data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-      if (result) break;
-    } catch (e) { continue; }
-  }
+  // The rewrite is done by the secure server function, so the Gemini key is no longer in the browser
+  var r = await aiRewrite(text);
   if (btn) { btn.disabled = false; btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/></svg> AI Rewrite'; }
-  if (!result) { toast('AI rewrite failed — check your Gemini key in Settings'); return; }
-  _w.inspLimitations = result;
+  if (!r.ok) { toast(r.off ? 'AI Rewrite is off until an admin confirms the Gemini key is on a paid plan (Settings, Integrations)' : (r.error || 'AI rewrite failed. Please try again.'), 'warn', 7000); return; }
+  _w.inspLimitations = r.text;
   fireRenderStep();
   toast('Limitations rewritten by AI');
 }

@@ -92,8 +92,10 @@ export function loadSettingsUI() {
   if (!window._settingsListenerBound) {
     const sv = document.getElementById('view-settings');
     if (sv) {
-      sv.addEventListener('input',  () => { state.settingsDirty = true; }, true);
-      sv.addEventListener('change', () => { state.settingsDirty = true; }, true);
+      // The assistant card saves itself with its own buttons, so changes inside it do not count as unsaved Settings
+      const markDirty = e => { if (e.target && e.target.closest && e.target.closest('[data-nodirty]')) return; state.settingsDirty = true; };
+      sv.addEventListener('input',  markDirty, true);
+      sv.addEventListener('change', markDirty, true);
     }
     window._settingsListenerBound = true;
   }
@@ -198,7 +200,7 @@ export function loadSettingsUI() {
   const _csz  = getSetting('pat_coname_size', '26'); document.getElementById('s-pat-coname-size').value = _csz;  document.getElementById('s-pat-coname-size-v').textContent = _csz  + 'px';
   const _ctsz = getSetting('pat_cotype_size', '11'); document.getElementById('s-pat-cotype-size').value = _ctsz; document.getElementById('s-pat-cotype-size-v').textContent = _ctsz + 'px';
   const _tdsz = getSetting('pat_td_font', '12');     document.getElementById('s-pat-td-font').value     = _tdsz; document.getElementById('s-pat-td-font-v').textContent     = _tdsz + 'px';
-  document.getElementById('s-gemini-key').value       = getSetting('gemini_key', '');
+  import('../dashboard/assistant.js').then(m => m.loadAssistantAdmin());   // the AI key now lives in the secure store, not here
   const _ipcEl = document.getElementById('s-idealpc-key'); if (_ipcEl) _ipcEl.value = getSetting('ideal_postcodes_key', '');
   document.getElementById('s-pat-cert-title').value   = getSetting('pat_cert_title', 'PORTABLE APPLIANCE TEST REPORT');
   document.getElementById('s-pat-sig-label').value    = getSetting('pat_sig_label', 'Authorised Signature');
@@ -308,7 +310,6 @@ export async function saveSettings() {
     ['pat_coname_size',   document.getElementById('s-pat-coname-size').value],
     ['pat_cotype_size',   document.getElementById('s-pat-cotype-size').value],
     ['pat_td_font',       document.getElementById('s-pat-td-font').value],
-    ['gemini_key',        document.getElementById('s-gemini-key').value],
     ['pat_cert_title',    document.getElementById('s-pat-cert-title').value || 'PORTABLE APPLIANCE TEST REPORT'],
     ['pat_sig_label',     document.getElementById('s-pat-sig-label').value || 'Authorised Signature'],
     ['pat_accred',        document.getElementById('s-pat-accred').value],

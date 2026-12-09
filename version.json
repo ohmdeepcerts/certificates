@@ -1,8 +1,15 @@
 {
-  "v": "2.4.57",
-  "build": 239,
-  "new": 8,
+  "v": "2.4.58",
+  "build": 240,
+  "new": 7,
   "changes": [
+    "New: The assistant on the Dashboard is back and answers from your own certificates. Ask what is due, what is overdue or how many drafts are waiting, and it shows the list under the answer. Every number in an answer is checked against your records first. An admin switches it on in Settings.",
+    "New: For rules and regulations it only shows notes that someone has checked, with where the note came from and who checked it. If there is no checked note it says so, and you can tap Search official sources to look on gov.uk, the Gas Safe Register, NICEIC, BSI and the IET. Those answers are marked From the web, not checked.",
+    "New: Every answer has Yes and No buttons, so you can tell us when it got something wrong.",
+    "Improved: The Gemini key for the AI features is now stored safely out of sight instead of in Settings, so nobody can read it from a browser. An admin can replace it in Settings, Integrations, but it cannot be read back.",
+    "Improved: The handwriting scan and AI Rewrite now use that same safe connection, and big photos are made smaller before they are sent, so scanning is faster.",
+    "New: Admins can set how many questions each person can ask a day and a monthly budget, see what was used this month, check that the AI models are answering and run 50 test questions in Settings, Integrations.",
+    "Changed: The handwriting scan and AI Rewrite stay switched off until an admin confirms in Settings that the Gemini key is on a paid plan. Until then the scan uses the free OCR service and AI Rewrite says it is off.",
     "Changed: The Dashboard has a new layout. Needs attention comes first, then the renewals chart and recent activity, with the assistant box on the right. On a phone everything stacks in one column.",
     "New: The top of the Dashboard shows whether everything is saved or waiting to upload, and how many emails were sent in the last 30 days. Tap the saved message to upload anything still waiting.",
     "Improved: Recent Activity now shows the address, the day and time, who issued each certificate and whether it was emailed.",
