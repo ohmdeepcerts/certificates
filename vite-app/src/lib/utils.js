@@ -114,10 +114,18 @@ export function prompt2(title, placeholder, defaultValue = '', hint = '') {
 }
 
 // ── Delete helpers (unified across all cert types) ─────────────────────────
+// A change the database refuses on permission grounds touches no rows and returns no error,
+// so only a returned row counts as done. Gives back an error, or null when it worked.
+async function _saved(query) {
+  const { data, error } = await query.select('id');
+  if (error) return error;
+  return data?.length ? null : { message: 'you are not allowed to change this certificate' };
+}
+
 function _softDeleteSilent(tbl, id, afterFn) {
   const ts = new Date().toISOString();
-  return sb.from(tbl).update({ deleted_at: ts, updated_at: ts, deleted_by: state.currentUser?.id ?? null }).eq('id', id)
-    .then(({ error }) => {
+  return _saved(sb.from(tbl).update({ deleted_at: ts, updated_at: ts, deleted_by: state.currentUser?.id ?? null }).eq('id', id))
+    .then(error => {
       if (error) {
         if ((error.message || '').includes('deleted_at') || (error.message || '').includes('deleted_by')) {
           toast('Recycle Bin not set up yet — run SQL migration in Settings → Backend', 'warn', 5000);
@@ -157,7 +165,7 @@ function _showAdminDeleteModal(tbl, id, afterFn) {
   document.getElementById('adm-del-bin').onclick = async () => {
     closeModal('admin-delete-modal');
     const ts = new Date().toISOString();
-    const { error } = await sb.from(tbl).update({ deleted_at: ts, updated_at: ts, deleted_by: state.currentUser?.id ?? null }).eq('id', id);
+    const error = await _saved(sb.from(tbl).update({ deleted_at: ts, updated_at: ts, deleted_by: state.currentUser?.id ?? null }).eq('id', id));
     if (error) { toast('Failed: ' + error.message, 'error'); return; }
     toast('Moved to Recycle Bin', 'warn');
     if (afterFn) afterFn();
@@ -165,7 +173,7 @@ function _showAdminDeleteModal(tbl, id, afterFn) {
   document.getElementById('adm-del-perm').onclick = () => {
     closeModal('admin-delete-modal');
     confirm2('Permanently Delete', 'This cannot be undone — delete this certificate forever?', async () => {
-      const { error } = await sb.from(tbl).delete().eq('id', id);
+      const error = await _saved(sb.from(tbl).delete().eq('id', id));
       if (error) { toast('Delete failed: ' + error.message, 'error'); return; }
       toast('Permanently deleted', 'warn');
       if (afterFn) afterFn();

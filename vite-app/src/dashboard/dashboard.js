@@ -1,6 +1,6 @@
 import { sb } from '../lib/supabase.js';
 import { state } from '../lib/state.js';
-import { toast, showOverlay, hideOverlay, confirm2 } from '../lib/utils.js';
+import { toast, showOverlay, hideOverlay, confirm2, esc } from '../lib/utils.js';
 import { navigate } from '../nav/navigation.js';
 import { getSetting } from '../lib/settings.js';
 import { patFd } from '../certs/pat/form.js';
@@ -13,43 +13,55 @@ let _dashChartMonthly = null;
 let _dashChartMix = null;
 
 // ========== RECYCLE BIN ==========
+let _binItems = [];   // exactly what the page lists: "Delete All" removes these and nothing else
+
 export async function loadRecycleBin() {
   if (!_isAdminUser()) { toast('Admin access required', 'warn'); return; }
   const el = document.getElementById('recycle-bin-list');
   if (!el) return;
   el.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><p>Loading…</p></div>';
   try {
-    const _colCheck = await sb.from('pat_reports').select('deleted_at').limit(1);
-    if (_colCheck.error && (_colCheck.error.message || '').includes('deleted_at')) {
+    const _colCheck = await sb.from('pat_reports').select('deleted_at,deleted_by').limit(1);
+    if (_colCheck.error && /deleted_at|deleted_by/.test(_colCheck.error.message || '')) {
       el.innerHTML = '<div class="empty-state"><div class="empty-icon">⚙️</div><p style="max-width:400px">Recycle Bin requires a one-time database migration.<br><br>Go to <strong>Settings → Backend → Staff Setup</strong>, copy the SQL, and run Step 8 in your <a href="https://supabase.com/dashboard/project/iihnfgmsfshrgrhargxz/sql/new" target="_blank" style="color:var(--accent)">Supabase SQL Editor</a>.</p></div>';
       return;
     }
-    const [{ data: pats }, { data: gases }, { data: els }, { data: fires }] = await Promise.all([
-      sb.from('pat_reports').select('id,ref_number,status,test_date,client_name,deleted_at,deleted_by').not('deleted_at', 'is', null).order('deleted_at', { ascending: false }),
-      sb.from('gas_certs').select('id,ref_number,status,cert_date,install_address,deleted_at,deleted_by').not('deleted_at', 'is', null).order('deleted_at', { ascending: false }),
-      sb.from('el_certs').select('id,ref_number,premises_name,deleted_at,deleted_by,created_at').not('deleted_at', 'is', null).order('deleted_at', { ascending: false }),
-      sb.from('fire_certs').select('id,ref_number,premises_address,cert_type,outcome,test_date,deleted_at,deleted_by').not('deleted_at', 'is', null).order('deleted_at', { ascending: false })
+    const firstLine = s => (s || '').split('\n')[0].trim();
+    const when = d => (d && patFd(d) !== '—') ? patFd(d) : '';
+    const gone = q => q.not('deleted_at', 'is', null).order('deleted_at', { ascending: false });
+    const results = await Promise.all([
+      gone(sb.from('pat_reports').select('id,ref_number,status,test_date,property_address,deleted_at,deleted_by')),
+      gone(sb.from('gas_certs').select('id,ref_number,status,cert_date,install_address,deleted_at,deleted_by')),
+      gone(sb.from('el_certs').select('id,ref_number,premises_name,test_date,deleted_at,deleted_by,created_at')),
+      gone(sb.from('fire_certs').select('id,ref_number,premises_address,cert_type,outcome,test_date,deleted_at,deleted_by'))
     ]);
+    // Say so when a list could not be read, rather than showing a bin that looks emptier than it is
+    const failed = results.map((r, n) => r.error ? ['PAT', 'Gas', 'EL', 'Fire alarm'][n] + ' (' + r.error.message + ')' : null).filter(Boolean);
+    const [{ data: pats }, { data: gases }, { data: els }, { data: fires }] = results;
     const items = [
-      ...(pats || []).map(r => ({ tbl: 'pat_reports', type: 'PAT', id: r.id, label: r.ref_number || r.id.slice(-6).toUpperCase(), sub: r.client_name || patFd(r.test_date), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
-      ...(gases || []).map(r => ({ tbl: 'gas_certs', type: 'Gas CP12', id: r.id, label: r.ref_number || (r.install_address || '').slice(0, 40) || r.id.slice(-6).toUpperCase(), sub: patFd(r.cert_date), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
-      ...(els || []).map(r => ({ tbl: 'el_certs', type: 'EL', id: r.id, label: r.ref_number || r.premises_name || r.id.slice(-6).toUpperCase(), sub: '', deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
-      ...(fires || []).map(r => ({ tbl: 'fire_certs', type: 'Fire Alarm', id: r.id, label: r.ref_number || (r.premises_address || '').slice(0, 40) || r.id.slice(-6).toUpperCase(), sub: patFd(r.test_date), deleted_at: r.deleted_at, deleted_by: r.deleted_by }))
+      ...(pats || []).map(r => ({ tbl: 'pat_reports', type: 'PAT', id: r.id, label: r.ref_number || '(no number)', sub: [firstLine(r.property_address), when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
+      ...(gases || []).map(r => ({ tbl: 'gas_certs', type: 'Gas CP12', id: r.id, label: r.ref_number || firstLine(r.install_address).slice(0, 40) || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? firstLine(r.install_address) : '', when(r.cert_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
+      ...(els || []).map(r => ({ tbl: 'el_certs', type: 'EL', id: r.id, label: r.ref_number || r.premises_name || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? r.premises_name : '', when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
+      ...(fires || []).map(r => ({ tbl: 'fire_certs', type: 'Fire Alarm', id: r.id, label: r.ref_number || firstLine(r.premises_address).slice(0, 40) || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? firstLine(r.premises_address) : '', when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by }))
     ].sort((a, b) => new Date(b.deleted_at) - new Date(a.deleted_at));
+    _binItems = items;
 
     // Fetch names for all who-deleted UUIDs
     const byUids = [...new Set(items.map(i => i.deleted_by).filter(Boolean))];
     const nameMap = {};
     if (byUids.length) {
-      const { data: profiles } = await sb.from('profiles').select('id,full_name').in('id', byUids);
-      (profiles || []).forEach(p => { nameMap[p.id] = p.full_name || 'Unknown'; });
+      const { data: profiles } = await sb.from('profiles').select('id,full_name,email').in('id', byUids);
+      (profiles || []).forEach(p => { nameMap[p.id] = p.full_name || p.email || 'Unknown'; });
     }
 
-    if (!items.length) { el.innerHTML = '<div class="empty-state"><div class="empty-icon">🗑️</div><p>Recycle Bin is empty</p></div>'; return; }
+    const warning = failed.length
+      ? `<div style="background:#fef3c7;border:1px solid #f59e0b;color:#92400e;border-radius:var(--radius);padding:10px 14px;margin-bottom:12px;font-size:13px">Some lists could not be loaded, so this page may not show everything in the Recycle Bin: ${esc(failed.join('; '))}. Delete All is switched off until this is fixed.</div>`
+      : '';
+    if (!items.length) { el.innerHTML = warning || '<div class="empty-state"><div class="empty-icon">🗑️</div><p>Recycle Bin is empty</p></div>'; return; }
 
-    const purgeAllBtn = `<button class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border-color:#fca5a5;margin-bottom:14px" onclick="recycleBinPurgeAll()"><i class="fa-solid fa-trash" style="margin-right:6px"></i>Delete All (${items.length})</button>`;
+    const purgeAllBtn = failed.length ? '' : `<button class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border-color:#fca5a5;margin-bottom:14px" onclick="recycleBinPurgeAll()"><i class="fa-solid fa-trash" style="margin-right:6px"></i>Delete All (${items.length})</button>`;
 
-    el.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+    el.innerHTML = warning + `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
         <div style="font-size:13px;color:var(--muted)">${items.length} deleted item${items.length === 1 ? '' : 's'}</div>
         ${purgeAllBtn}
       </div>`
@@ -59,41 +71,45 @@ export async function loadRecycleBin() {
         const typeColor = i.type === 'PAT' ? '#1d4ed8' : i.type === 'Gas CP12' ? '#b45309' : i.type === 'EL' ? '#15803d' : '#7c3aed';
         return `<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:8px;background:var(--surface)">
           <div style="flex:1;min-width:0">
-            <div style="font-weight:600;font-size:13px">${i.label} <span style="font-size:11px;background:${typeColor}1a;color:${typeColor};padding:2px 7px;border-radius:999px;margin-left:4px;font-weight:600">${i.type}</span></div>
-            ${i.sub ? `<div style="font-size:12px;color:var(--muted)">${i.sub}</div>` : ''}
-            <div style="font-size:11px;color:var(--muted);margin-top:2px">Deleted ${deletedDate} by <strong>${deletedBy}</strong></div>
+            <div style="font-weight:600;font-size:13px">${esc(i.label)} <span style="font-size:11px;background:${typeColor}1a;color:${typeColor};padding:2px 7px;border-radius:999px;margin-left:4px;font-weight:600">${i.type}</span></div>
+            ${i.sub ? `<div style="font-size:12px;color:var(--muted)">${esc(i.sub)}</div>` : ''}
+            <div style="font-size:11px;color:var(--muted);margin-top:2px">Deleted ${deletedDate} by <strong>${esc(deletedBy)}</strong></div>
           </div>
           <button class="btn btn-secondary btn-sm" onclick="recycleBinRestore('${i.tbl}','${i.id}')">↩ Restore</button>
           <button class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border-color:#fca5a5" onclick="recycleBinPurge('${i.tbl}','${i.id}')">🗑 Delete</button>
         </div>`;
       }).join('');
-  } catch (e) { el.innerHTML = '<div class="empty-state"><p>Error: ' + e.message + '</p></div>'; }
+  } catch (e) { el.innerHTML = '<div class="empty-state"><p>Error: ' + esc(e.message) + '</p></div>'; }
 }
 
 export async function recycleBinRestore(tbl, id) {
-  const { error } = await sb.from(tbl).update({ deleted_at: null, deleted_by: null }).eq('id', id);
-  if (error) { toast('Restore failed: ' + error.message, 'error'); return; }
+  // Only a returned row means it was restored: a change refused on permission grounds raises no error
+  const { data, error } = await sb.from(tbl).update({ deleted_at: null, deleted_by: null }).eq('id', id).select('id');
+  if (error || !data?.length) { toast('Restore failed: ' + (error?.message || 'you are not allowed to change this certificate'), 'error'); return; }
   toast('Restored', 'success'); loadRecycleBin();
 }
 
 export function recycleBinPurge(tbl, id) {
   confirm2('Permanently Delete', 'This cannot be undone. Remove this certificate from the database forever?', async () => {
-    const { error } = await sb.from(tbl).delete().eq('id', id);
-    if (error) { toast('Delete failed: ' + error.message, 'error'); return; }
+    const { data, error } = await sb.from(tbl).delete().eq('id', id).select('id');
+    if (error || !data?.length) { toast('Delete failed: ' + (error?.message || 'you are not allowed to delete this certificate'), 'error'); return; }
     toast('Permanently deleted', 'warn'); loadRecycleBin();
   });
 }
 
 export function recycleBinPurgeAll() {
-  confirm2('Delete All', 'Permanently delete ALL items in the Recycle Bin? This cannot be undone.', async () => {
-    const tbls = ['pat_reports', 'gas_certs', 'el_certs', 'fire_certs'];
+  const shown = _binItems.slice();   // the items on screen; never anything hidden from the list
+  confirm2('Delete All', `Permanently delete the ${shown.length} item${shown.length === 1 ? '' : 's'} listed here? This cannot be undone.`, async () => {
     const errs = [];
-    for (const tbl of tbls) {
-      const { error } = await sb.from(tbl).delete().not('deleted_at', 'is', null);
-      if (error && !error.message.includes('No rows')) errs.push(tbl + ': ' + error.message);
+    for (const tbl of ['pat_reports', 'gas_certs', 'el_certs', 'fire_certs']) {
+      const ids = shown.filter(i => i.tbl === tbl).map(i => i.id);
+      if (!ids.length) continue;
+      const { data, error } = await sb.from(tbl).delete().in('id', ids).select('id');
+      if (error) errs.push(tbl + ': ' + error.message);
+      else if (data.length < ids.length) errs.push(tbl + ': ' + (ids.length - data.length) + ' could not be deleted (not allowed)');
     }
     if (errs.length) { toast('Some deletes failed: ' + errs.join('; '), 'error'); }
-    else { toast('All items permanently deleted', 'warn'); }
+    else { toast('All listed items permanently deleted', 'warn'); }
     loadRecycleBin();
   });
 }
@@ -174,9 +190,9 @@ export async function globalSearch(q) {
     const rows = [];
     try {
       const [p, g, e, f] = await Promise.all([
-        sb.from('pat_reports').select('id,ref_number,property_address,status,engineer,test_date').or(`ref_number.ilike.%${q}%,property_address.ilike.%${q}%,landlord_name.ilike.%${q}%`).limit(6),
-        sb.from('gas_certs').select('id,ref_number,install_address,status,engineer,cert_date').or(`ref_number.ilike.%${q}%,install_address.ilike.%${q}%,recipient_email.ilike.%${q}%`).limit(6),
-        sb.from('el_certs').select('id,ref_number,premises_name,outcome,test_date').or(`ref_number.ilike.%${q}%,premises_name.ilike.%${q}%`).limit(6),
+        sb.from('pat_reports').select('id,ref_number,property_address,status,engineer,test_date').or(`ref_number.ilike.%${q}%,property_address.ilike.%${q}%,landlord_name.ilike.%${q}%`).is('deleted_at', null).limit(6),
+        sb.from('gas_certs').select('id,ref_number,install_address,status,engineer,cert_date').or(`ref_number.ilike.%${q}%,install_address.ilike.%${q}%,recipient_email.ilike.%${q}%`).is('deleted_at', null).limit(6),
+        sb.from('el_certs').select('id,ref_number,premises_name,outcome,test_date').or(`ref_number.ilike.%${q}%,premises_name.ilike.%${q}%`).is('deleted_at', null).limit(6),
         sb.from('fire_certs').select('id,ref_number,premises_address,outcome,cert_type').or(`ref_number.ilike.%${q}%,premises_address.ilike.%${q}%`).is('deleted_at', null).limit(6)
       ]);
       const wkey = r => r.ref_number || '';
@@ -210,9 +226,9 @@ export async function loadDashboard() {
     } catch {}
   } else {
     const [{ data: _dp }, { data: _dg }, { data: _de }, { data: _df }] = await Promise.all([
-      sb.from('pat_reports').select('id,ref_number,status,test_date,appliances,property_address,engineer,created_at').order('created_at', { ascending: false }),
-      sb.from('gas_certs').select('id,ref_number,status,cert_date,next_check_date,install_address,engineer,created_at').order('created_at', { ascending: false }),
-      sb.from('el_certs').select('id,ref_number,data,created_at').order('created_at', { ascending: false }),
+      sb.from('pat_reports').select('id,ref_number,status,test_date,appliances,property_address,engineer,created_at').is('deleted_at', null).order('created_at', { ascending: false }),
+      sb.from('gas_certs').select('id,ref_number,status,cert_date,next_check_date,install_address,engineer,created_at').is('deleted_at', null).order('created_at', { ascending: false }),
+      sb.from('el_certs').select('id,ref_number,data,created_at').is('deleted_at', null).order('created_at', { ascending: false }),
       sb.from('fire_certs').select('id,ref_number,outcome,premises_address,cert_type,created_at').is('deleted_at', null).order('created_at', { ascending: false })
     ]);
     pats = _dp; gases = _dg; els = _de; fires = _df;
@@ -474,9 +490,9 @@ export async function loadCompliance() {
   const today = new Date();
   const items = [];
   const [{ data: pats }, { data: gases }, { data: els }] = await Promise.all([
-    sb.from('pat_reports').select('id,ref_number,property_address,appliances,engineer').eq('status', 'completed'),
-    sb.from('gas_certs').select('id,ref_number,install_address,next_check_date,engineer,cert_date').eq('status', 'completed'),
-    sb.from('el_certs').select('id,ref_number,data,created_at').order('created_at', { ascending: false })
+    sb.from('pat_reports').select('id,ref_number,property_address,appliances,engineer').eq('status', 'completed').is('deleted_at', null),
+    sb.from('gas_certs').select('id,ref_number,install_address,next_check_date,engineer,cert_date').eq('status', 'completed').is('deleted_at', null),
+    sb.from('el_certs').select('id,ref_number,data,created_at').is('deleted_at', null).order('created_at', { ascending: false })
   ]);
   (pats || []).forEach(r => {
     const dates = (r.appliances || []).map(a => { const nd = a.nextTest || a.next_test; return nd ? new Date(nd) : null; }).filter(Boolean);

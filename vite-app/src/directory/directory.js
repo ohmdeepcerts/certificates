@@ -163,7 +163,7 @@ export async function backfillDirFromReports(btn) {
     }
 
     if (res) res.innerHTML = '<span style="color:var(--muted)">Reading CP12 certificates…</span>';
-    const { data: gasCerts } = await sb.from('gas_certs').select('install_address,install_postcode,landlord_address,landlord_postcode,appliances');
+    const { data: gasCerts } = await sb.from('gas_certs').select('install_address,install_postcode,landlord_address,landlord_postcode,appliances').is('deleted_at', null);
     for (const r of gasCerts || []) {
       await _tryProp(r.install_address, r.install_postcode);
       if (r.landlord_address) {
@@ -174,7 +174,7 @@ export async function backfillDirFromReports(btn) {
     }
 
     if (res) res.innerHTML = '<span style="color:var(--muted)">Reading PAT reports…</span>';
-    const { data: patReps } = await sb.from('pat_reports').select('property_address,landlord_name,landlord_address,agency_name,agency_address');
+    const { data: patReps } = await sb.from('pat_reports').select('property_address,landlord_name,landlord_address,agency_name,agency_address').is('deleted_at', null);
     for (const r of patReps || []) {
       const pLines = (r.property_address || '').split('\n').map(s => s.trim()).filter(Boolean);
       const _ukPc = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
@@ -686,8 +686,8 @@ let _dirCerts = null;
 async function _loadDirCerts() {
   if (_dirCerts) return;
   const [gr, pr] = await Promise.all([
-    sb.from('gas_certs').select('id,install_address,install_postcode,cert_date,next_check_date,status,landlord_address').in('status', ['completed', 'draft']),
-    sb.from('pat_reports').select('id,property_address,test_date,status,landlord_name,agency_name')
+    sb.from('gas_certs').select('id,install_address,install_postcode,cert_date,next_check_date,status,landlord_address').in('status', ['completed', 'draft']).is('deleted_at', null),
+    sb.from('pat_reports').select('id,property_address,test_date,status,landlord_name,agency_name').is('deleted_at', null)
   ]);
   _dirCerts = { gas: gr.data || [], pat: pr.data || [] };
 }

@@ -335,9 +335,9 @@ export async function loadCompliance() {
   const today = new Date();
   const items = [];
   const [{ data: pats }, { data: gases }, { data: els }] = await Promise.all([
-    sb.from('pat_reports').select('id,ref_number,property_address,appliances,engineer').eq('status', 'completed'),
-    sb.from('gas_certs').select('id,ref_number,install_address,next_check_date,engineer,cert_date').eq('status', 'completed'),
-    sb.from('el_certs').select('id,ref_number,data,created_at').order('created_at', { ascending: false })
+    sb.from('pat_reports').select('id,ref_number,property_address,appliances,engineer').eq('status', 'completed').is('deleted_at', null),
+    sb.from('gas_certs').select('id,ref_number,install_address,next_check_date,engineer,cert_date').eq('status', 'completed').is('deleted_at', null),
+    sb.from('el_certs').select('id,ref_number,data,created_at').is('deleted_at', null).order('created_at', { ascending: false })
   ]);
   (pats || []).forEach(r => {
     const dates = (r.appliances || []).map(a => { const nd = a.nextTest || a.next_test; return nd ? new Date(nd) : null; }).filter(Boolean);

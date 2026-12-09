@@ -1650,7 +1650,7 @@ export async function loadELHistory() {
     if (_el) _el.innerHTML = '<div class="empty-state"><div class="empty-icon">⚡</div><p>Offline — no cached data yet. Load this page once while online first.</p></div>';
     return;
   }
-  var {data, error} = await sb.from('el_certs').select('*').order('created_at', {ascending:false});
+  var {data, error} = await sb.from('el_certs').select('*').is('deleted_at', null).order('created_at', {ascending:false});
   if (error) { console.error('loadELHistory:', error); return; }
   _elAllCerts = data || [];
   window._elAllCerts = _elAllCerts;

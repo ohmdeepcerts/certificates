@@ -1,8 +1,13 @@
 {
-  "v": "2.4.53",
-  "build": 235,
+  "v": "2.4.54",
+  "build": 236,
   "new": 5,
   "changes": [
+    "Fixed: Deleting a PAT, Gas or Emergency Lighting certificate now moves it to the Recycle Bin, where it can be restored.",
+    "Fixed: The Recycle Bin now lists PAT, Gas and Emergency Lighting certificates as well as Fire Alarm, with each one's address and who deleted it.",
+    "Fixed: Deleted certificates no longer count on the Dashboard, show in Renewals & Expiry or the search box, or appear in Emergency Lighting history.",
+    "Fixed: Delete and Restore now tell you when they did not work, instead of saying they did.",
+    "Changed: Delete All in the Recycle Bin now removes only the items shown on the page.",
     "Fixed: A certificate saved without signal now gets its number when it uploads, so it can no longer repeat an earlier number.",
     "Fixed: If the app cannot check which numbers are already used, it now asks you to try again instead of giving a number that may be taken.",
     "Fixed: Completing a saved PAT draft now gives it the next free number, even if the draft showed an older number or none.",

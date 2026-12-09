@@ -1488,10 +1488,13 @@ CREATE POLICY "Admin update requests" ON public.staff_requests
 ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_role_check;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS permissions TEXT NOT NULL DEFAULT '';
 
--- Step 8: Soft-delete support — add deleted_at to all certificate tables
+-- Step 8: Soft-delete support — add deleted_at and deleted_by to all certificate tables
 ALTER TABLE public.pat_reports ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 ALTER TABLE public.gas_certs ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
-ALTER TABLE public.el_certs ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;</pre>
+ALTER TABLE public.el_certs ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+ALTER TABLE public.pat_reports ADD COLUMN IF NOT EXISTS deleted_by UUID;
+ALTER TABLE public.gas_certs ADD COLUMN IF NOT EXISTS deleted_by UUID;
+ALTER TABLE public.el_certs ADD COLUMN IF NOT EXISTS deleted_by UUID;</pre>
             <button class="btn btn-secondary btn-sm" onclick="copyStaffSQL()" style="position:absolute;top:10px;right:10px;font-size:11px" id="copy-sql-btn">📋 Copy</button>
           </div>
         </div>
