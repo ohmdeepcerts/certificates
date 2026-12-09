@@ -602,6 +602,12 @@ a{color:var(--accent);text-decoration:none}
 .dash-ai-input:focus{border-color:var(--accent)}
 .dash-ai-send{background:#ef4444;color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:opacity .15s}
 .dash-ai-send:hover{opacity:.85}
+.dash-ai-card.off{height:auto}
+.dash-ai-card.off .dash-ai-dot{background:var(--muted);box-shadow:none;animation:none}
+.dash-ai-card.off .dash-ai-badge{background:var(--surface2);color:var(--muted)}
+.dash-ai-note{display:flex;flex-direction:column;gap:8px;font-size:12px;line-height:1.55;color:var(--text)}
+.dash-ai-note p{margin:0}
+.dash-ai-note a{color:var(--accent);cursor:pointer;text-decoration:underline}
 
 .dash-act-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)}
 .dash-act-row:last-child{border-bottom:none}

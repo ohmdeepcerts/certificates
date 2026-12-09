@@ -59,7 +59,7 @@ export async function runScan() {
 // ─── Gemini vision API ───────────────────────────────
 async function scanWithGemini(b64, apiKey) {
   const prompt = 'You are reading a handwritten PAT (Portable Appliance Test) log sheet. Extract every row and return ONLY a raw JSON array like: [{"assetId":"A001","description":"Kettle"},{"assetId":"A002","description":"Toaster"}]. No markdown, no explanation, just the JSON array.';
-  const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+  const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash-lite'];
   for (const model of models) {
     try {
       const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {

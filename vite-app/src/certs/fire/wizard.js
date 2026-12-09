@@ -1214,7 +1214,7 @@ export async function fireRewriteLimitations() {
   var btn = document.getElementById('fire-lim-ai-btn');
   if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Rewriting…'; }
   var prompt = 'You are writing for a UK fire alarm inspection report. Rewrite the following "Limitations of Inspection" text to be professional, clear and concise. Fix all spelling and grammar. Use formal, passive-voice wording suitable for a legal inspection document. Keep all factual content intact. Return ONLY the rewritten text with no commentary, no markdown, no quotation marks:\n\n' + text;
-  var models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+  var models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash-lite'];
   var result = null;
   for (var i = 0; i < models.length; i++) {
     try {

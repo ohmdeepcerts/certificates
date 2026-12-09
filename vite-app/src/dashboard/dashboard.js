@@ -305,7 +305,7 @@ export async function loadDashboard() {
   _buildDashRenewals(allRenewals);
 
   // Activity feed
-  _buildDashActivity(pats || [], gases || [], fires || []);
+  _buildDashActivity(pats || [], gases || [], els || [], fires || []);
 
   // Expiry reminders banner (legacy)
   try {
@@ -441,47 +441,34 @@ function _buildDashRenewals(items) {
   }).join('');
 }
 
-function _buildDashActivity(pats, gases, fires) {
+function _buildDashActivity(pats, gases, els, fires) {
   const el = document.getElementById('dash-activity'); if (!el) return;
-  const rows = [];
-  const fmt = d => { if (!d) return '—'; const dt = new Date(d); const diff = Math.floor((Date.now() - dt) / 86400000); return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : diff + 'd ago'; };
-  (pats || []).slice(0, 4).forEach(r => {
-    rows.push({ type: 'pat', name: r.ref_number || r.id.slice(-6).toUpperCase(), meta: (r.property_address || '').substring(0, 45) || 'No address', time: fmt(r.created_at), status: r.status === 'completed' ? 'issued' : 'draft', statusLbl: r.status === 'completed' ? 'Issued' : 'Draft' });
-  });
-  (gases || []).slice(0, 4).forEach(r => {
-    rows.push({ type: 'gas', name: r.ref_number || r.id.slice(-6).toUpperCase(), meta: (r.install_address || '').substring(0, 45) || 'No address', time: fmt(r.created_at), status: r.status === 'completed' ? 'issued' : 'draft', statusLbl: r.status === 'completed' ? 'Issued' : 'Draft' });
-  });
-  (fires || []).slice(0, 3).forEach(r => {
-    rows.push({ type: 'fire', name: r.ref_number || r.id.slice(-6).toUpperCase(), meta: (r.premises_name || '').substring(0, 45) || 'No address', time: fmt(r.created_at), status: (r.outcome||'').toUpperCase() === 'SATISFACTORY' ? 'issued' : 'draft', statusLbl: (r.outcome||'').toUpperCase() === 'SATISFACTORY' ? 'Issued' : 'Draft' });
-  });
-  rows.sort((a, b) => (a.time < b.time ? 1 : -1));
+  // Newest first, judged by the real date and time. The list used to be sorted by the words
+  // "Today" / "Yesterday" / "3d ago", which put "Yesterday" above "Today" and "9d ago" above "10d ago".
+  const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const when = ts => {
+    if (!ts) return '—';
+    const days = Math.round((dayStart(new Date()) - dayStart(new Date(ts))) / 86400000);
+    return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days + 'd ago';
+  };
+  const place = v => String(v || '').replace(/\s+/g, ' ').trim().substring(0, 45) || 'No address';
+  const row = (type, r, address, st) => {
+    const ts = (r.created_at ? new Date(r.created_at).getTime() : 0) || 0;
+    return { type, ts, name: r.ref_number || String(r.id || '').slice(-6).toUpperCase(), meta: place(address), time: when(ts), status: st[0], statusLbl: st[1] };
+  };
+  const byStatus = s => s === 'completed' ? ['issued', 'Issued'] : ['draft', 'Draft'];
+  const byOutcome = o => { const u = String(o || '').toUpperCase(); return u === 'SATISFACTORY' ? ['issued', 'Issued'] : u === 'UNSATISFACTORY' ? ['unsat', 'Unsatisfactory'] : ['draft', 'Draft']; };
+  const rows = [
+    ...pats.map(r => row('pat', r, r.property_address, byStatus(r.status))),
+    ...gases.map(r => row('gas', r, r.install_address, byStatus(r.status))),
+    ...els.map(r => { const d = r.data || {}; return row('el', r, d.premAddr1 || d.premisesName || d.premisesAddress, byOutcome(d.outcome)); }),
+    ...fires.map(r => row('fire', r, r.premises_address, byOutcome(r.outcome)))
+  ];
+  rows.sort((a, b) => b.ts - a.ts);
   if (!rows.length) { el.innerHTML = '<div class="empty-state" style="padding:8px 0"><div class="empty-icon">📋</div><p>No certificates yet</p></div>'; return; }
   el.innerHTML = rows.slice(0, 8).map(r =>
-    `<div class="dash-act-row"><div class="dash-act-dot ${r.type}"></div><div class="dash-act-info"><div class="dash-act-name">${r.name}</div><div class="dash-act-meta">${r.meta}</div></div><div class="dash-act-time">${r.time}</div><div class="dash-act-status das-${r.status}">${r.statusLbl}</div></div>`
+    `<div class="dash-act-row"><div class="dash-act-dot ${r.type}"></div><div class="dash-act-info"><div class="dash-act-name">${esc(r.name)}</div><div class="dash-act-meta">${esc(r.meta)}</div></div><div class="dash-act-time">${r.time}</div><div class="dash-act-status das-${r.status}">${r.statusLbl}</div></div>`
   ).join('');
-}
-
-export function dashAIChat() {
-  const input = document.getElementById('dash-ai-input');
-  const msgs = document.getElementById('dash-ai-msgs');
-  if (!input || !msgs) return;
-  const text = input.value.trim(); if (!text) return;
-  input.value = '';
-  const esc = s => s.replace(/</g, '&lt;');
-  msgs.insertAdjacentHTML('beforeend', `<div class="dash-msg you"><div class="dash-msg-ava you">Me</div><div class="dash-msg-bub">${esc(text)}</div></div>`);
-  msgs.scrollTop = msgs.scrollHeight;
-  const lower = text.toLowerCase();
-  let resp = 'That\'s a great compliance question. Based on current UK standards (BS 5839-1:2025, BS 7671:2018+A2, Gas Safety Regs 1998, IET CoP 5th Ed), I recommend cross-referencing with the relevant BSI standard or your NICEIC technical helpline for a definitive answer on your specific scenario.';
-  if (lower.includes('hmo') || lower.includes('ld2') || lower.includes('grade')) resp = 'For a 2-storey HMO, BS 5839-6:2019+A1:2023 requires a minimum Grade D2, Category LD2 system — mains-powered interlinked detectors with battery backup in all escape routes AND habitable rooms. A Grade D1 system without tamper-proof battery backup does NOT satisfy the standard for HMOs.';
-  else if (lower.includes('c2') || lower.includes('eicr') || lower.includes('7671')) resp = 'Under BS 7671:2018+A2:2022, a C2 code means "potentially dangerous" — the defect presents a risk of injury. Examples: no RCD protection for circuits in bathrooms, accessible live parts, inadequate earthing. A C2 does not make the property uninhabitable but requires remediation. The landlord must act within 28 days under SI 2020/312.';
-  else if (lower.includes('pat') || lower.includes('portable') || lower.includes('interval')) resp = 'Under IET CoP 5th Edition, PAT intervals are risk-based. Recommended intervals: hotel/residential — 1 year; offices — 2–4 years for low-risk; construction sites — 3 months for 110V equipment; schools — annually. There is no single statutory interval — the frequency should reflect the environment and equipment type.';
-  else if (lower.includes('gas') || lower.includes('cp12') || lower.includes('annual')) resp = 'The Gas Safety (Installation & Use) Regs 1998 require landlords to have all gas appliances inspected annually by a Gas Safe registered engineer. There is no grace period — if the CP12 is one day overdue, the landlord is in breach. Tenants must receive a copy within 28 days of issue. Under GSR Reg 36, a copy must also be provided to any new tenant before they move in.';
-  else if (lower.includes('bs 5839') || lower.includes('5839-1') || lower.includes('2025')) resp = 'BS 5839-1:2025 (commercial) is the current edition. Key changes from 2017: updated L-category definitions, enhanced commissioning requirements for L1 life-protection systems, and expanded coverage requirements for L2 systems in high-rise buildings. Your fire alarm certificates already reference the 2025 edition, so you are compliant.';
-  else if (lower.includes('niceic') || lower.includes('scheme')) resp = 'As a NICEIC Approved Contractor, OHM Electrical Engineering Ltd must include the NICEIC scheme number on all EL (Electrical Installation Certificate) and EICR documents. Without it, the certificate may not be accepted by insurers, mortgage lenders, or local authorities. It should also appear on PAT reports for commercial clients.';
-  setTimeout(() => {
-    msgs.insertAdjacentHTML('beforeend', `<div class="dash-msg"><div class="dash-msg-ava ai">AI</div><div class="dash-msg-bub">${esc(resp)}</div></div>`);
-    msgs.scrollTop = msgs.scrollHeight;
-  }, 550);
 }
 
 export async function loadCompliance() {
@@ -571,7 +558,6 @@ export { loadRecycleBin as renderRecycleBin };
 Object.assign(window, {
   loadDashboard,
   globalSearch,
-  dashAIChat,
   loadCompliance,
   loadCompliancePage: loadCompliance,
   filterCompliance,

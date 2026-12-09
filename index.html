@@ -17,10 +17,10 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&family=Crimson+Pro:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-  <script type="module" crossorigin src="./assets/index-DvU2PDl9.js"></script>
+  <script type="module" crossorigin src="./assets/index-JoZ_ugp8.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/supabase-7KcKRj6y.js">
-  <link rel="modulepreload" crossorigin href="./assets/cert-pat-q5o8OQxf.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-CBPGtE3H.css">
+  <link rel="modulepreload" crossorigin href="./assets/cert-pat-kn9urwMV.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-DkHu0RIn.css">
 </head>
 <body>
 <!-- ===== AUTH SCREEN ===== -->
@@ -276,18 +276,19 @@
           </div>
           <div id="dash-renewals"><div class="empty-state" style="padding:12px 0"><div class="empty-icon">⏳</div><p>Loading…</p></div></div>
         </div>
-        <div class="dash-ai-card">
+        <div class="dash-ai-card off">
           <div class="dash-ai-hdr">
             <div class="dash-ai-dot"></div>
-            <div class="dash-ai-hdr-text"><strong>Compliance Assistant</strong><span>Ask about UK regulations</span></div>
-            <div class="dash-ai-badge">BETA</div>
+            <div class="dash-ai-hdr-text"><strong>Compliance Assistant</strong><span>Switched off while it is rebuilt</span></div>
+            <div class="dash-ai-badge">OFF</div>
           </div>
           <div class="dash-ai-msgs" id="dash-ai-msgs">
-            <div class="dash-msg"><div class="dash-msg-ava ai">AI</div><div class="dash-msg-bub">Hello! Ask me anything about BS 5839, BS 7671, Gas Safety Regulations, PAT testing intervals and more.</div></div>
-          </div>
-          <div class="dash-ai-input-row">
-            <input class="dash-ai-input" id="dash-ai-input" placeholder="Ask about regulations…" onkeydown="if(event.key==='Enter')dashAIChat()">
-            <button class="dash-ai-send" onclick="dashAIChat()">Ask</button>
+            <div class="dash-ai-note">
+              <p><strong>The assistant is switched off while it is rebuilt.</strong></p>
+              <p>Its old answers were fixed text that was never checked against your certificates or the regulations, so they could be wrong. They have been removed.</p>
+              <p>The new one will answer from your own certificates and from checked rule notes, and will show where each answer came from.</p>
+              <p>For now, use the search box at the top, or open <a onclick="navigate('compliance')">Renewals &amp; Expiry</a> to see what is due.</p>
+            </div>
           </div>
         </div>
       </div>
@@ -1907,6 +1908,6 @@ ALTER TABLE public.el_certs ADD COLUMN IF NOT EXISTS deleted_by UUID;</pre>
   </div>
 </div>
 
-<div id="print-target" style="display:none"></div>
+<div id="print-target" style="display:none"></div>
 </body>
 </html>

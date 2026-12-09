@@ -1,8 +1,14 @@
 {
-  "v": "2.4.54",
-  "build": 236,
-  "new": 5,
+  "v": "2.4.55",
+  "build": 237,
+  "new": 6,
   "changes": [
+    "Changed: The Compliance Assistant on the Dashboard is switched off while it is rebuilt. Its old answers were fixed text that was never checked against your certificates or the regulations, so they could be wrong.",
+    "Fixed: Recent Activity on the Dashboard now shows the newest certificates first. Before, \"Yesterday\" could appear above \"Today\" and older ones were out of order.",
+    "Fixed: Fire alarm certificates in Recent Activity now show their address instead of \"No address\".",
+    "New: Emergency Lighting certificates now appear in Recent Activity.",
+    "Fixed: A fire alarm or emergency lighting certificate with an unsatisfactory result now shows as Unsatisfactory in Recent Activity, not as a draft.",
+    "Improved: The handwriting scan and AI Rewrite now have a newer AI model to fall back on if Google switches off the older ones.",
     "Fixed: Deleting a PAT, Gas or Emergency Lighting certificate now moves it to the Recycle Bin, where it can be restored.",
     "Fixed: The Recycle Bin now lists PAT, Gas and Emergency Lighting certificates as well as Fire Alarm, with each one's address and who deleted it.",
     "Fixed: Deleted certificates no longer count on the Dashboard, show in Renewals & Expiry or the search box, or appear in Emergency Lighting history.",
