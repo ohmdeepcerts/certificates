@@ -142,6 +142,18 @@ const COM_SCHEDULE_ITEMS = [
   ]],
 ];
 
+// Items for equipment that may not be fitted. "Pass all" leaves these for the engineer to answer,
+// so a certificate never says Pass for something that is not there.
+const _SCHED_IF_FITTED = new Set([
+  'det_smoke_ion','det_heat','det_co','det_multi',
+  'cie_printer','cie_remote','det_beam','det_aspirating','det_linear',
+  'snd_vad','snd_voice','anc_arc','anc_aov','anc_lift','anc_door','anc_access','anc_em_light','anc_refuge','anc_hvac',
+]);
+// Commercial test rows that repeat a schedule item (a Fail there must never be hidden by "Pass all")
+const _TEST_FROM_SCHED = { tMains:'ps_mains', tBatResult:'ps_bat_dur', tSounder:'snd_sounders', tVisual:'cie_visual', tZoneIso:'anc_zone_iso', tFaultSim:'anc_fault_sim' };
+// Test rows that may not apply (the others can only be Pass or Fail)
+const _TEST_IF_FITTED = ['tKeySwitch'];
+
 const FA1_CHECKS = [
   {id:'c01', label:'All detectors installed and confirmed operational'},
   {id:'c02', label:'Sounders audible in all sleeping areas and escape routes'},
@@ -551,14 +563,19 @@ export function fireRenderStep() {
     var _sItems = _w.scheduleItems || {};
     html += `<h2 class="wiz-title">Schedule of Items Inspected</h2>`;
     html += `<p style="font-size:12px;color:var(--muted);margin-bottom:12px">Record the inspection result for each item — P&nbsp;=&nbsp;Pass, F&nbsp;=&nbsp;Fail, N/A&nbsp;=&nbsp;Not applicable or not installed. This schedule is a legal requirement of BS ${_isComm()?'5839-1:2025 Clause 43':'5839-6:2019 Clause 15'}.</p>`;
+    var _hasFitBlank = _schedDefs.some(function(sec) { return sec[1].some(function(it) { return !_sItems[it[0]] && _SCHED_IF_FITTED.has(it[0]); }); });
+    html += _bulkBar('schedule', _hasFitBlank
+      ? 'Pass all skips equipment that may not be fitted. Tap Pass on any that is, then set the rest N/A.'
+      : 'Fills every item you have not answered yet. You can still change any item.');
     _schedDefs.forEach(function(section) {
       var sTitle = section[0], sItems = section[1];
       html += `<div style="margin-bottom:14px">`;
       html += `<div style="font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#c01818;border-bottom:2px solid #e08830;padding-bottom:5px;margin-bottom:8px">${sTitle}</div>`;
       sItems.forEach(function(item) {
         var id = item[0], lbl = item[1], v = _sItems[id] || '';
+        var _fitHint = _SCHED_IF_FITTED.has(id) && !/\((if|or confirmed)/i.test(lbl) ? ' <span style="font-size:10.5px;color:var(--muted)">(if fitted)</span>' : '';
         html += `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--border)">`;
-        html += `<span style="font-size:12.5px;flex:1;line-height:1.3">${esc(lbl)}</span>`;
+        html += `<span style="font-size:12.5px;flex:1;line-height:1.3">${esc(lbl)}${_fitHint}</span>`;
         html += `<div style="display:flex;gap:3px;flex-shrink:0">`;
         [['PASS','P','chip-pass'],['FAIL','F','chip-fail'],['N/A','N/A','']].forEach(function(opt) {
           html += `<button class="chip chip-sm ${opt[2]}${v===opt[0]?' on':''}" onclick="fireSetScheduleItem('${id}','${opt[0]}')">${opt[1]}</button>`;
@@ -599,6 +616,7 @@ export function fireRenderStep() {
     } else {
       html += `<div style="font-size:11px;color:var(--muted);margin:-4px 0 10px">Enter summary counts above, or add individual device records below — both optional.</div>`;
     }
+    if (_bulkApply('devices', 'pass', true).done >= 2) html += _bulkBar('devices', 'Sets every device with no result yet to Pass. Change any that failed.');
     html += `<div id="fire-det-cards">`;
     _dets4.forEach(function(det, i) { html += _detCard(det, i); });
     html += `</div>`;
@@ -642,6 +660,7 @@ export function fireRenderStep() {
       if (_faChecks) {
         var _checkTitle = _w.certType === 'FA.2' ? 'Inspection Checks (BS 5839-6 Clause 15)' : 'Commissioning Checks (BS 5839-6 Clause 14)';
         html += `<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border)"><div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">${_checkTitle}</div>`;
+        html += _bulkBar('checks', 'Fills every check you have not answered yet.');
         _faChecks.forEach(function(c) {
           var v = (_w.annexFa2Checks||{})[c.id] || '';
           html += `<div class="wiz-field" style="margin-bottom:8px"><label style="font-size:12.5px">${esc(c.label)}</label><div class="chip-row">`;
@@ -656,6 +675,7 @@ export function fireRenderStep() {
       }
     } else {
       // Commercial tests
+      html += _bulkBar('tests', 'Fills the results you have not answered yet. The key switch is left for you as it may not be fitted, and so is any test the schedule marks as failed.');
       html += _testRow('Mains supply test', 'tMains', ['PASS','FAIL']);
       html += `<div class="wiz-field"><label>Battery standby duration (hours)</label><input value="${esc(_w.tBatDuration)}" oninput="fireSet('tBatDuration',this.value)" placeholder="e.g. 24h rated / 25h achieved" style="max-width:240px"></div>`;
       html += _testRow('Battery standby test result', 'tBatResult', ['PASS','FAIL']);
@@ -707,6 +727,7 @@ export function fireRenderStep() {
   } else if (s === 7) {
     html += `<h2 class="wiz-title">Interfaces &amp; Ancillary Functions</h2>`;
     html += `<p style="font-size:12px;color:var(--muted);margin:0 0 14px;line-height:1.5">Record the status of each connected system. Mark as <em>Not Installed</em> if the building has no such interface.</p>`;
+    html += _bulkBar('ifaces', 'Tap Tested OK on the systems that are fitted, then mark the rest as not installed.', { na: 'Set the rest Not installed' });
     html += `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">`;
     html += `<thead><tr style="background:var(--surface2,#f9fafb)">`;
     html += `<th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border);min-width:160px">Interface</th>`;
@@ -1082,7 +1103,70 @@ function _testRow(label, key, options) {
   return html;
 }
 
+// ── Helpers: one-tap fill for the long Pass / N/A lists ──────────────────────
+// Works out (or, when dry is false, does) a bulk fill. It only touches answers still blank, so it never
+// overwrites a choice the engineer made. Returns how many were filled and how many were left for them.
+function _bulkApply(scope, mode, dry) {
+  var pass = mode === 'pass', done = 0, left = 0;
+  function put(store, key, v) { if (!dry) store[key] = v; done++; }
+  if (scope === 'schedule') {
+    if (!_w.scheduleItems) _w.scheduleItems = {};
+    if (!_w.annexGChecks) _w.annexGChecks = {};
+    (_isComm() ? COM_SCHEDULE_ITEMS : DOM_SCHEDULE_ITEMS).forEach(function(sec) { sec[1].forEach(function(item) {
+      var id = item[0];
+      if (_w.scheduleItems[id]) return;
+      var fitted = _SCHED_IF_FITTED.has(id);
+      if (pass && fitted) { left++; return; }
+      if (!pass && !fitted) return;
+      var v = pass ? 'PASS' : 'N/A';
+      put(_w.scheduleItems, id, v);
+      var ak = _SCHED_ANNEX_MAP[id];   // Annex G shows the same item, keep it in step
+      if (ak && !_w.annexGChecks[ak] && !dry) _w.annexGChecks[ak] = v;
+    }); });
+  } else if (scope === 'tests') {
+    var sch = _w.scheduleItems || {};
+    ['tMains','tBatResult','tSounder','tVisual','tZoneIso','tFaultSim','tKeySwitch'].forEach(function(k) {
+      if (_w[k]) return;
+      var fitted = _TEST_IF_FITTED.indexOf(k) >= 0;
+      if (pass && fitted) { left++; return; }
+      if (!pass && !fitted) return;
+      var sv = sch[_TEST_FROM_SCHED[k]];
+      if (pass && sv && sv !== 'PASS') { left++; return; }   // the schedule says otherwise, so the engineer decides
+      put(_w, k, pass ? 'PASS' : 'N/A');
+    });
+  } else if (scope === 'checks' && pass) {
+    if (!_w.annexFa2Checks) _w.annexFa2Checks = {};
+    (_w.certType === 'FA.2' ? FA2_CHECKS : FA1_CHECKS).forEach(function(c) {
+      if (!_w.annexFa2Checks[c.id]) put(_w.annexFa2Checks, c.id, 'PASS');
+    });
+  } else if (scope === 'devices' && pass) {
+    (_w.detectors || []).forEach(function(d) { if (!d.result) put(d, 'result', 'PASS'); });
+  } else if (scope === 'ifaces' && !pass) {
+    if (!_w.interfaces) _w.interfaces = {};
+    COM_INTERFACES.forEach(function(f) { if (!_w.interfaces[f.key]) put(_w.interfaces, f.key, 'Not Installed'); });
+  }
+  return { done: done, left: left };
+}
+
+// The bar only shows while there is something left to fill. Labels carry the count so nothing is a surprise.
+function _bulkBar(scope, note, labels) {
+  var nPass = _bulkApply(scope, 'pass', true).done, nNa = _bulkApply(scope, 'na', true).done;
+  if (!nPass && !nNa) return '';
+  var L = labels || {};
+  var html = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px;padding:10px 12px;background:var(--surface2);border-radius:8px">';
+  html += '<span style="font-size:12px;color:var(--muted);flex:1 1 190px;line-height:1.4">' + note + '</span>';
+  if (nPass) html += '<button type="button" class="chip chip-pass" onclick="fireBulk(\'' + scope + '\',\'pass\')"><i class="fa-solid fa-check" style="font-size:10px;margin-right:3px"></i>' + (L.pass || 'Pass all') + ' (' + nPass + ')</button>';
+  if (nNa)   html += '<button type="button" class="chip" onclick="fireBulk(\'' + scope + '\',\'na\')">' + (L.na || 'Set the rest N/A') + ' (' + nNa + ')</button>';
+  return html + '</div>';
+}
+
 // ── Exported wizard actions (called from HTML onclick) ────────────────────────
+export function fireBulk(scope, mode) {
+  var r = _bulkApply(scope, mode, false);
+  var word = scope === 'ifaces' ? 'Not installed' : (mode === 'pass' ? 'Pass' : 'N/A');
+  toast(r.done + ' set to ' + word + (r.left ? ' — ' + r.left + ' left for you to answer' : ''), 'success');
+  fireRenderStep();
+}
 export function firePick(key, val) {
   _w[key] = val;
   if (key === 'certType' && !_w.nextInspDate && _w.testDate) {
@@ -1241,7 +1325,9 @@ export function fireDetCalc() {
 
 export function fireAddDetector() {
   if (!_w.detectors) _w.detectors = [];
-  _w.detectors.push({ location:'', type:'Smoke (optical)', model:'', serialNo:'', zone:'', result:'', batReplaced:'N/A', batExpiry:'' });
+  // Devices are usually added in runs of the same kind, so the new one starts with the last one's type and zone
+  var _last = _w.detectors[_w.detectors.length - 1];
+  _w.detectors.push({ location:'', type:(_last && _last.type) || 'Smoke (optical)', model:'', serialNo:'', zone:(_last && _last.zone) || '', result:'', batReplaced:'N/A', batExpiry:'' });
   fireRenderStep();
 }
 export function fireRemoveDet(i) {

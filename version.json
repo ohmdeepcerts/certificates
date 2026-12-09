@@ -1,8 +1,10 @@
 {
-  "v": "2.4.58",
-  "build": 240,
-  "new": 7,
+  "v": "2.4.59",
+  "build": 241,
+  "new": 2,
   "changes": [
+    "New: Fire alarm certificates now have Pass all buttons on the Schedule, Devices, Testing and Interfaces steps. A whole list is filled in with one tap and you only change the exceptions. They never overwrite an answer you have already given, and they leave equipment that may not be fitted for you to answer.",
+    "Changed: A new fire alarm device now starts with the same type and zone as the one before it.",
     "New: The assistant on the Dashboard is back and answers from your own certificates. Ask what is due, what is overdue or how many drafts are waiting, and it shows the list under the answer. Every number in an answer is checked against your records first. An admin switches it on in Settings.",
     "New: For rules and regulations it only shows notes that someone has checked, with where the note came from and who checked it. If there is no checked note it says so, and you can tap Search official sources to look on gov.uk, the Gas Safe Register, NICEIC, BSI and the IET. Those answers are marked From the web, not checked.",
     "New: Every answer has Yes and No buttons, so you can tell us when it got something wrong.",
