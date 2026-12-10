@@ -1418,25 +1418,14 @@ export async function fireNext() {
   if (s === 1 && _w.certType === 'FA.4' && (_w.premAddr1||'').trim() && !_w._prevCertLoaded) {
     _w._prevCertLoaded = true;
     try {
-      var { data: _pdData } = await sb.from('fire_certs')
-        .select('ref_number, test_date, data')
-        .ilike('premises_address', '%' + (_w.premAddr1||'').trim() + '%')
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false })
-        .limit(5);
-      if (_pdData && _pdData.length) {
-        var _fa4s = _pdData.filter(function(r) {
-          var d = r.data || {};
-          return (d.premPostcode||'').toLowerCase() === (_w.premPostcode||'').toLowerCase() && d.certType === 'FA.4';
-        });
-        if (_fa4s.length) {
-          var _pc = _fa4s[0]; var _pd = _pc.data || {};
-          var _pDefs = (_pd.defects||[]).filter(function(d){ return (d.description||'').trim(); });
-          if (_pDefs.length) {
-            _w._prevCertRef = _pc.ref_number || _pd.baseRef || '';
-            _w._prevCertDate = _pc.test_date || _pd.testDate || '';
-            _w.carriedDefects = _pDefs.map(function(d){ return { description:d.description, severity:d.severity||'C3', recommendation:d.recommendation||'', targetDate:d.targetDate||'', resolution:'' }; });
-          }
+      var _pc = await _findSameProperty(_w, { certType: 'FA.4' });
+      if (_pc) {
+        var _pd = _pc.data || {};
+        var _pDefs = (_pd.defects||[]).filter(function(d){ return (d.description||'').trim(); });
+        if (_pDefs.length) {
+          _w._prevCertRef = _pc.ref_number || _pd.baseRef || '';
+          _w._prevCertDate = _pc.test_date || _pd.testDate || '';
+          _w.carriedDefects = _pDefs.map(function(d){ return { description:d.description, severity:d.severity||'C3', recommendation:d.recommendation||'', targetDate:d.targetDate||'', resolution:'' }; });
         }
       }
     } catch(e) {}
@@ -1445,14 +1434,9 @@ export async function fireNext() {
   if (s === 1 && (_w.premAddr1||'').trim() && !_w._prevAddrChecked) {
     _w._prevAddrChecked = true;
     try {
-      var { data: _plData } = await sb.from('fire_certs')
-        .select('ref_number,test_date,outcome,cert_type,data')
-        .ilike('premises_address', '%' + (_w.premAddr1||'').trim() + '%')
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false })
-        .limit(1);
-      if (_plData && _plData.length) {
-        var _pl = _plData[0]; var _pld = _pl.data || {};
+      var _pl = await _findSameProperty(_w);
+      if (_pl) {
+        var _pld = _pl.data || {};
         var _plNi = _pld.nextInspDate || ''; var _plDaysMsg = '';
         if (_plNi) {
           var _plP = _plNi.split('/');
@@ -1571,15 +1555,10 @@ export async function fireSave() {
     try {
       var _dupCutoff = new Date(Date.now() - 365*24*60*60*1000).toISOString();
       showOverlay('Checking…');   // also stops a second tap issuing the certificate twice
-      var _dupQ = await sb.from('fire_certs')
-        .select('ref_number,test_date,outcome,data')
-        .ilike('premises_address', '%' + (_w.premAddr1||'').trim() + '%')
-        .is('deleted_at', null)
-        .gte('created_at', _dupCutoff)
-        .limit(1);
+      var _dr = await _findSameProperty(_w, { since: _dupCutoff });
       hideOverlay();
-      if (_dupQ.data && _dupQ.data.length) {
-        var _dr = _dupQ.data[0]; var _drd = _dr.data || {};
+      if (_dr) {
+        var _drd = _dr.data || {};
         var _drNi = _drd.nextInspDate || ''; var _drDays = '';
         if (_drNi) { var _drP = _drNi.split('/'); if (_drP.length===3) { var _drD = new Date(+_drP[2],+_drP[1]-1,+_drP[0]); _drD.setHours(0,0,0,0); var _drNow = new Date(); _drNow.setHours(0,0,0,0); var _drl = Math.round((_drD-_drNow)/86400000); _drDays = _drl>0?' — still valid, '+_drl+' days remaining':' — overdue by '+Math.abs(_drl)+' days'; } }
         if (!await confirm2('A fire certificate for this address was issued in the last 12 months (' + esc(_dr.ref_number||'unknown') + ', ' + esc(_dr.test_date||'') + ', ' + esc(_dr.outcome||'') + (_drNi ? ', next due ' + esc(_drNi) + _drDays : '') + '). Issue another certificate anyway?')) return;
@@ -1656,6 +1635,26 @@ export function firePreviewCurrent() {
 // A postcode covers many homes, so history must also match the premises name and both address lines
 function _propertyKey(d) {
   return [d.premisesName, d.premAddr1, d.premAddr2, d.premPostcode].join('').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+// The newest certificate for exactly this property. The database can only narrow by address line 1, which on
+// its own also matches other flats and buildings ("Flat 1" is inside "Flat 100"), so the full key is compared here.
+async function _findSameProperty(rec, opts) {
+  opts = opts || {};
+  var term = (rec.premAddr1 || '').trim();
+  if (!term) return null;
+  var q = sb.from('fire_certs')
+    .select('id,ref_number,test_date,outcome,cert_type,premisesName:data->>premisesName,premAddr1:data->>premAddr1,premAddr2:data->>premAddr2,premPostcode:data->>premPostcode')
+    .ilike('premises_address', '%' + term + '%')
+    .is('deleted_at', null);
+  if (opts.since) q = q.gte('created_at', opts.since);
+  var { data } = await q.order('created_at', { ascending: false }).limit(300);
+  var key = _propertyKey(rec);
+  var hit = (data || []).find(function(h) { return _propertyKey(h) === key && (!opts.certType || h.cert_type === opts.certType); });
+  if (!hit) return null;
+  var full = await sb.from('fire_certs').select('data').eq('id', hit.id).single();
+  hit.data = (full.data && full.data.data) || {};
+  return hit;
 }
 
 async function _fetchSiteHistory(rec) {

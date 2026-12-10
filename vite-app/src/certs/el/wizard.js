@@ -5,6 +5,7 @@ import { idbEnqueue, refreshSyncBadge } from '../../lib/offline.js';
 import { getSetting } from '../../lib/settings.js';
 import { navigate } from '../../nav/navigation.js';
 import { buildCertRefSeq, NO_NUMBER, _pcScore, _refAddrPart } from '../_core/refgen.js';
+import { dupAtPropertyStep, dupBeforeIssue, dupResetCheck } from '../_core/duplicates.js';
 import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
@@ -37,8 +38,19 @@ function todayStr() {
   return d.getDate().toString().padStart(2,'0')+'/'+(d.getMonth()+1).toString().padStart(2,'0')+'/'+d.getFullYear();
 }
 
+var _elDupBusy = false;
+// What makes the property, for the "already made for this address" warning
+function _elParts() { return [_w.premisesName, _w.premAddr1, _w.premAddr2, _w.premPostcode]; }
+// "Open it" from that warning shows the existing certificate (view only)
+async function _elOpenExisting(r) {
+  var { data } = await sb.from('el_certs').select('id,ref_number,data').eq('id', r.id).single();
+  if (data) elOpenCert(Object.assign({}, data.data || {}, { id: data.id, ref: data.ref_number }));
+  else toast('Could not open that certificate', 'error');
+}
+
 export function startNewEL() {
   _elDirty = false;
+  dupResetCheck('el');
   var _prevSaved = null;
   try {
     var _ps = localStorage.getItem('el_autosave');
@@ -624,6 +636,15 @@ export async function elNext() {
   if (s === 1) {
     if (!(_w.premAddr1||'').trim()) { toast('Address Line 1 is required','error'); return; }
     if (!(_w.premPostcode||'').trim()) { toast('Postcode is required','error'); return; }
+    // A certificate for this property may already exist (new certificates only)
+    if (!_w._editId) {
+      if (_elDupBusy) return;
+      _elDupBusy = true;
+      try {
+        if (!(await dupAtPropertyStep('el', _elParts(), _elOpenExisting))) return;
+      } finally { _elDupBusy = false; }
+      if (_w.step !== 1) return;   // the engineer moved on while the check ran
+    }
   }
   if (s === 2) {
     if (!(_w.clientAddr1||'').trim()) { toast('Client address line 1 is required','error'); return; }
@@ -677,6 +698,8 @@ export async function elSave() {
     if (!await confirm2('This certificate has FAIL luminaire results but the outcome is SATISFACTORY — issue anyway?')) return;
   }
   if (!isEdit) {
+    // Another certificate for this property in the last two weeks may be a double
+    if (!(await dupBeforeIssue('el', _elParts(), null))) return;
     // The number shown while filling in was only a preview. The real one is chosen now, from those
     // really used; offline it is chosen when the certificate uploads.
     _w.ref = ''; _w.baseRef = '';
@@ -744,6 +767,7 @@ export function elDiscardAutosave() {
 }
 
 export function elEditCert(id) {
+  dupResetCheck('el');
   var rec = _elAllCerts.find(r => r.id === id);
   if (!rec) {
     sb.from('el_certs').select('*').eq('id', id).single().then(({data}) => {
@@ -1699,6 +1723,7 @@ export function deleteELCert(id) {
 export async function copyELCert(id) {
   var rec = _elAllCerts.find(r => r.id === id);
   if (!rec) return;
+  dupResetCheck('el');
   var d = Object.assign({}, rec.data||{});
   d._editId = undefined; d.ref = ''; d.baseRef = ''; d.testDate = todayStr(); d.step = 1;
   _w = d; navigate('el-new'); elRenderStep();

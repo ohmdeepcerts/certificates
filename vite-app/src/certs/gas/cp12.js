@@ -15,7 +15,7 @@ import { gwRender, gwInitState, gwInitStateFromRecord, gwPreloadDir, _gwUpdateTi
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { doGasPreview, _applyCP12Zoom } from './preview.js';
 import { emailGas } from './history.js';
-import { gasCheckBeforeIssue, gasResetDuplicateCheck } from './duplicates.js';
+import { dupBeforeIssue, dupResetCheck } from '../_core/duplicates.js';
 
 // ── Directory cache for inline suggest ───────────────────
 let _cpDir = { properties: null };
@@ -404,7 +404,7 @@ export function startNewGas() {
 
 export function newGasCert() {
   state.editingGasId = null; state.gasDirty = false;
-  gasResetDuplicateCheck();
+  dupResetCheck('gas');
   state.cachedNextGasSerial = null;
   document.getElementById('gas-form-title').textContent = 'New Gas';
   document.getElementById('gas-form-ref').textContent = 'CP12 · Loading ref…';
@@ -462,7 +462,7 @@ export async function loadGasForm(id) {
   hideOverlay(); if (error) { toast('Error loading', 'error'); return; }
   state.gasDirty = false;
   state.editingGasId = id;
-  gasResetDuplicateCheck();
+  dupResetCheck('gas');
   document.getElementById('gas-form-title').textContent = r.ref_number ? `View — ${r.ref_number}` : 'View Gas';
   document.getElementById('gas-form-ref').textContent = r.ref_number || 'Draft';
   document.querySelectorAll('#cp12Wrap [data-field]').forEach(el => {
@@ -598,7 +598,7 @@ export async function completeGas() {
     return;
   }
   // Another certificate for this property in the last two weeks may be a double (the wizard has already asked)
-  if (!(await gasCheckBeforeIssue(d.install_address, d.install_postcode, state.editingGasId))) return;
+  if (!(await dupBeforeIssue('gas', [d.install_address, d.install_postcode], state.editingGasId))) return;
   const saved = await saveGas();
   if (!saved) return;
   showOverlay('Issuing certificate…');

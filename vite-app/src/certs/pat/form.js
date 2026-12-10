@@ -5,6 +5,7 @@ import { sb } from '../../lib/supabase.js';
 import { getSetting } from '../../lib/settings.js';
 import { toast, showOverlay, hideOverlay, openModal, closeModal, _softDelete, confirm2 } from '../../lib/utils.js';
 import { buildCertRefSeq, NO_NUMBER } from '../_core/refgen.js';
+import { dupBeforeIssue, dupResetCheck } from '../_core/duplicates.js';
 import { state } from '../../lib/state.js';
 import { idbEnqueue, idbPatchById, refreshSyncBadge } from '../../lib/offline.js';
 import { navigate } from '../../nav/navigation.js';
@@ -310,9 +311,10 @@ export function discardPATAutosave() {
   try { localStorage.removeItem('pat_autosave'); } catch(e) {}
   const rb = patGe('pat-restore-banner'); if (rb) rb.hidden = true;
 }
-export function startNewPAT() { state.editingPATId = null; _offlineQueueId = null; navigate('pat-new'); window.pwInit?.(); }
+export function startNewPAT() { state.editingPATId = null; _offlineQueueId = null; dupResetCheck('pat'); navigate('pat-new'); window.pwInit?.(); }
 export async function newPAT() {
   state.editingPATId = null; _offlineQueueId = null; patApps.splice(0); state._patDirty = false;
+  dupResetCheck('pat');
   state._cachedNextPATSerial = null;
   patGe('pat-edit-banner').hidden = true;
   patGe('pat-form-title').textContent = 'New PAT Test';
@@ -430,6 +432,7 @@ export async function loadPATForm(id) {
   if (error) { toast('Error loading report', 'error'); return; }
   state._patDirty = false;
   state.editingPATId = id;
+  dupResetCheck('pat');
   patGe('pat-form-title').textContent = 'Edit PAT Test';
   patGe('pat-form-ref').textContent = 'Editing · Ctrl+S = Save';
   const isDone = r.status === 'completed';
@@ -507,6 +510,9 @@ export async function completePAT() {
   if (patApps.some(function(a){ return !a.result; })) {
     if (!await confirm2('Some items have no test result selected. Continue issuing the certificate?')) return;
   }
+  // Another report for this property in the last two weeks may be a double (the wizard has already asked)
+  const _patOwnId = state.editingPATId && state.editingPATId !== '__offline__' ? state.editingPATId : null;
+  if (!(await dupBeforeIssue('pat', [d.property_address], _patOwnId))) return;
   const refEl = patGe('pat-ref');
   const typed = refEl.dataset.manual === 'true' && !!refEl.value.trim();
   // The number is chosen now, from those really used; offline it is chosen when the report uploads

@@ -4,9 +4,13 @@
 // NEVER use onclick="_pw.step=N;pwRender()" — _pw is not global.
 // Always use onclick="pwJump(N)" which closes over _pw.
 
+import { state } from '../../lib/state.js';
+import { dupAtPropertyStep, dupResetCheck } from '../_core/duplicates.js';
+
 const _pw = { step: 0 };
 var _pwDirCache = null;
 var _pwKeyBound = false;
+var _pwDupBusy = false;
 
 const _PW_STEPS = ['Job Details', 'Property', 'Client', 'Appliances', 'Review'];
 const _PW_IDS   = ['pw-step-details', 'pw-step-property', 'pw-step-client', 'pw-step-appliances', 'pw-step-review'];
@@ -103,7 +107,7 @@ export function pwRender() {
   if (_pw.step === 3 && window.doPatPreview) window.doPatPreview();
 }
 
-export function pwNext() {
+export async function pwNext() {
   // Step validators before advancing
   if (_pw.step === 0) {
     var date = document.getElementById('pat-date');
@@ -125,6 +129,16 @@ export function pwNext() {
       window.toast?.('Postcode is required', 'error');
       pc?.focus();
       return;
+    }
+    // A report for this property may already exist (new reports only)
+    if (!state.editingPATId || state.editingPATId === '__offline__') {
+      if (_pwDupBusy) return;
+      _pwDupBusy = true;
+      try {
+        var _dupParts = ['pat-addr1', 'pat-addr2', 'pat-addr3', 'pat-postcode'].map(function(id) { var el = document.getElementById(id); return el ? el.value : ''; });
+        if (!(await dupAtPropertyStep('pat', _dupParts, function(r) { window.loadPATForm?.(r.id); }))) return;
+      } finally { _pwDupBusy = false; }
+      if (_pw.step !== 1) return;   // the engineer moved on while the check ran
     }
   }
   // Step 2 (Client) — all optional, no validation needed
@@ -153,6 +167,7 @@ export function pwJump(i) {
 }
 
 export function pwInit() {
+  dupResetCheck('pat');
   _pw.step = 0;
   _pwDirCache = null;
   pwRender();

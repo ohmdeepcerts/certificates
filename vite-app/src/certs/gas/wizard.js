@@ -7,7 +7,7 @@ import { state, isAdmin } from '../../lib/state.js';
 import { _refSettings, _pcScore, _refAddrPart } from '../_core/refgen.js';
 // Circular-safe: cp12.js imports { gwRender, gwInitState, _gwUpdateTitle, mgwSyncToDesktopForm, mgwActive } from here.
 import { setCP12Field, toggleCP12AppRow, oneYearMinusOneDayUK, saveGas, completeGas, loadGasForm } from './cp12.js';
-import { gasCheckAtPropertyStep, gasCheckBeforeIssue } from './duplicates.js';
+import { dupAtPropertyStep, dupBeforeIssue } from '../_core/duplicates.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 
 // ── OLD MGW WIZARD ────────────────────────────────────────
@@ -964,7 +964,7 @@ export async function gwNext() {
       if (_gwDupBusy) return;
       _gwDupBusy = true;
       try {
-        if (!(await gasCheckAtPropertyStep(_gwInstallAddr(), _gw.installPostcode, loadGasForm))) return;
+        if (!(await dupAtPropertyStep('gas', [_gwInstallAddr(), _gw.installPostcode], function(r) { loadGasForm(r.id); }))) return;
       } finally { _gwDupBusy = false; }
       if (_gw.step !== 1) return;   // the engineer moved on while the check ran
     }
@@ -1043,7 +1043,7 @@ export function gwSyncToCP12() {
 
 export async function gwIssue() {
   // Asked before the wizard is hidden, so Cancel leaves the engineer on the Review step
-  if (!(await gasCheckBeforeIssue(_gwInstallAddr(), _gw.installPostcode, state.editingGasId))) return;
+  if (!(await dupBeforeIssue('gas', [_gwInstallAddr(), _gw.installPostcode], state.editingGasId))) return;
   gwSyncToCP12();
   var wiz = document.getElementById('mobile-gas-wizard'); if (wiz) wiz.hidden = true;
   var wrap = document.getElementById('cp12Wrap');
