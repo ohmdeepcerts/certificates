@@ -83,10 +83,11 @@ export async function doSetNewPassword() {
   if (p !== p2) { showAuthError('Passwords do not match.'); return; }
   const { error } = await sb.auth.updateUser({ password: p });
   if (error) { showAuthError(error.message); return; }
-  state.inPasswordRecovery = false;
-  toast('Password updated! Signing you in…', 'success');
-  const { data: { session } } = await sb.auth.getSession();
-  if (session) await onLogin(session.user);
+  // Start the app again instead of calling onLogin here: a page opened from a reset link has not loaded the
+  // certificate code, and a normal start with the saved session loads it and builds the gas form.
+  // The overlay stops a second tap, and inPasswordRecovery stays set so nothing signs in before the reload.
+  showOverlay('Password updated! Signing you in…');
+  setTimeout(() => window.location.reload(), 1200);
 }
 export async function doLogout() {
   await sb.auth.signOut();
