@@ -1,8 +1,9 @@
 {
-  "v": "2.4.62",
-  "build": 244,
-  "new": 3,
+  "v": "2.4.63",
+  "build": 245,
+  "new": 1,
   "changes": [
+    "Fixed: If you signed in after opening the app, a gas certificate could not be issued until you reloaded.",
     "New: PAT and Emergency Lighting certificates now warn you if one was already made for the same address in the last 14 days, the same as Gas.",
     "Fixed: The fire alarm warning about an earlier certificate no longer mixes up different flats or buildings with similar addresses.",
     "Fixed: Tapping Issue twice on a gas certificate while it was checking the address could have made two certificates.",

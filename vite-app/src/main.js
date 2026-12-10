@@ -35,6 +35,15 @@ Object.assign(window, {
   saveAndNavigate, leaveWithoutSaving,
 });
 
+// The gas A4 form (appliance boxes, signature pads) is built once its code is loaded. That also has to happen
+// when someone signs in after the page opened, not only when they were already signed in.
+let _gasFormReady = false;
+function _initGasForm() {
+  if (_gasFormReady || !window.initCP12Form) return;
+  _gasFormReady = true;
+  window.initCP12Form();
+}
+
 // Lazy-load cert modules so they register their own window globals
 async function _loadCertGlobals() {
   const [pat, gas, el, fire] = await Promise.all([
@@ -113,6 +122,7 @@ async function init() {
     if (event === 'SIGNED_IN' && session && !state.currentUser && !state.inPasswordRecovery) {
       await _loadCertGlobals();
       await onLogin(session.user);
+      _initGasForm();
     }
     if (event === 'SIGNED_OUT') { state.inPasswordRecovery = false; onLogout(); }
   });
@@ -134,8 +144,8 @@ async function init() {
     }
   }, 15000);
 
-  // CP12 form init (gas)
-  window.initCP12Form?.();
+  // CP12 form init (gas), when already signed in at page load
+  _initGasForm();
 
   // Service worker — detect updates and show full-screen update modal with changelog
   if ('serviceWorker' in navigator) {
