@@ -81,12 +81,15 @@ export async function doSetNewPassword() {
   const p2 = document.getElementById('reset-pass2').value;
   if (p.length < 8) { showAuthError('Password must be at least 8 characters.'); return; }
   if (p !== p2) { showAuthError('Passwords do not match.'); return; }
-  const { error } = await sb.auth.updateUser({ password: p });
+  const { data, error } = await sb.auth.updateUser({ password: p });
   if (error) { showAuthError(error.message); return; }
+  showOverlay('Password updated! Signing you in…'); // also stops a second tap
+  // An admin's "Reset password" flags the account to change its password. That has now happened, so clear
+  // the flag, or they are asked for another new one at sign-in.
+  await sb.from('profiles').update({ must_change_password: false }).eq('id', data.user.id);
   // Start the app again instead of calling onLogin here: a page opened from a reset link has not loaded the
   // certificate code, and a normal start with the saved session loads it and builds the gas form.
-  // The overlay stops a second tap, and inPasswordRecovery stays set so nothing signs in before the reload.
-  showOverlay('Password updated! Signing you in…');
+  // inPasswordRecovery stays set so nothing signs in before the reload.
   setTimeout(() => window.location.reload(), 1200);
 }
 export async function doLogout() {

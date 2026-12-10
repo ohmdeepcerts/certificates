@@ -1,8 +1,9 @@
 {
-  "v": "2.4.64",
-  "build": 246,
+  "v": "2.4.65",
+  "build": 247,
   "new": 1,
   "changes": [
+    "Fixed: Setting a new password from a reset email no longer makes you choose a second new password afterwards.",
     "Fixed: After setting a new password from a reset email, certificates did not work until you reloaded the page. The app now reloads by itself, so everything works straight away.",
     "Fixed: If you signed in after opening the app, a gas certificate could not be issued until you reloaded.",
     "New: PAT and Emergency Lighting certificates now warn you if one was already made for the same address in the last 14 days, the same as Gas.",
