@@ -278,6 +278,31 @@ export function collectCP12FormData() {
   };
 }
 
+// Saved signatures appear once their image has loaded. The PDF waits for them, and a signature
+// still loading for the previous certificate is never drawn onto the next one.
+let _sigForm = 0, _sigsLoading = [];
+export function cp12SigsReady() { return Promise.all(_sigsLoading); }
+function _clearCP12Sigs() {
+  _sigForm++; _sigsLoading = [];
+  document.querySelectorAll('#cp12Wrap .sig-canvas').forEach(c => c.getContext('2d').clearRect(0, 0, c.width, c.height));
+}
+function _drawSavedSig(field, data, replace) {
+  const c = document.querySelector(`[data-sig-field="${field}"]`);
+  if (!c || !data) return;
+  const img = new Image(), form = _sigForm;
+  _sigsLoading.push(new Promise(done => {
+    img.onload = () => {
+      if (form === _sigForm) {
+        if (replace) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      }
+      done();
+    };
+    img.onerror = done;
+  }));
+  img.src = data;
+}
+
 export function populateCP12Form(r) {
   const toUK = iso => {
     if (!iso) return '';
@@ -326,14 +351,8 @@ export function populateCP12Form(r) {
     if (c && !c.classList.contains('is-disabled')) toggleCP12AppRow(n);
   }
   refreshChoiceGroups();
-  if (r.sig_issued_image) {
-    const c = document.querySelector('[data-sig-field="sig_issued"]');
-    if (c) { const img = new Image(); img.onload = () => c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); img.src = r.sig_issued_image; }
-  }
-  if (r.sig_received_image) {
-    const c = document.querySelector('[data-sig-field="sig_received"]');
-    if (c) { const img = new Image(); img.onload = () => c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); img.src = r.sig_received_image; }
-  }
+  _drawSavedSig('sig_issued', r.sig_issued_image);
+  _drawSavedSig('sig_received', r.sig_received_image);
 }
 
 export function syncSettingsToCP12Form() {
@@ -349,14 +368,7 @@ export function syncSettingsToCP12Form() {
   };
   Object.entries(vals).forEach(([f, v]) => { if (v) setCP12Field(f, v); });
   const sigData = getSetting('gas_engg_sig_data', '');
-  if (sigData) {
-    const c = document.querySelector('[data-sig-field="sig_issued"]');
-    if (c) {
-      const img = new Image();
-      img.onload = () => { c.getContext('2d').clearRect(0, 0, c.width, c.height); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); };
-      img.src = sigData;
-    }
-  }
+  _drawSavedSig('sig_issued', sigData, true);
   const logoData = getSetting('gas_logo_data', '');
   if (logoData) {
     // applyCP12Logo is in signatures.js — call as global fallback during migration
@@ -433,7 +445,7 @@ export function newGasCert() {
   const yyyy = t.getFullYear();
   const today = `${dd}/${mm}/${yyyy}`;
   setCP12Field('cert_date', today); setCP12Field('next_check_date', oneYearMinusOneDayUK(today));
-  document.querySelectorAll('#cp12Wrap .sig-canvas').forEach(c => c.getContext('2d').clearRect(0, 0, c.width, c.height));
+  _clearCP12Sigs();
   for (let i = 1; i <= 5; i++) { setCP12Field(`defect_${i}`, 'N/A'); setCP12Field(`defect_warn_${i}`, 'N/A'); }
   setCP12Field('remedial_action', 'N/A');
   setCP12Field('work_details', 'N/A');
@@ -470,6 +482,7 @@ export async function loadGasForm(id) {
     else if (el.tagName !== 'INPUT' || !el.readOnly) el.value = '';
   });
   for (let n = 1; n <= 5; n++) { const c = document.getElementById(`cp12App${n}`); if (c && c.classList.contains('is-disabled')) toggleCP12AppRow(n); }
+  _clearCP12Sigs();   // the certificate opened before must not leave its signatures behind
   populateCP12Form(r); syncSettingsToCP12Form(); gwInitStateFromRecord(r);
   if (typeof loadCP12Logo === 'function') loadCP12Logo(); // signatures.js global during migration
   updateAddApplianceBtn();

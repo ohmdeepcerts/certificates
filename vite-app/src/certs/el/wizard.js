@@ -6,6 +6,7 @@ import { getSetting } from '../../lib/settings.js';
 import { navigate } from '../../nav/navigation.js';
 import { buildCertRefSeq, NO_NUMBER, _pcScore, _refAddrPart } from '../_core/refgen.js';
 import { dupAtPropertyStep, dupBeforeIssue, dupResetCheck } from '../_core/duplicates.js';
+import { paginateWhenReady } from '../_core/paginate.js';
 import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
@@ -784,6 +785,8 @@ export function elEmailCert(rec) {
   var certHtml = elBuildCertHTML(r2);
   var modal = `<div id="el-email-modal" style="position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center"><div style="background:var(--surface);border-radius:12px;max-width:560px;width:95%;max-height:85vh;display:flex;flex-direction:column"><div style="padding:16px;border-bottom:1px solid var(--border);font-weight:600;display:flex;justify-content:space-between"><span>Email Certificate</span><button onclick="document.getElementById('el-email-modal').remove()" class="btn-sm">✕</button></div><div style="padding:16px;overflow-y:auto;flex:1"><div class="wiz-field"><label>To</label><input id="el-em-to" value="${esc(r2.clientEmail||getSetting('email_fallback',''))}" type="email"></div><div class="wiz-field"><label>Subject</label><input id="el-em-sub" value="${esc(subject)}"></div><div class="wiz-field"><label>Message</label><textarea id="el-em-msg" rows="4">Please find attached the emergency lighting certificate for the above property.</textarea></div><div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;height:200px"><iframe srcdoc="${certHtml.replace(/"/g,'&quot;')}" style="width:100%;height:100%;border:none"></iframe></div></div><div style="padding:12px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end"><button onclick="document.getElementById('el-email-modal').remove()" class="btn-sm">Cancel</button><button onclick="elSendEmail(${JSON.stringify(r2).replace(/"/g,'&quot;')})" class="btn-primary"><i class='fa-solid fa-paper-plane'></i> Send</button></div></div></div>`;
   document.body.insertAdjacentHTML('beforeend', modal);
+  var emFrame = document.querySelector('#el-email-modal iframe');
+  if (emFrame) emFrame.onload = function() { paginateWhenReady(emFrame.contentDocument); };
 }
 
 export async function elSendEmail(rec) {
@@ -994,7 +997,10 @@ export function elOpenCert(rec) {
   var url = URL.createObjectURL(blob);
   var modal = `<div id="el-cert-modal" style="position:fixed;inset:0;background:#0009;z-index:9999;display:flex;flex-direction:column"><div style="background:var(--surface);padding:10px 16px;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--border)"><span style="font-weight:600;flex:1">EL Certificate — ${_escHtml(rec.ref||'')}</span>${_ibtn('Email','fa-envelope',`elCertEmailBtn()`)}${_ibtn('Print','fa-print',`elPrintCert()`)}<button class="btn-sm btn-accent" onclick="elDownloadPDF(window._elCertRec)"><i class='fa-solid fa-file-pdf'></i> PDF</button><button onclick="elCloseCert()" class="btn-sm">✕ Close</button></div><iframe id="el-cert-iframe" src="${url}" style="flex:1;border:none;background:#fff"></iframe></div>`;
   window._elCertRec = rec;
+  document.getElementById('el-cert-modal')?.remove();   // index.html carries a hidden copy with the same ids, which Print and Close would hit first
   document.body.insertAdjacentHTML('beforeend', modal);
+  var certFrame = document.getElementById('el-cert-iframe');
+  certFrame.onload = function() { paginateWhenReady(certFrame.contentDocument); };
 }
 
 export function elCertEmailBtn() {
@@ -1073,6 +1079,7 @@ export function elShowPreview(id) {
       var base = Math.min(1, panelW / certW) * 0.9;
       _elApplyIfrScale(base);
     } catch(e) {}
+    paginateWhenReady(ifr.contentDocument);
   };
   ifr.src = blobUrl;
   document.querySelectorAll('.pat-card[data-el-id]').forEach(function(c){ c.style.outline='none'; c.style.background=''; });
@@ -1120,38 +1127,7 @@ export function elBuildCertHTML(rec) {
   var _c1cnt  = _obsAll.filter(function(o){return o.code==='C1';}).length;
   var _c2cnt  = _obsAll.filter(function(o){return o.code==='C2';}).length;
   var _ficnt  = _obsAll.filter(function(o){return o.code==='FI';}).length;
-  var _defRowH = [];
-  (function(){
-    if(!_defCnt) return;
-    try {
-      var _tmp = document.createElement('div');
-      _tmp.style.cssText = 'position:fixed;left:-9999px;top:0;width:738px;visibility:hidden;pointer-events:none;background:#fff;font-size:12px;line-height:1.5;font-family:Inter,sans-serif';
-      document.body.appendChild(_tmp);
-      _tmp.innerHTML = '<table style="width:100%;border-collapse:collapse;table-layout:auto"><colgroup><col style="width:60px"><col></colgroup><tbody>'
-        +_obsAll.map(function(o){return '<tr><td style="padding:8px 10px;border-bottom:1px solid #e8e4dc;vertical-align:middle"><span style="display:inline-block;font-size:10px;padding:2px 7px">'+esc(o.code||'—')+'</span></td><td style="padding:8px 10px;border-bottom:1px solid #e8e4dc;vertical-align:middle">'+esc(o.text||'')+'</td></tr>';}).join('')
-        +'</tbody></table>';
-      _tmp.querySelectorAll('tbody tr').forEach(function(tr){_defRowH.push(tr.offsetHeight||35);});
-      document.body.removeChild(_tmp);
-    } catch(e){}
-  })();
-  var _DEF_ROW_BUDGET = 850;
-  var _defPageBreaks = [];
-  (function(){
-    var _used = 0;
-    for(var _ri=0;_ri<_defCnt;_ri++){
-      var _rh = _defRowH[_ri]||35;
-      if(_used+_rh>_DEF_ROW_BUDGET && _ri>0){ _defPageBreaks.push(_ri); _used=0; }
-      _used += _rh;
-    }
-  })();
-  var _DEF_P4 = _defPageBreaks.length>0 ? _defPageBreaks[0] : _defCnt;
-  var _extraDef = _defPageBreaks.length;
-  var _LUM_CONT = 22;
-  var _lumOnP4 = _defCnt===0?18:_defCnt<=5?13:_defCnt<=10?8:0;
-  var _lrOnP4  = _lrAll.slice(0,_lumOnP4);
-  var _lrRest  = _lrAll.slice(_lumOnP4);
-  var _extraLum = _lrRest.length>0 ? Math.ceil(_lrRest.length/_LUM_CONT) : 0;
-  var totalPages = 4 + _extraDef + _extraLum;
+  var totalPages = 4;   // long lists run onto extra pages in _core/paginate.js, which renumbers them
   var _pParts = [r.premAddr1,r.premAddr2,r.premAddr3,r.premPostcode].filter(Boolean);
   var addr = _pParts.length ? _pParts.join('<br>') : (r.premisesAddress||'').replace(/\n/g,'<br>');
   var modeLabel = r.mode ? r.mode.replace(/ \([XYZ]\)/,'') : '—';
@@ -1262,8 +1238,8 @@ body{background:#e7e4dc;font-family:'Inter',system-ui,sans-serif;padding:32px 24
 .cf-left{font-size:10.5px;color:rgba(255,255,255,.55);}
 .cf-right{font-size:10.5px;color:rgba(255,255,255,.55);text-align:right;}
 .cf-ref{font-family:monospace;font-size:10.5px;font-weight:700;color:#b08d2e;}
-@media print{body{background:#fff;padding:0;margin:0} .cert-page{width:210mm;min-height:297mm;box-shadow:none;margin:0;page-break-after:always;break-after:page;} .cert-page::after{display:none;}}
-@media(max-width:480px){.fg,.fg-3,.addr-panel{grid-template-columns:1fr;} .stats-bar{grid-template-columns:1fr 1fr;}}
+@page{size:A4;margin:0}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact} body{background:#fff;padding:0;margin:0} .cert-page{width:210mm;height:297mm!important;min-height:0!important;overflow:hidden;box-shadow:none;margin:0;page-break-after:always;break-after:page;} .cert-page::after{display:none;}}
 `;
 
   function field(label, val, cls){
@@ -1569,7 +1545,6 @@ body{background:#e7e4dc;font-family:'Inter',system-ui,sans-serif;padding:32px 24
   var _lumSatNote  = '<div class="note-box"><div class="nb-lbl">Schedule Result — Satisfactory</div><p>All luminaires recorded as satisfactory. The system is in full compliance with BS 5266-1:2025 and BS EN 1838:2024. No further action required.</p></div>';
   var _lumFailNote = '<div class="obs-box"><div class="ob-lbl">Failures Noted — Remedial Action Required</div><div class="ob-item">'+lumFail+' luminaire(s) failed to achieve the rated '+rated+' duration. Refer to defects above for full details and recommended remedial action.</div></div>';
   var _lumTotalRow = '<tr class="total-row"><td colspan="3"><strong>TOTAL &mdash; '+lumTotal+' tested</strong></td><td colspan="3" style="text-align:right"><span style="display:inline-flex;gap:6px;align-items:center"><span style="background:#1e7a4c;color:#fff;font-size:9.5px;font-weight:700;padding:3px 11px;border-radius:99px">'+lumPass+' Pass</span><span style="background:'+(parseInt(lumFail)>0?'#b3452e':'#9ca3af')+';color:#fff;font-size:9.5px;font-weight:700;padding:3px 11px;border-radius:99px">'+lumFail+' Fail</span></span></td></tr>';
-  var _lumContRow  = '<tr class="total-row"><td colspan="6" style="color:#093423;font-style:italic;font-weight:400;text-align:center">Continued on next page&hellip;</td></tr>';
   var _lumTblHd    = '<tr><th>#</th><th>Location / Zone</th><th>Type</th><th>Mode</th><th>Rated</th><th>Result</th></tr>';
   var _codeColor   = function(c){return c==='C1'?'#dc2626':c==='C2'?'#ea580c':c==='FI'?'#7c3aed':'#1d4ed8';};
 
@@ -1593,68 +1568,26 @@ body{background:#e7e4dc;font-family:'Inter',system-ui,sans-serif;padding:32px 24
       }).join('')+'</table>';
   }
 
-  var _defChunk1   = _obsAll.slice(0,_DEF_P4);
-  var _defIsLastP4 = _extraDef===0;
-  var _lumIsLastP4 = _extraDef===0&&_extraLum===0;
-
   var p4 = '<div class="cert-page">'
     +contHead(r.certType,4,totalPages,'Defects, Recommendations &amp; Luminaire Schedule',ref,nic,coName)
     +'<div class="cb">'
       +'<div class="sec-head">Defects &amp; Recommendations</div>'
-      +_buildDefRows(_defChunk1)
-      +(!_defIsLastP4?'<div style="padding:5px 0;font-size:10px;color:#78716c;font-style:italic">Continued on next page&hellip;</div>':'')
-      +(_defIsLastP4&&nextInsp?'<div class="note-box" style="margin-top:12px"><div class="nb-lbl">Next Inspection</div><p>Next periodic inspection recommended by: <strong>'+nextInsp+'</strong></p></div>':'')
-      +(_lrOnP4.length&&_defIsLastP4
+      +_buildDefRows(_obsAll)
+      +(nextInsp?'<div class="note-box" style="margin-top:12px"><div class="nb-lbl">Next Inspection</div><p>Next periodic inspection recommended by: <strong>'+nextInsp+'</strong></p></div>':'')
+      +(_lrAll.length
         ?'<div class="sec-head">Schedule of Emergency Luminaires</div>'
-          +'<table class="ltbl">'+_lumTblHd+_buildLumRows(_lrOnP4,1)+(_lumIsLastP4?_lumTotalRow:_lumContRow)+'</table>'
-          +(_lumIsLastP4?(sat?_lumSatNote:_lumFailNote):'')
+          +'<table class="ltbl">'+_lumTblHd+_buildLumRows(_lrAll,1)+_lumTotalRow+'</table>'
+          +(sat?_lumSatNote:_lumFailNote)
         :'')
     +'</div>'
     +footer(pName,ref,4,totalPages)
   +'</div>';
 
-  var p4extra='';
-
-  for(var _dpi=0;_dpi<_extraDef;_dpi++){
-    var _dStart=_defPageBreaks[_dpi];
-    var _dEnd=_dpi+1<_defPageBreaks.length?_defPageBreaks[_dpi+1]:_defCnt;
-    var _dChunk=_obsAll.slice(_dStart,_dEnd);
-    var _dpNum=5+_dpi;
-    var _dLast=_dpi===_extraDef-1;
-    p4extra+='<div class="cert-page">'
-      +contHead(r.certType,_dpNum,totalPages,'Defects &amp; Recommendations (continued)',ref,nic,coName)
-      +'<div class="cb">'
-        +'<div class="sec-head">Defects &amp; Recommendations (continued)</div>'
-        +_buildDefRows(_dChunk)
-        +(!_dLast?'<div style="padding:5px 0;font-size:10px;color:#78716c;font-style:italic">Continued on next page&hellip;</div>':'')
-        +(_dLast&&nextInsp?'<div class="note-box" style="margin-top:12px"><div class="nb-lbl">Next Inspection</div><p>Next periodic inspection recommended by: <strong>'+nextInsp+'</strong></p></div>':'')
-      +'</div>'
-      +footer(pName,ref,_dpNum,totalPages)
-    +'</div>';
-  }
-
-  for(var _lpi=0;_lpi<_extraLum;_lpi++){
-    var _lStart=_lpi*_LUM_CONT;
-    var _lChunk=_lrRest.slice(_lStart,_lStart+_LUM_CONT);
-    var _lpNum=4+_extraDef+1+_lpi;
-    var _lLast=_lpi===_extraLum-1;
-    var _lStartNum=_lumOnP4+_lStart+1;
-    p4extra+='<div class="cert-page">'
-      +contHead(r.certType,_lpNum,totalPages,'Luminaire Schedule (continued)',ref,nic,coName)
-      +'<div class="cb">'
-        +'<div class="sec-head">Schedule of Emergency Luminaires (continued)</div>'
-        +'<table class="ltbl">'+_lumTblHd+_buildLumRows(_lChunk,_lStartNum)+(_lLast?_lumTotalRow:_lumContRow)+'</table>'
-        +(_lLast?(sat?_lumSatNote:_lumFailNote):'')
-      +'</div>'
-      +footer(pName,ref,_lpNum,totalPages)
-    +'</div>';
-  }
-
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=794,initial-scale=1,maximum-scale=5,user-scalable=yes">'
     +'<title>'+r.certType+' Certificate — '+r.ref+'</title>'
     +'<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Crimson+Pro:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap">'
     +'<style>'+css+'</style></head><body>'
-    +p1+p2b+p3+p4+p4extra
+    +p1+p2b+p3+p4
     +'</body></html>';
 }
 
@@ -1891,7 +1824,9 @@ async function elGeneratePDF(rec, returnBlob) {
     });
     var JsPDF = window.jspdf ? window.jspdf.jsPDF : jsPDF;
     var pdf = new JsPDF({unit:'mm',format:'a4',orientation:'portrait'});
+    await paginateWhenReady(iDoc);   // after the display fixes above, so the measured heights are the ones captured
     var pages = iDoc.querySelectorAll('.cert-page');
+    iframe.style.height = (pages.length * 1160) + 'px';
     if (!pages.length) { document.body.removeChild(iframe); throw new Error('No certificate pages found'); }
     for (var i = 0; i < pages.length; i++) {
       if (i > 0) pdf.addPage();

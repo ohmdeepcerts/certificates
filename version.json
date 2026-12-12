@@ -1,8 +1,14 @@
 {
-  "v": "2.4.65",
-  "build": 247,
-  "new": 1,
+  "v": "2.4.66",
+  "build": 248,
+  "new": 6,
   "changes": [
+    "Fixed: Fire alarm certificates no longer cut off sections at the bottom of a page. Anything that does not fit now moves to a new A4 page, and long tables repeat their headings.",
+    "Fixed: Emergency lighting certificates with long defect notes could leave out some luminaires, and long pages were squashed. Everything now prints, across as many A4 pages as it needs.",
+    "Fixed: PAT certificates with a lot of appliances could leave some of them off. Every appliance now appears.",
+    "Fixed: On gas certificates, long defect, address and work notes were cut off. The text now shrinks to fit its box, and anything still too long goes on an extra sheet.",
+    "Fixed: A gas certificate opened from History could download or email without the engineer's signature, or with the tenant signature from the certificate you had opened before it.",
+    "Fixed: In the Emergency Lighting full-screen view, Print gave a blank page and Close needed two taps.",
     "Fixed: Setting a new password from a reset email no longer makes you choose a second new password afterwards.",
     "Fixed: After setting a new password from a reset email, certificates did not work until you reloaded the page. The app now reloads by itself, so everything works straight away.",
     "Fixed: If you signed in after opening the app, a gas certificate could not be issued until you reloaded.",

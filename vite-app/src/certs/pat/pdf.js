@@ -52,72 +52,95 @@ function _doPatPreviewNow() {
   const pat2 = schLogo2 ? `<div class="a4-flogo"><img src="${schLogo2}"></div>` : '';
   const sigData = getSetting('pat_sig_data', '');
   const sigHTML = sigData ? `<img src="${sigData}" style="width:100%;max-height:30px;object-fit:contain;object-position:left center;display:block">` : '________________';
-  const rp1 = 22, rpn = 34;
   wrap.style.setProperty('--a4td', getSetting('pat_td_font', '12') + 'px');
-  const pages = []; let pageItems = [], pNum = 1, rowsUsed = 0;
-  patApps.forEach(app => {
-    const desc = patWrapTxt(app.description, 44); const lines = desc.split('\n').length; const cost = Math.max(1, lines);
-    const cap = pNum === 1 ? rp1 : rpn;
-    if (rowsUsed + cost > cap && pageItems.length) { pages.push({ items: pageItems, cap, n: pNum }); pageItems = []; pNum++; rowsUsed = 0; }
-    pageItems.push({ ...app, _d: desc, _c: cost }); rowsUsed += cost;
+  const apps = patApps.map(app => { const d = patWrapTxt(app.description, 44); return { ...app, _d: d, _c: Math.max(1, d.split('\n').length) }; });
+  let hdr = '';
+  let cb = '';
+  const landlordAddr = (patGv('pat-landlord-addr') || '').trim();
+  const clientAddr = (patGv('pat-agency-addr') || '').trim();
+  const hasPartyAddr = !!(landlordAddr || clientAddr);
+  let partiesHtml = '';
+  if (landlord) partiesHtml += `<div><div class="a4-key">Landlord</div><div class="a4-val">${patEsc(landlord)}${landlordAddr ? '<br><span style="font-weight:400;font-size:0.9em">' + patEsc(landlordAddr).replace(/\n/g, '<br>') + '</span>' : ''}</div></div>`;
+  if (client) partiesHtml += `<div style="margin-top:5px"><div class="a4-key">Client</div><div class="a4-val">${patEsc(client)}${clientAddr ? '<br><span style="font-weight:400;font-size:0.9em">' + patEsc(clientAddr).replace(/\n/g, '<br>') + '</span>' : ''}</div></div>`;
+  let leftColHtml = '';
+  if (hasPartyAddr && partiesHtml && addr) {
+    leftColHtml = `<div style="display:flex;gap:8px;align-items:stretch"><div class="a4-box" style="flex:1">${partiesHtml}</div><div class="a4-box" style="flex:1"><div class="a4-key">Property Address</div><div class="a4-val" style="font-weight:600">${patEsc(addr)}</div></div></div>`;
+  } else {
+    cb += partiesHtml;
+    if (addr) cb += (cb ? '<div style="margin-top:5px">' : '<div>') + `<div class="a4-key">Property Address</div><div class="a4-val" style="font-weight:600">${patEsc(addr)}</div></div>`;
+    if (!cb) cb = '<span style="color:#94a3b8">—</span>';
+    leftColHtml = `<div class="a4-box">${cb}</div>`;
+  }
+  hdr = `<div class="a4-topbar"><div><strong>Date:</strong> ${testDate}</div><div><strong>Ref:</strong> ${patEsc(ref) || '—'}</div></div>`
+    + `<div class="a4-hdr" style="border-bottom-color:${hc}"><div class="a4-logo">${logoHTML}</div>`
+    + `<div style="flex:1"><div class="a4-coname" style="color:${hc};font-size:${getSetting('pat_coname_size', '26')}px;font-family:DM Sans,Arial,sans-serif">${patEsc(coName)}</div>`
+    + `<div class="a4-cotype" style="color:${hc};font-size:${getSetting('pat_cotype_size', '11')}px">${patEsc(certTitle)}</div></div></div>`
+    + `<div class="a4-meta">${leftColHtml}`
+    + `<div class="a4-box"><div class="a4-key">Testing Company</div>`
+    + `<div class="a4-val" style="font-weight:700;margin-bottom:2px">${patEsc(coName)}</div>`
+    + `<div style="font-size:.78rem;color:#64748b;white-space:pre-line;margin-bottom:${niceic ? '2px' : '5px'}">${patEsc(coAddr)}</div>`
+    + `${niceic ? `<div style="font-size:.72rem;font-weight:700;color:#1e3a5f;margin-bottom:4px;letter-spacing:.3px">NICEIC: ${patEsc(niceic)}</div>` : ''}`
+    + `<div style="display:flex;gap:6px;margin-top:2px">`
+    + `<div style="flex:1;border:1px solid #cbd5e1;border-radius:4px;background:rgba(255,255,255,.55);padding:6px 8px">`
+    + `<div style="font-size:.56rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#94a3b8;margin-bottom:6px">Supervisor</div>`
+    + `<div style="font-size:.9rem;font-weight:700;color:#1e293b">${patEsc(eng)}</div>`
+    + `</div>`
+    + `<div style="flex:1;border:1px solid #cbd5e1;border-radius:4px;background:rgba(255,255,255,.55);padding:4px 8px;min-height:36px;display:flex;flex-direction:column;justify-content:center">`
+    + `<div style="font-size:.56rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#94a3b8;margin-bottom:2px">${patEsc(sigLabel.replace(/:\s*$/, ''))}</div>`
+    + `<div>${sigHTML}</div>`
+    + `</div></div></div></div>`
+    + (certNotes ? `<div style="margin-top:6px;padding:5px 9px;background:#fefce8;border:1px solid #fde68a;border-radius:4px;font-size:.68rem;color:#78350f;line-height:1.4">${patEsc(certNotes)}</div>` : '')
+    + (regText ? `<div style="margin-top:4px;font-size:.62rem;color:#64748b;line-height:1.4">${patEsc(regText)}${cop ? ` · ${patEsc(cop)}` : ''}</div>` : '');
+  const wmDiv = isDraft ? `<div style="opacity:.06;pointer-events:none;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-30deg);font-size:80px;font-weight:900;color:#1e3a5f;white-space:nowrap;user-select:none">DRAFT</div>` : '';
+  const accred = getSetting('pat_accred', '');
+  const dataRow = (app, i) => `<tr style="background:${i % 2 === 0 ? rowBg : ''}"><td style="height:${app._c * 28}px;vertical-align:middle">${patEsc(app.assetId)}</td><td style="height:${app._c * 28}px;vertical-align:middle;white-space:pre-wrap;word-break:break-word">${patEsc(app._d)}</td><td>${patEsc(app.testInstrument)}</td><td>${patFd(app.date)}</td><td>${patEsc(app.retestPeriod)}</td><td>${patFd(app.nextTest)}</td><td><span class="cbadge ${app.result === 'Pass' ? 'pass' : 'fail'}">${patEsc(app.result)}</span></td></tr>`;
+  const blankRow = i => `<tr style="background:${i % 2 === 0 ? rowBg : ''}"><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>`;
+  const pageHTML = (hdr, rows, n, total, cols = '') => `<div class="a4">${wmDiv}${hdr}<div style="flex:1 1 0;min-height:0;overflow:hidden"><table class="a4t" style="--a4td:${getSetting('pat_td_font', '12')}px;height:100%;${cols ? 'table-layout:fixed;' : ''}font-family:DM Sans,Arial,sans-serif">${cols}<thead><tr>`
+    + `<th style="background:${hc};color:${htc};width:70px;font-family:DM Sans,Arial,sans-serif">Asset ID</th><th style="background:${hc};color:${htc};font-family:DM Sans,Arial,sans-serif">Description</th>`
+    + `<th style="background:${hc};color:${htc};width:85px;font-family:DM Sans,Arial,sans-serif">Instrument</th><th style="background:${hc};color:${htc};width:86px;font-family:DM Sans,Arial,sans-serif">Test Date</th>`
+    + `<th style="background:${hc};color:${htc};width:70px;font-family:DM Sans,Arial,sans-serif">Period</th><th style="background:${hc};color:${htc};width:86px;font-family:DM Sans,Arial,sans-serif">Next Due</th>`
+    + `<th style="background:${hc};color:${htc};width:52px;font-family:DM Sans,Arial,sans-serif">Result</th>`
+    + `</tr></thead><tbody>${rows}</tbody></table></div>`
+    + `<div class="a4-foot"><div class="a4-flogos">${pat1}${pat2}</div>`
+    + `<div class="a4-fcontact">${coPhone ? `<span>📞 ${patEsc(coPhone)}</span>` : ''}${coEmail ? `<span>✉ ${patEsc(coEmail)}</span>` : ''}${coWeb ? `<span>🌐 ${patEsc(coWeb)}</span>` : ''}${coVat ? `<span>VAT: ${patEsc(coVat)}</span>` : ''}${coReg ? `<span>Reg: ${patEsc(coReg)}</span>` : ''}</div>`
+    + `<div style="text-align:right"><div>Page ${n} of ${total}</div>${accred ? `<div style="font-size:.6rem;color:#64748b;margin-top:1px">${patEsc(accred)}</div>` : ''}</div></div></div>`;
+
+  // Rows are measured, not assumed: a long asset ID or instrument name wraps and makes its row taller
+  const fit = _patMeasure(pageHTML(hdr, apps.map(dataRow).join('') + blankRow(0), 1, 1) + pageHTML('', '', 2, 2), wrap.style.getPropertyValue('--a4td'));
+  // every page gets the widths the rows were measured at, so none of them wraps differently
+  const cols = '<colgroup>' + fit.widths.map(w => `<col style="width:${w}px">`).join('') + '</colgroup>';
+  const pages = []; let items = [], used = 0, space = fit.first;
+  apps.forEach((app, i) => {
+    const h = fit.rows[i] || app._c * 28;
+    if (used + h > space && items.length) { pages.push({ items, left: space - used }); items = []; used = 0; space = fit.rest; }
+    items.push(app); used += h;
   });
-  pages.push({ items: pageItems, cap: pNum === 1 ? rp1 : rpn, n: pNum });
-  pages.forEach((pg, pi) => {
-    let hdr = '';
-    if (pi === 0) {
-      let cb = '';
-      const landlordAddr = (patGv('pat-landlord-addr') || '').trim();
-      const clientAddr = (patGv('pat-agency-addr') || '').trim();
-      const hasPartyAddr = !!(landlordAddr || clientAddr);
-      let partiesHtml = '';
-      if (landlord) partiesHtml += `<div><div class="a4-key">Landlord</div><div class="a4-val">${patEsc(landlord)}${landlordAddr ? '<br><span style="font-weight:400;font-size:0.9em">' + patEsc(landlordAddr).replace(/\n/g, '<br>') + '</span>' : ''}</div></div>`;
-      if (client) partiesHtml += `<div style="margin-top:5px"><div class="a4-key">Client</div><div class="a4-val">${patEsc(client)}${clientAddr ? '<br><span style="font-weight:400;font-size:0.9em">' + patEsc(clientAddr).replace(/\n/g, '<br>') + '</span>' : ''}</div></div>`;
-      let leftColHtml = '';
-      if (hasPartyAddr && partiesHtml && addr) {
-        leftColHtml = `<div style="display:flex;gap:8px;align-items:stretch"><div class="a4-box" style="flex:1">${partiesHtml}</div><div class="a4-box" style="flex:1"><div class="a4-key">Property Address</div><div class="a4-val" style="font-weight:600">${patEsc(addr)}</div></div></div>`;
-      } else {
-        cb += partiesHtml;
-        if (addr) cb += (cb ? '<div style="margin-top:5px">' : '<div>') + `<div class="a4-key">Property Address</div><div class="a4-val" style="font-weight:600">${patEsc(addr)}</div></div>`;
-        if (!cb) cb = '<span style="color:#94a3b8">—</span>';
-        leftColHtml = `<div class="a4-box">${cb}</div>`;
-      }
-      hdr = `<div class="a4-topbar"><div><strong>Date:</strong> ${testDate}</div><div><strong>Ref:</strong> ${patEsc(ref) || '—'}</div></div>`
-        + `<div class="a4-hdr" style="border-bottom-color:${hc}"><div class="a4-logo">${logoHTML}</div>`
-        + `<div style="flex:1"><div class="a4-coname" style="color:${hc};font-size:${getSetting('pat_coname_size', '26')}px;font-family:DM Sans,Arial,sans-serif">${patEsc(coName)}</div>`
-        + `<div class="a4-cotype" style="color:${hc};font-size:${getSetting('pat_cotype_size', '11')}px">${patEsc(certTitle)}</div></div></div>`
-        + `<div class="a4-meta">${leftColHtml}`
-        + `<div class="a4-box"><div class="a4-key">Testing Company</div>`
-        + `<div class="a4-val" style="font-weight:700;margin-bottom:2px">${patEsc(coName)}</div>`
-        + `<div style="font-size:.78rem;color:#64748b;white-space:pre-line;margin-bottom:${niceic ? '2px' : '5px'}">${patEsc(coAddr)}</div>`
-        + `${niceic ? `<div style="font-size:.72rem;font-weight:700;color:#1e3a5f;margin-bottom:4px;letter-spacing:.3px">NICEIC: ${patEsc(niceic)}</div>` : ''}`
-        + `<div style="display:flex;gap:6px;margin-top:2px">`
-        + `<div style="flex:1;border:1px solid #cbd5e1;border-radius:4px;background:rgba(255,255,255,.55);padding:6px 8px">`
-        + `<div style="font-size:.56rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#94a3b8;margin-bottom:6px">Supervisor</div>`
-        + `<div style="font-size:.9rem;font-weight:700;color:#1e293b">${patEsc(eng)}</div>`
-        + `</div>`
-        + `<div style="flex:1;border:1px solid #cbd5e1;border-radius:4px;background:rgba(255,255,255,.55);padding:4px 8px;min-height:36px;display:flex;flex-direction:column;justify-content:center">`
-        + `<div style="font-size:.56rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#94a3b8;margin-bottom:2px">${patEsc(sigLabel.replace(/:\s*$/, ''))}</div>`
-        + `<div>${sigHTML}</div>`
-        + `</div></div></div></div>`
-        + (certNotes ? `<div style="margin-top:6px;padding:5px 9px;background:#fefce8;border:1px solid #fde68a;border-radius:4px;font-size:.68rem;color:#78350f;line-height:1.4">${patEsc(certNotes)}</div>` : '')
-        + (regText ? `<div style="margin-top:4px;font-size:.62rem;color:#64748b;line-height:1.4">${patEsc(regText)}${cop ? ` · ${patEsc(cop)}` : ''}</div>` : '');
-    }
-    const empty = pg.cap - (pg.items.reduce((s, a) => s + a._c, 0));
-    let rows = pg.items.map((app, i) => `<tr style="background:${i % 2 === 0 ? rowBg : ''}"><td style="height:${app._c * 28}px;vertical-align:middle">${patEsc(app.assetId)}</td><td style="height:${app._c * 28}px;vertical-align:middle;white-space:pre-wrap;word-break:break-word">${patEsc(app._d)}</td><td>${patEsc(app.testInstrument)}</td><td>${patFd(app.date)}</td><td>${patEsc(app.retestPeriod)}</td><td>${patFd(app.nextTest)}</td><td><span class="cbadge ${app.result === 'Pass' ? 'pass' : 'fail'}">${patEsc(app.result)}</span></td></tr>`).join('');
-    for (let i = 0; i < empty; i++) rows += `<tr style="background:${(pg.items.length + i) % 2 === 0 ? rowBg : ''}"><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>`;
-    const wmDiv = isDraft ? `<div style="opacity:.06;pointer-events:none;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-30deg);font-size:80px;font-weight:900;color:#1e3a5f;white-space:nowrap;user-select:none">DRAFT</div>` : '';
-    const accred = getSetting('pat_accred', '');
-    wrap.innerHTML += `<div class="a4">${wmDiv}${hdr}<div style="flex:1 1 0;min-height:0;overflow:hidden"><table class="a4t" style="height:100%;font-family:DM Sans,Arial,sans-serif"><thead><tr>`
-      + `<th style="background:${hc};color:${htc};width:70px;font-family:DM Sans,Arial,sans-serif">Asset ID</th><th style="background:${hc};color:${htc};font-family:DM Sans,Arial,sans-serif">Description</th>`
-      + `<th style="background:${hc};color:${htc};width:85px;font-family:DM Sans,Arial,sans-serif">Instrument</th><th style="background:${hc};color:${htc};width:86px;font-family:DM Sans,Arial,sans-serif">Test Date</th>`
-      + `<th style="background:${hc};color:${htc};width:70px;font-family:DM Sans,Arial,sans-serif">Period</th><th style="background:${hc};color:${htc};width:86px;font-family:DM Sans,Arial,sans-serif">Next Due</th>`
-      + `<th style="background:${hc};color:${htc};width:52px;font-family:DM Sans,Arial,sans-serif">Result</th>`
-      + `</tr></thead><tbody>${rows}</tbody></table></div>`
-      + `<div class="a4-foot"><div class="a4-flogos">${pat1}${pat2}</div>`
-      + `<div class="a4-fcontact">${coPhone ? `<span>📞 ${patEsc(coPhone)}</span>` : ''}${coEmail ? `<span>✉ ${patEsc(coEmail)}</span>` : ''}${coWeb ? `<span>🌐 ${patEsc(coWeb)}</span>` : ''}${coVat ? `<span>VAT: ${patEsc(coVat)}</span>` : ''}${coReg ? `<span>Reg: ${patEsc(coReg)}</span>` : ''}</div>`
-      + `<div style="text-align:right"><div>Page ${pi + 1} of ${pages.length}</div>${accred ? `<div style="font-size:.6rem;color:#64748b;margin-top:1px">${patEsc(accred)}</div>` : ''}</div></div></div>`;
-  });
+  pages.push({ items, left: space - used });
+  wrap.innerHTML = pages.map((pg, pi) => {
+    let rows = pg.items.map(dataRow).join('');
+    for (let i = 0, n = Math.floor(pg.left / fit.blank); i < n; i++) rows += blankRow(pg.items.length + i);
+    return pageHTML(pi === 0 ? hdr : '', rows, pi + 1, pages.length, cols);
+  }).join('');
   updatePatSidePanel();
+}
+
+// ─── Row fitting ──────────────────────────────────────
+// Lays a first page (all rows) and a following page out off-screen and reads the real heights
+function _patMeasure(html, tdFont) {
+  const box = document.createElement('div');
+  box.style.cssText = 'position:absolute;left:-12000px;top:0;width:794px;visibility:hidden';
+  box.style.setProperty('--a4td', tdFont);
+  box.innerHTML = html;
+  document.body.appendChild(box);
+  const tables = box.querySelectorAll('table.a4t');
+  tables.forEach(t => { t.style.height = 'auto'; });
+  const space = t => t.parentElement.clientHeight - t.tHead.offsetHeight - 18;   // spare for footer logos still loading
+  const rows = Array.from(tables[0].tBodies[0].rows, r => r.getBoundingClientRect().height);
+  const widths = Array.from(tables[0].tHead.rows[0].cells, c => c.getBoundingClientRect().width);
+  const fit = { rows, widths, blank: rows.pop() || 28, first: space(tables[0]), rest: space(tables[1]) };
+  box.remove();
+  if (!(fit.first > 0 && fit.rest > 0)) { fit.first = 22 * 28; fit.rest = 34 * 28; }
+  return fit;
 }
 
 // ─── PDF generation ───────────────────────────────────

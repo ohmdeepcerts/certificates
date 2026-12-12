@@ -835,7 +835,7 @@ export function fireBuildCertHTML(r, siteHistory) {
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:Inter,"Helvetica Neue",Arial,sans-serif;font-size:13px;color:#1c1010;background:#fdfaf8}
 @page{size:A4;margin:0}
-@media print{body{background:#fdfaf8}.cert-page{height:auto!important;overflow:visible!important;page-break-after:always;break-after:page}.cert-page:last-of-type{page-break-after:auto;break-after:auto}.ltbl{page-break-inside:avoid;break-inside:avoid}.sec-head{page-break-after:avoid;break-after:avoid}.obs-box{page-break-inside:avoid;break-inside:avoid}.fg{page-break-inside:avoid;break-inside:avoid}.ob-box{page-break-inside:avoid;break-inside:avoid}}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:#fdfaf8}.cert-page{width:210mm!important;height:297mm!important;min-height:0!important;overflow:hidden!important;page-break-after:always;break-after:page}.cert-page:last-of-type{page-break-after:auto;break-after:auto}}
 a{color:inherit;text-decoration:none}
 
 /* ── Page wrapper ── */

@@ -8,6 +8,7 @@ import { buildCertRefSeq, NO_NUMBER, _pcScore, _refAddrPart } from '../_core/ref
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { attachFireFieldAC } from '../../directory/directory.js';
 import { fireBuildCertHTML } from './pdf.js';
+import { paginateWhenReady } from '../_core/paginate.js';
 
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
 import { idbEnqueue, refreshSyncBadge } from '../../lib/offline.js';
@@ -1051,13 +1052,9 @@ function _updateLivePreview() {
     iframe.contentDocument.open();
     iframe.contentDocument.write(html);
     iframe.contentDocument.close();
-    if (scrollY > 0) {
-      try {
-        iframe.contentWindow.requestAnimationFrame(function() {
-          iframe.contentWindow.scrollTo(0, scrollY);
-        });
-      } catch(e) {}
-    }
+    paginateWhenReady(iframe.contentDocument).then(function() {
+      if (scrollY > 0) { try { iframe.contentWindow.scrollTo(0, scrollY); } catch(e) {} }
+    });
   } catch(e) {}
 }
 
@@ -1702,6 +1699,8 @@ export async function fireOpenCert(rec) {
 </div>`;
   document.getElementById('fire-cert-modal')?.remove();
   document.body.insertAdjacentHTML('beforeend', modal);
+  var certFrame = document.getElementById('fire-cert-iframe');
+  certFrame.onload = function() { paginateWhenReady(certFrame.contentDocument); };
 }
 
 export function firePrintCert() {
@@ -1808,7 +1807,9 @@ export async function _fireGeneratePDF(rec, asBase64) {
     });
     var JsPDF = window.jspdf ? window.jspdf.jsPDF : jsPDF;
     var pdf = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    await paginateWhenReady(iDoc);   // after the display fixes above, so the measured heights are the ones captured
     var pages = iDoc.querySelectorAll('.cert-page');
+    iframe.style.height = (pages.length * 1160) + 'px';
     if (!pages.length) { document.body.removeChild(iframe); throw new Error('No certificate pages found'); }
     for (var i = 0; i < pages.length; i++) {
       if (i > 0) pdf.addPage();
@@ -1905,6 +1906,7 @@ export async function fireShowPreview(idx) {
       var base = Math.min(1, panelW / certW) * 0.9;
       _fireApplyIfrScale(base);
     } catch(e) {}
+    paginateWhenReady(ifr.contentDocument);
   };
   ifr.src = blobUrl;
   document.querySelectorAll('[data-fire-idx]').forEach(function(c){ c.style.outline='none'; c.style.background=''; });

@@ -5,7 +5,7 @@ import { getSetting } from '../../lib/settings.js';
 import { toast, showOverlay, hideOverlay } from '../../lib/utils.js';
 import { state } from '../../lib/state.js';
 import { logAppEvent } from '../../audit/audit.js';
-import { collectCP12FormData, cp12Field, cp12RequireAppliance } from './cp12.js';
+import { collectCP12FormData, cp12Field, cp12RequireAppliance, cp12SigsReady } from './cp12.js';
 
 // ── Vector renderer (jsPDF primitives) ───────────────────
 
@@ -315,17 +315,77 @@ export async function buildCP12PdfDoc() {
   return doc;
 }
 
+// The CP12 is a fixed one-sheet form: text its box would cut off is made smaller, and anything
+// still too long at the smallest readable size is printed in full on a continuation sheet
+const GAS_MIN_FONT = 8;
+function _fitGasText(root, spill) {
+  const view = root.ownerDocument.defaultView;
+  root.querySelectorAll('[data-fit]').forEach(box => {
+    const fits = () => box.scrollWidth <= box.clientWidth + 1 && box.scrollHeight <= box.clientHeight + 1;
+    const full = box.textContent;
+    if (!full.trim() || fits()) return;
+    // one-line boxes may now wrap, using the full height of their table row
+    const cell = box.parentElement;
+    if (box.style.whiteSpace === 'nowrap' && cell.tagName === 'TD') {
+      const cs = view.getComputedStyle(cell);
+      box.style.height = (cell.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) + 'px';
+    }
+    Object.assign(box.style, { display: 'block', whiteSpace: 'pre-line', lineHeight: '1.15', paddingTop: '1px', paddingBottom: '1px' });
+    let size = parseFloat(box.style.fontSize) || 12;
+    while (!fits() && size > GAS_MIN_FONT) box.style.fontSize = (size -= 0.5) + 'px';
+    if (fits()) return;
+    spill.push([box.dataset.fit, full]);
+    const note = ' \u2026 (see continuation sheet)';
+    let lo = 0, hi = full.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      box.textContent = full.slice(0, mid) + note;
+      if (fits()) lo = mid; else hi = mid - 1;
+    }
+    box.textContent = full.slice(0, lo).replace(/\s+\S*$/, '') + note;
+  });
+}
+
+function _gasContinuation(doc, spill, ref) {
+  const names = { remedial_action: 'Remedial Action Required', work_details: 'Work Carried Out', install_address: 'Installation / Inspection Address', business_address: 'Engineer / Business Details', landlord: 'Landlord / Customer Details' };
+  let y;
+  const newSheet = () => {
+    doc.addPage('a4', 'landscape');
+    doc.setFillColor(30, 58, 95); doc.rect(8, 8, 281, 10, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(255, 255, 255);
+    doc.text('GAS SAFETY RECORD \u2014 CONTINUATION SHEET \u2014 ' + ref, 12, 14.5);
+    y = 27;
+  };
+  newSheet();
+  spill.forEach(([field, value]) => {
+    if (y > 185) newSheet();
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(30, 58, 95);
+    doc.text(names[field] || field.replace(/^defect_/, 'Defect ').replace(/_/g, ' '), 12, y);
+    y += 6;
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(17, 24, 39);
+    doc.splitTextToSize(value, 273).forEach(line => {
+      if (y > 198) newSheet();
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(17, 24, 39);
+      doc.text(line, 12, y);
+      y += 5;
+    });
+    y += 4;
+  });
+}
+
 // ── html2canvas fallback renderer ────────────────────────
 
 export async function _buildCP12PdfFromHTML(returnB64 = false) {
   if (!window.jspdf) throw new Error('PDF library not loaded');
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  await cp12SigsReady();
   const _pdfWrap = document.getElementById('cp12Wrap');
   const _pdfPrevZoom = _pdfWrap ? _pdfWrap.style.zoom : '';
   const _pdfWasHidden = _pdfWrap && _pdfWrap.style.display === 'none';
   if (_pdfWrap) { _pdfWrap.style.zoom = '1'; if (_pdfWasHidden) { _pdfWrap.style.display = ''; void _pdfWrap.offsetHeight; } }
   const pageIds = ['page1', 'page2'];
+  const spill = [];
   try {
     for (let i = 0; i < pageIds.length; i++) {
       if (i > 0) doc.addPage('a4', 'landscape');
@@ -395,11 +455,13 @@ export async function _buildCP12PdfFromHTML(returnB64 = false) {
             const div = clonedDoc.createElement('div');
             div.style.cssText = [`font-family:${fd.fontFamily}`, `font-size:${fd.fontSize}`, `font-weight:${fd.fontWeight}`, `color:${fd.color}`, `background:${fd.background}`, `padding-top:${fd.ptop}`, `padding-right:${fd.pright}`, `padding-bottom:${fd.pbottom}`, `padding-left:${fd.pleft}`, `width:${fd.w}px`, `height:${fd.h}px`, `line-height:${fd.lineHeight}`, `text-align:${fd.textAlign}`, `border-top:${fd.btop}`, `border-right:${fd.bright}`, `border-bottom:${fd.bbottom}`, `border-left:${fd.bleft}`, `box-sizing:border-box`, `white-space:${fd.isTA ? 'pre-wrap' : 'nowrap'}`, `word-wrap:break-word`, `overflow:hidden`, ...(fd.isTA ? [`display:block`, `vertical-align:top`] : [`display:flex`, `align-items:center`, `justify-content:${fd.textAlign === 'center' ? 'center' : fd.textAlign === 'right' ? 'flex-end' : 'flex-start'}`])].join(';');
             div.textContent = fd.value;
+            div.dataset.fit = el.dataset.field;
             el.parentNode.replaceChild(div, el);
           });
           function _mkDiv(clonedDoc, d) {
             const div = clonedDoc.createElement('div');
             div.style.cssText = [`font-family:${d.fontFamily}`, `font-size:${d.fontSize}`, `font-weight:${d.fontWeight}`, `color:${d.color}`, `background:${d.background}`, `padding-top:${d.ptop}`, `padding-right:${d.pright}`, `padding-bottom:${d.pbottom}`, `padding-left:${d.pleft}`, `width:${d.w}px`, `height:${d.h}px`, `line-height:${d.lineHeight}`, `text-align:${d.textAlign}`, `border-top:${d.btop}`, `border-right:${d.bright}`, `border-bottom:${d.bbottom}`, `border-left:${d.bleft}`, `box-sizing:border-box`, `white-space:${d.isTA ? 'pre-wrap' : 'nowrap'}`, `word-wrap:break-word`, `overflow:hidden`, ...(d.isTA ? [`display:block`, `vertical-align:top`] : [`display:flex`, `align-items:center`, `justify-content:${d.textAlign === 'center' ? 'center' : d.textAlign === 'right' ? 'flex-end' : 'flex-start'}`])].join(';');
+            div.dataset.fit = 'landlord';
             div.textContent = d.value; if (!d.isTA && !(d.value || '').trim()) { div.style.cssText += ';height:0;overflow:hidden;padding:0;border:none'; } return div;
           }
           const _llNC = clonedEl.querySelector('#cp12-ll-name'); if (_llNC && fieldSnap['__ll_name']) _llNC.parentNode.replaceChild(_mkDiv(clonedDoc, fieldSnap['__ll_name']), _llNC);
@@ -411,11 +473,13 @@ export async function _buildCP12PdfFromHTML(returnB64 = false) {
             div.style.cssText = `font-family:${s.snap.fontFamily};font-size:${s.snap.fontSize};font-weight:${s.snap.fontWeight};color:${s.snap.color};background:transparent;width:${s.snap.w}px;height:${s.snap.h}px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;`;
             inp.parentNode.replaceChild(div, inp);
           });
+          _fitGasText(clonedEl, spill);
         }
       });
       const q = returnB64 ? 0.88 : 0.92;
       doc.addImage(canvas.toDataURL('image/jpeg', q), 'JPEG', 0, 0, 297, 210);
     }
+    if (spill.length) _gasContinuation(doc, spill, cp12Field('cert_ref') || 'DRAFT');
   } finally {
     if (_pdfWrap) { if (_pdfWasHidden) _pdfWrap.style.display = 'none'; _pdfWrap.style.zoom = _pdfPrevZoom; }
   }
