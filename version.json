@@ -1,8 +1,9 @@
 {
-  "v": "2.4.67",
-  "build": 249,
-  "new": 2,
+  "v": "2.4.68",
+  "build": 250,
+  "new": 1,
   "changes": [
+    "Fixed: The Print button on a gas certificate did nothing. It now prints the same pages you get from Download PDF.",
     "Fixed: In downloaded and emailed Fire Alarm and Emergency Lighting PDFs, the Pass, Fail and Tested OK badges were stretched much wider than their text. They now look the same as on screen.",
     "Fixed: Some Emergency Lighting PDFs lost the space in the next inspection date.",
     "Fixed: Fire alarm certificates no longer cut off sections at the bottom of a page. Anything that does not fit now moves to a new A4 page, and long tables repeat their headings.",

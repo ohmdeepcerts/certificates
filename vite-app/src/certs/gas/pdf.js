@@ -491,6 +491,40 @@ export async function buildCP12PdfBase64() {
   return doc.output('datauristring').split(',')[1];
 }
 
+// Prints the same pages as Download and Email, so long text is fitted and nothing is cut off
+let _printUrl = null;
+export async function printGasCertificate() {
+  if (!cp12RequireAppliance()) return;
+  if (!window.jspdf) { toast('PDF library not loaded', 'error'); return; }
+  // Phones, and browsers that do not display PDFs, cannot print one from inside the page
+  if (!navigator.pdfViewerEnabled || /android|iphone|ipad|ipod/i.test(navigator.userAgent)) {
+    await downloadCP12PDF(null);
+    toast('To print, open the PDF and choose Print', 'success');
+    return;
+  }
+  showOverlay('Preparing to print…');
+  try {
+    const doc = await _buildCP12PdfFromHTML(false);
+    const saveInstead = () => {
+      doc.save(`Gas_${(cp12Field('cert_ref') || 'DRAFT').replace(/[^\w-]/g, '_')}.pdf`);
+      toast('Open the downloaded PDF to print it', 'success');
+    };
+    document.getElementById('gas-print-frame')?.remove();
+    if (_printUrl) URL.revokeObjectURL(_printUrl);
+    _printUrl = URL.createObjectURL(doc.output('blob'));
+    const frame = document.createElement('iframe');
+    frame.id = 'gas-print-frame';
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    frame.onload = () => setTimeout(() => {
+      try { frame.contentWindow.focus(); frame.contentWindow.print(); }
+      catch (e) { saveInstead(); }
+    }, 300);
+    frame.src = _printUrl;
+    document.body.appendChild(frame);
+  } catch (e) { toast('Print error: ' + e.message, 'error'); }
+  finally { hideOverlay(); }
+}
+
 export async function downloadCP12PDF(btn) {
   if (!cp12RequireAppliance()) return;
   if (!window.jspdf) { toast('PDF library not loaded', 'error'); return; }
