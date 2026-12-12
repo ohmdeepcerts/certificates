@@ -1,0 +1,4 @@
+Fonts used by the certificate PDF engine (latin subsets from Fontsource).
+Inter: Copyright The Inter Project Authors (https://github.com/rsms/inter).
+Cormorant Garamond: Copyright The Cormorant Project Authors (https://github.com/CatharsisFonts/Cormorant).
+Both are licensed under the SIL Open Font License 1.1: https://openfontlicense.org
