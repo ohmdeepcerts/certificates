@@ -10,7 +10,7 @@ import { attachFireFieldAC } from '../../directory/directory.js';
 import { fireBuildCertHTML } from './pdf.js';
 import { paginateWhenReady } from '../_core/paginate.js';
 import { fitBadgesForPdf } from '../_core/badges.js';
-import { premiumPdf, saveOrSharePdf } from '../_core/premiumPdf.js';
+import { tryPremiumPdf, saveOrSharePdf, blobToBase64 } from '../_core/premiumPdf.js';
 
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
 import { idbEnqueue, refreshSyncBadge } from '../../lib/offline.js';
@@ -1693,7 +1693,6 @@ export async function fireOpenCert(rec) {
       ${prevBtn}
       <button onclick="firePrintCert()" style="background:#b91c1c;color:#fff;border:none;padding:8px 12px;border-radius:4px;font-size:12px;font-weight:600;cursor:pointer;min-height:36px"><i class="fa-solid fa-print"></i> Print</button>
       <button onclick="fireDownloadPDF(window._fireCertRec)" style="background:#1d4ed8;color:#fff;border:none;padding:8px 12px;border-radius:4px;font-size:12px;font-weight:600;cursor:pointer;min-height:36px"><i class="fa-solid fa-file-pdf"></i> Save as PDF</button>
-      <button onclick="fireDownloadPremium(window._fireCertRec)" style="background:#7a5b00;color:#fff;border:none;padding:8px 12px;border-radius:4px;font-size:12px;font-weight:600;cursor:pointer;min-height:36px"><i class="fa-solid fa-gem"></i> Premium (test)</button>
       <button onclick="fireCertEmailBtn()" style="background:#15803d;color:#fff;border:none;padding:8px 12px;border-radius:4px;font-size:12px;font-weight:600;cursor:pointer;min-height:36px"><i class="fa-solid fa-envelope"></i> Email</button>
       <button onclick="fireCloseCert()" style="background:#44403c;color:#fff;border:none;padding:8px 12px;border-radius:4px;font-size:12px;font-weight:600;cursor:pointer;min-height:36px"><i class="fa-solid fa-xmark"></i></button>
     </div>
@@ -1753,6 +1752,19 @@ function _showFirePrintHint() {
 
 // The only fire PDF builder: Save as PDF and email must both use it so clients get what is on screen
 export async function _fireGeneratePDF(rec, asBase64) {
+  var siteHistory = await _fetchSiteHistory(rec);
+  var certHtml = fireBuildCertHTML(rec, siteHistory);
+  // real text; the picture version below is the fallback
+  var pdfBlob = await tryPremiumPdf(certHtml, {
+    title: 'Fire Alarm Certificate ' + (rec.ref || ''),
+    subject: [rec.premAddr1 || rec.premisesName, rec.premAddr2, rec.premPostcode].filter(Boolean).join(', '),
+    author: getSetting('fire_co_name') || getSetting('company_name') || ''
+  });
+  if (pdfBlob) {
+    if (asBase64) return blobToBase64(pdfBlob);
+    await saveOrSharePdf(pdfBlob, 'Fire_Alarm_' + (rec.ref || 'certificate') + '.pdf');
+    return;
+  }
   if (typeof window.jspdf === 'undefined' && typeof jsPDF === 'undefined') {
     throw new Error('jsPDF not loaded');
   }
@@ -1781,8 +1793,6 @@ export async function _fireGeneratePDF(rec, asBase64) {
     ]).catch(function(){});
   } catch(e) {}
 
-  var siteHistory = await _fetchSiteHistory(rec);
-  var certHtml = fireBuildCertHTML(rec, siteHistory);
   var iframe = document.createElement('iframe');
   iframe.style.cssText = 'position:absolute;left:-9999px;top:0;width:794px;height:6000px;border:none;';
   document.body.appendChild(iframe);
@@ -1882,7 +1892,6 @@ export async function fireShowPreview(idx) {
   toolbar.innerHTML = '<span style="flex:1;font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
     +esc(r.ref_number||certData.ref||'—')+(addr?' &mdash; '+esc(addr):'')+'</span>'
     +_ibtn('Save as PDF','fa-file-pdf','fireDownloadPDF(window._fireCertRec)')
-    +_premiumBtn('fireDownloadPremium(window._fireCertRec)')
     +_ibtn('Email','fa-envelope','fireCertEmailBtn()')
     +(certData.certType==='FA.2'&&certData.prevReportRef ? _ibtn('Previous: '+certData.prevReportRef,'fa-clock-rotate-left',"fireOpenByRef('"+certData.prevReportRef+"')") : '')
     +(isAdmin()?_ibtn('Edit','fa-pen','fireEditCert(window._fireHistRec)'):'')
@@ -2030,7 +2039,6 @@ function renderFireList(certs, page, q) {
           +_ibtn('View','fa-eye','event.stopPropagation();fireShowPreview('+idx+')')
           +(isAdmin()?_ibtn('Edit','fa-pen','event.stopPropagation();fireEditCertIdx('+idx+')'):'')
           +_ibtn('Save as PDF','fa-file-pdf','event.stopPropagation();fireDownloadPDFIdx('+idx+')')
-          +_premiumBtn('event.stopPropagation();fireDownloadPremiumIdx('+idx+')')
           +_ibtn('Email','fa-envelope','event.stopPropagation();fireEmailCertIdx('+idx+')')
           +_ibtn('Delete','fa-trash','event.stopPropagation();fireDeleteCert(\''+r.id+'\')',true)
         +'</div>'
@@ -2062,31 +2070,6 @@ export function fireEditCertIdx(idx) {
 export function fireDownloadPDFIdx(idx) {
   var r = _fireFiltered[idx]; if (!r) return;
   fireDownloadPDF(r.data || r);
-}
-
-// Premium PDF (test): real text instead of a picture of the page, alongside Save as PDF
-function _premiumBtn(onclick) {
-  return '<button onclick="'+onclick+'" title="Premium PDF (test): sharper, with real text" style="height:30px;padding:0 9px;display:inline-flex;align-items:center;gap:5px;border:1px solid #b08d2e;border-radius:6px;background:var(--surface);color:var(--text);font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap"><i class="fa-solid fa-gem" style="color:#b08d2e"></i> Premium</button>';
-}
-
-export async function fireDownloadPremium(rec) {
-  var r = rec || window._fireCertRec;
-  if (!r) return;
-  showOverlay('Generating PDF…');
-  try {
-    var html = fireBuildCertHTML(r, await _fetchSiteHistory(r));
-    var blob = await premiumPdf(html);
-    if (blob) await saveOrSharePdf(blob, 'Fire_Alarm_' + String(r.ref || 'certificate').replace(/[^\w-]+/g, '_') + '_premium.pdf');
-    else toast('The test PDF cannot draw some letters on this certificate yet — use Save as PDF', 'warn');
-  } catch(e) {
-    toast('Premium PDF error: ' + e.message + ' — use Save as PDF', 'error');
-  }
-  hideOverlay();
-}
-
-export function fireDownloadPremiumIdx(idx) {
-  var r = _fireFiltered[idx]; if (!r) return;
-  fireDownloadPremium(r.data || r);
 }
 export function fireEmailCertIdx(idx) {
   var r = _fireFiltered[idx]; if (!r) return;

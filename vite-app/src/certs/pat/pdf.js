@@ -6,6 +6,7 @@ import { getSetting } from '../../lib/settings.js';
 import { toast, showOverlay, hideOverlay } from '../../lib/utils.js';
 import { state } from '../../lib/state.js';
 import { logAppEvent } from '../../audit/audit.js';
+import { tryPremiumPdf, saveOrSharePdf, blobToBase64, addAppStyles } from '../_core/premiumPdf.js';
 import {
   patGe, patGv, patEsc, patFd, patWrapTxt,
   patApps, patCurrentBaseRef,
@@ -165,6 +166,23 @@ export async function generatePATPDFFromData(r, { returnB64 = false } = {}) {
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     const pages = document.querySelectorAll('#pat-cert-pages .a4');
     if (!pages.length) { hideOverlay(); toast('No certificate to export', 'warn'); return; }
+
+    // real text; the picture version below is the fallback
+    const premium = await tryPremiumPdf(async pdfDoc => {
+      await addAppStyles(pdfDoc);
+      pages.forEach(page => pdfDoc.body.appendChild(pdfDoc.importNode(page, true)));
+    }, {
+      pages: '.a4', title: 'PAT Test Report ' + (r.ref_number || ''),
+      subject: String(r.property_address || '').replace(/\s*\n\s*/g, ', '),
+      author: getSetting('pat_co_name', getSetting('company_name', ''))
+    });
+    if (premium) {
+      if (returnB64) { hideOverlay(); return await blobToBase64(premium); }
+      const how = await saveOrSharePdf(premium, `PAT_${(r.ref_number || r.id || 'PAT').toString().replace(/[^\w-]/g, '_')}.pdf`);
+      if (how === 'saved') toast('PDF downloaded ✓', 'success');
+      if (how !== 'cancelled') await logAppEvent('PDF_DOWNLOADED', 'pat', state.editingPATId, r.ref_number || '');
+      return;
+    }
 
     // Render each page in an isolated off-screen container so html2canvas
     // does not pick up scroll offsets from the parent overflow container

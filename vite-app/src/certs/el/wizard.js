@@ -8,6 +8,7 @@ import { buildCertRefSeq, NO_NUMBER, _pcScore, _refAddrPart } from '../_core/ref
 import { dupAtPropertyStep, dupBeforeIssue, dupResetCheck } from '../_core/duplicates.js';
 import { paginateWhenReady } from '../_core/paginate.js';
 import { fitBadgesForPdf } from '../_core/badges.js';
+import { tryPremiumPdf, saveOrSharePdf } from '../_core/premiumPdf.js';
 import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
@@ -1551,9 +1552,9 @@ body{background:#e7e4dc;font-family:'Inter',system-ui,sans-serif;padding:32px 24
 
   function _buildLumRows(chunk,startNum){
     return chunk.map(function(row,i){
-      return '<tr><td>EL-'+String(startNum+i).padStart(2,'0')+'</td>'
+      return '<tr><td style="white-space:nowrap">EL-'+String(startNum+i).padStart(2,'0')+'</td>'
         +'<td>'+esc(row.location)+'</td><td>LED Emergency Fitting</td>'
-        +'<td>'+mode+'</td><td>'+rated+'</td>'
+        +'<td>'+mode+'</td><td style="white-space:nowrap">'+rated+'</td>'
         +'<td>'+(row.result==='FAIL'?'<span class="chip-fail">FAIL</span>':'<span class="chip-pass">PASS</span>')+'</td></tr>';
     }).join('');
   }
@@ -1759,6 +1760,18 @@ export function elPrevPage() { if (_elPage > 1) { _elPage--; renderELList(_elFil
 export function elNextPage() { if (_elPage < Math.ceil(_elFiltered.length / PAGE_SIZE)) { _elPage++; renderELList(_elFiltered, _elPage, _elCurrentQ); document.getElementById('el-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
 
 async function elGeneratePDF(rec, returnBlob) {
+  var certHtml = elBuildCertHTML(rec);
+  // real text; the picture version below is the fallback
+  var premiumBlob = await tryPremiumPdf(certHtml, {
+    title: 'Emergency Lighting Certificate ' + (rec.ref || ''),
+    subject: [rec.premAddr1 || rec.premisesName, rec.premAddr2, rec.premPostcode].filter(Boolean).join(', '),
+    author: getSetting('el_co_name', getSetting('company_name', ''))
+  });
+  if (premiumBlob) {
+    if (returnBlob) return premiumBlob;
+    await saveOrSharePdf(premiumBlob, 'EL_' + (rec.ref || 'certificate') + '.pdf');
+    return;
+  }
   if (typeof window.jspdf === 'undefined' && typeof jsPDF === 'undefined') {
     throw new Error('jsPDF not loaded');
   }
@@ -1793,7 +1806,6 @@ async function elGeneratePDF(rec, returnBlob) {
     ]).catch(function(){});
   } catch(e) {}
 
-  var certHtml = elBuildCertHTML(rec);
   var iframe = document.createElement('iframe');
   iframe.style.cssText = 'position:absolute;left:-9999px;top:0;width:794px;height:6000px;border:none;';
   document.body.appendChild(iframe);

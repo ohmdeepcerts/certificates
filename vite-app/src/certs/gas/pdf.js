@@ -6,6 +6,7 @@ import { toast, showOverlay, hideOverlay } from '../../lib/utils.js';
 import { state } from '../../lib/state.js';
 import { logAppEvent } from '../../audit/audit.js';
 import { collectCP12FormData, cp12Field, cp12RequireAppliance, cp12SigsReady } from './cp12.js';
+import { tryPremiumPdf, saveOrSharePdf, blobToBase64, addAppStyles } from '../_core/premiumPdf.js';
 
 // ── Vector renderer (jsPDF primitives) ───────────────────
 
@@ -373,6 +374,154 @@ function _gasContinuation(doc, spill, ref) {
   });
 }
 
+// What the live form shows: field values and looks, ticks and signatures
+function _snapshotCP12(livePage) {
+  const fieldSnap = {};
+  livePage.querySelectorAll('[data-field]').forEach(el => {
+    if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return;
+    const cs = window.getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    fieldSnap[el.dataset.field] = {
+      value: el.value || '', isTA: el.tagName === 'TEXTAREA',
+      w: r.width, h: r.height,
+      fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight,
+      color: cs.color, background: cs.backgroundColor,
+      ptop: cs.paddingTop, pright: cs.paddingRight, pbottom: cs.paddingBottom, pleft: cs.paddingLeft,
+      lineHeight: cs.lineHeight, textAlign: cs.textAlign,
+      btop: cs.borderTop, bright: cs.borderRight, bbottom: cs.borderBottom, bleft: cs.borderLeft,
+      display: cs.display, verticalAlign: cs.verticalAlign
+    };
+  });
+  function _snapEl(el) {
+    const cs = window.getComputedStyle(el), r = el.getBoundingClientRect();
+    return { value: el.value || '', isTA: el.tagName === 'TEXTAREA', w: r.width, h: r.height, fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight, color: cs.color, background: cs.backgroundColor, ptop: cs.paddingTop, pright: cs.paddingRight, pbottom: cs.paddingBottom, pleft: cs.paddingLeft, lineHeight: cs.lineHeight, textAlign: cs.textAlign, btop: cs.borderTop, bright: cs.borderRight, bbottom: cs.borderBottom, bleft: cs.borderLeft, display: cs.display, verticalAlign: cs.verticalAlign };
+  }
+  const _llName = livePage.querySelector('#cp12-ll-name'); if (_llName) fieldSnap['__ll_name'] = _snapEl(_llName);
+  const _llAddr = livePage.querySelector('.address-main-ll'); if (_llAddr) fieldSnap['__ll_addr'] = _snapEl(_llAddr);
+  const sigSnap = {};
+  livePage.querySelectorAll('canvas.sig-canvas').forEach(c => {
+    const f = c.dataset.sigField;
+    const id = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+    const hasInk = Array.from(id.data).some((v, j) => j % 4 !== 3 && v !== 0);
+    sigSnap[f] = { dataUrl: hasInk ? c.toDataURL('image/png') : null, className: c.className, style: c.style.cssText };
+  });
+  const ccSnap = {};
+  livePage.querySelectorAll('.choice-cycle[data-group]').forEach(btn => {
+    const cs = window.getComputedStyle(btn);
+    ccSnap[btn.dataset.group] = { text: btn.textContent.trim(), fontSize: cs.fontSize, fontWeight: cs.fontWeight, color: cs.color, fontFamily: cs.fontFamily };
+  });
+  const appNumSnaps = [];
+  livePage.querySelectorAll('input.appliance-number-input').forEach(inp => { appNumSnaps.push({ value: inp.value, snap: _snapEl(inp) }); });
+  return { fieldSnap, sigSnap, ccSnap, appNumSnaps };
+}
+
+// Turns a copy of a form page into a plain page: the same look, with the values as text
+function _staticCP12(clonedDoc, clonedEl, { fieldSnap, sigSnap, ccSnap, appNumSnaps }) {
+  Object.entries(ccSnap).forEach(([grp, snap]) => {
+    const btn = clonedEl.querySelector(`.choice-cycle[data-group="${grp}"]`);
+    if (!btn) return;
+    const span = clonedDoc.createElement('span');
+    span.textContent = snap.text;
+    span.style.cssText = `font-size:${snap.fontSize};font-weight:${snap.fontWeight};color:${snap.color};font-family:${snap.fontFamily};display:inline-block;text-align:center;white-space:nowrap;`;
+    btn.parentNode.replaceChild(span, btn);
+  });
+  clonedEl.querySelectorAll('.no-print,.logo-placeholder,.copy-address-btn,.sig-clear-btn,.inline-history-section,.fast-date-drum,input[type="file"],button,.co-hanger').forEach(el => el.remove());
+  clonedEl.querySelectorAll('.choice-group input[type="hidden"]').forEach(inp => inp.remove());
+  clonedEl.querySelectorAll('canvas.sig-canvas').forEach(c => {
+    const f = c.dataset.sigField; const s = sigSnap[f];
+    if (!s) return;
+    let rep;
+    if (s.dataUrl) { rep = clonedDoc.createElement('img'); rep.src = s.dataUrl; rep.className = s.className; rep.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain;display:block;'; }
+    else { rep = clonedDoc.createElement('span'); rep.className = s.className; rep.style.cssText = s.style; }
+    c.parentNode.replaceChild(rep, c);
+  });
+  clonedEl.querySelectorAll('input[data-field],textarea[data-field]').forEach(el => {
+    const fd = fieldSnap[el.dataset.field];
+    if (!fd) { el.style.visibility = 'hidden'; return; }
+    const div = clonedDoc.createElement('div');
+    div.style.cssText = [`font-family:${fd.fontFamily}`, `font-size:${fd.fontSize}`, `font-weight:${fd.fontWeight}`, `color:${fd.color}`, `background:${fd.background}`, `padding-top:${fd.ptop}`, `padding-right:${fd.pright}`, `padding-bottom:${fd.pbottom}`, `padding-left:${fd.pleft}`, `width:${fd.w}px`, `height:${fd.h}px`, `line-height:${fd.lineHeight}`, `text-align:${fd.textAlign}`, `border-top:${fd.btop}`, `border-right:${fd.bright}`, `border-bottom:${fd.bbottom}`, `border-left:${fd.bleft}`, `box-sizing:border-box`, `white-space:${fd.isTA ? 'pre-wrap' : 'nowrap'}`, `word-wrap:break-word`, `overflow:hidden`, ...(fd.isTA ? [`display:block`, `vertical-align:top`] : [`display:flex`, `align-items:center`, `justify-content:${fd.textAlign === 'center' ? 'center' : fd.textAlign === 'right' ? 'flex-end' : 'flex-start'}`])].join(';');
+    div.textContent = fd.value;
+    div.dataset.fit = el.dataset.field;
+    el.parentNode.replaceChild(div, el);
+  });
+  function _mkDiv(clonedDoc, d) {
+    const div = clonedDoc.createElement('div');
+    div.style.cssText = [`font-family:${d.fontFamily}`, `font-size:${d.fontSize}`, `font-weight:${d.fontWeight}`, `color:${d.color}`, `background:${d.background}`, `padding-top:${d.ptop}`, `padding-right:${d.pright}`, `padding-bottom:${d.pbottom}`, `padding-left:${d.pleft}`, `width:${d.w}px`, `height:${d.h}px`, `line-height:${d.lineHeight}`, `text-align:${d.textAlign}`, `border-top:${d.btop}`, `border-right:${d.bright}`, `border-bottom:${d.bbottom}`, `border-left:${d.bleft}`, `box-sizing:border-box`, `white-space:${d.isTA ? 'pre-wrap' : 'nowrap'}`, `word-wrap:break-word`, `overflow:hidden`, ...(d.isTA ? [`display:block`, `vertical-align:top`] : [`display:flex`, `align-items:center`, `justify-content:${d.textAlign === 'center' ? 'center' : d.textAlign === 'right' ? 'flex-end' : 'flex-start'}`])].join(';');
+    div.dataset.fit = 'landlord';
+    div.textContent = d.value; if (!d.isTA && !(d.value || '').trim()) { div.style.cssText += ';height:0;overflow:hidden;padding:0;border:none'; } return div;
+  }
+  const _llNC = clonedEl.querySelector('#cp12-ll-name'); if (_llNC && fieldSnap['__ll_name']) _llNC.parentNode.replaceChild(_mkDiv(clonedDoc, fieldSnap['__ll_name']), _llNC);
+  const _llAC = clonedEl.querySelector('.address-main-ll'); if (_llAC && fieldSnap['__ll_addr']) _llAC.parentNode.replaceChild(_mkDiv(clonedDoc, fieldSnap['__ll_addr']), _llAC);
+  [...clonedEl.querySelectorAll('input.appliance-number-input')].forEach((inp, i) => {
+    const s = appNumSnaps[i]; if (!s) return;
+    const div = clonedDoc.createElement('div');
+    div.textContent = s.value;
+    div.style.cssText = `font-family:${s.snap.fontFamily};font-size:${s.snap.fontSize};font-weight:${s.snap.fontWeight};color:${s.snap.color};background:transparent;width:${s.snap.w}px;height:${s.snap.h}px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;`;
+    inp.parentNode.replaceChild(div, inp);
+  });
+}
+
+// The CP12 with real text. Null when it cannot be made here, and the picture version is used
+async function _premiumCP12() {
+  await cp12SigsReady();
+  const wrap = document.getElementById('cp12Wrap');
+  if (!wrap) return null;
+  const zoom = wrap.style.zoom, hidden = wrap.style.display === 'none';
+  wrap.style.zoom = '1';
+  if (hidden) { wrap.style.display = ''; void wrap.offsetHeight; }
+  let pages;
+  try {
+    pages = ['page1', 'page2'].map(id => document.getElementById(id)).filter(Boolean).map(page => ({ page, snaps: _snapshotCP12(page) }));
+  } finally {
+    wrap.style.display = hidden ? 'none' : wrap.style.display;
+    wrap.style.zoom = zoom;
+  }
+  const ref = cp12Field('cert_ref') || 'DRAFT';
+  const spill = [];
+  return tryPremiumPdf(async doc => {
+    await addAppStyles(doc);
+    const holder = doc.createElement('div');
+    holder.id = 'cp12Wrap';
+    holder.className = wrap.className;
+    doc.body.appendChild(holder);
+    pages.forEach(({ page, snaps }) => {
+      const copy = doc.importNode(page, true);
+      holder.appendChild(copy);
+      _staticCP12(doc, copy, snaps);
+    });
+  }, {
+    pages: '#cp12Wrap > .page', landscape: true,
+    title: 'Gas Safety Record ' + ref,
+    subject: String(cp12Field('install_address') || '').replace(/\s*\n\s*/g, ', '),
+    author: cp12Field('company_name') || getSetting('gas_co_name', getSetting('company_name', '')),
+    finish: doc => {
+      doc.querySelectorAll('#cp12Wrap > .page').forEach(page => _fitGasText(page, spill));
+      if (spill.length) _continuationPage(doc, spill, ref);
+    }
+  });
+}
+
+// The full text of anything that did not fit its box, on a sheet of its own
+function _continuationPage(doc, spill, ref) {
+  const names = { remedial_action: 'Remedial Action Required', work_details: 'Work Carried Out', install_address: 'Installation / Inspection Address', business_address: 'Engineer / Business Details', landlord: 'Landlord / Customer Details' };
+  const add = (parent, css, text) => {
+    const el = doc.createElement('div');
+    el.style.cssText = css;
+    el.textContent = text;
+    parent.appendChild(el);
+    return el;
+  };
+  const sheet = add(doc.getElementById('cp12Wrap'), 'font-family:Inter,sans-serif;color:#111827', '');
+  sheet.className = 'page';
+  add(sheet, 'background:#1e3a5f;color:#fff;font-weight:700;font-size:13px;padding:7px 12px;margin-bottom:6px', 'GAS SAFETY RECORD \u2014 CONTINUATION SHEET \u2014 ' + ref);
+  spill.forEach(([field, value]) => {
+    add(sheet, 'color:#1e3a5f;font-weight:700;font-size:12px;margin-top:10px', names[field] || field.replace(/^defect_/, 'Defect ').replace(/_/g, ' '));
+    add(sheet, 'font-size:12px;line-height:1.45;white-space:pre-wrap', value);
+  });
+  // more than one sheet of it: the picture version pages it properly
+  if (sheet.scrollHeight > sheet.clientHeight + 1) throw new Error('continuation text is longer than a page');
+}
+
 // ── html2canvas fallback renderer ────────────────────────
 
 export async function _buildCP12PdfFromHTML(returnB64 = false) {
@@ -391,88 +540,12 @@ export async function _buildCP12PdfFromHTML(returnB64 = false) {
       if (i > 0) doc.addPage('a4', 'landscape');
       const livePage = document.getElementById(pageIds[i]);
       if (!livePage) continue;
-      const fieldSnap = {};
-      livePage.querySelectorAll('[data-field]').forEach(el => {
-        if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return;
-        const cs = window.getComputedStyle(el);
-        const r = el.getBoundingClientRect();
-        fieldSnap[el.dataset.field] = {
-          value: el.value || '', isTA: el.tagName === 'TEXTAREA',
-          w: r.width, h: r.height,
-          fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight,
-          color: cs.color, background: cs.backgroundColor,
-          ptop: cs.paddingTop, pright: cs.paddingRight, pbottom: cs.paddingBottom, pleft: cs.paddingLeft,
-          lineHeight: cs.lineHeight, textAlign: cs.textAlign,
-          btop: cs.borderTop, bright: cs.borderRight, bbottom: cs.borderBottom, bleft: cs.borderLeft,
-          display: cs.display, verticalAlign: cs.verticalAlign
-        };
-      });
-      function _snapEl(el) {
-        const cs = window.getComputedStyle(el), r = el.getBoundingClientRect();
-        return { value: el.value || '', isTA: el.tagName === 'TEXTAREA', w: r.width, h: r.height, fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight, color: cs.color, background: cs.backgroundColor, ptop: cs.paddingTop, pright: cs.paddingRight, pbottom: cs.paddingBottom, pleft: cs.paddingLeft, lineHeight: cs.lineHeight, textAlign: cs.textAlign, btop: cs.borderTop, bright: cs.borderRight, bbottom: cs.borderBottom, bleft: cs.borderLeft, display: cs.display, verticalAlign: cs.verticalAlign };
-      }
-      const _llName = livePage.querySelector('#cp12-ll-name'); if (_llName) fieldSnap['__ll_name'] = _snapEl(_llName);
-      const _llAddr = livePage.querySelector('.address-main-ll'); if (_llAddr) fieldSnap['__ll_addr'] = _snapEl(_llAddr);
-      const sigSnap = {};
-      livePage.querySelectorAll('canvas.sig-canvas').forEach(c => {
-        const f = c.dataset.sigField;
-        const id = c.getContext('2d').getImageData(0, 0, c.width, c.height);
-        const hasInk = Array.from(id.data).some((v, j) => j % 4 !== 3 && v !== 0);
-        sigSnap[f] = { dataUrl: hasInk ? c.toDataURL('image/png') : null, className: c.className, style: c.style.cssText };
-      });
-      const ccSnap = {};
-      livePage.querySelectorAll('.choice-cycle[data-group]').forEach(btn => {
-        const cs = window.getComputedStyle(btn);
-        ccSnap[btn.dataset.group] = { text: btn.textContent.trim(), fontSize: cs.fontSize, fontWeight: cs.fontWeight, color: cs.color, fontFamily: cs.fontFamily };
-      });
-      const appNumSnaps = [];
-      livePage.querySelectorAll('input.appliance-number-input').forEach(inp => { appNumSnaps.push({ value: inp.value, snap: _snapEl(inp) }); });
+      const snaps = _snapshotCP12(livePage);
       const canvas = await window.html2canvas(livePage, {
         scale: 1.5, useCORS: true, allowTaint: true, backgroundColor: '#ffffff',
         logging: false, imageTimeout: 5000,
         onclone: (clonedDoc, clonedEl) => {
-          Object.entries(ccSnap).forEach(([grp, snap]) => {
-            const btn = clonedEl.querySelector(`.choice-cycle[data-group="${grp}"]`);
-            if (!btn) return;
-            const span = clonedDoc.createElement('span');
-            span.textContent = snap.text;
-            span.style.cssText = `font-size:${snap.fontSize};font-weight:${snap.fontWeight};color:${snap.color};font-family:${snap.fontFamily};display:inline-block;text-align:center;white-space:nowrap;`;
-            btn.parentNode.replaceChild(span, btn);
-          });
-          clonedEl.querySelectorAll('.no-print,.copy-address-btn,.sig-clear-btn,.inline-history-section,.fast-date-drum,input[type="file"],button,.co-hanger').forEach(el => el.remove());
-          clonedEl.querySelectorAll('.choice-group input[type="hidden"]').forEach(inp => inp.remove());
-          clonedEl.querySelectorAll('canvas.sig-canvas').forEach(c => {
-            const f = c.dataset.sigField; const s = sigSnap[f];
-            if (!s) return;
-            let rep;
-            if (s.dataUrl) { rep = clonedDoc.createElement('img'); rep.src = s.dataUrl; rep.className = s.className; rep.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain;display:block;'; }
-            else { rep = clonedDoc.createElement('span'); rep.className = s.className; rep.style.cssText = s.style; }
-            c.parentNode.replaceChild(rep, c);
-          });
-          clonedEl.querySelectorAll('input[data-field],textarea[data-field]').forEach(el => {
-            const fd = fieldSnap[el.dataset.field];
-            if (!fd) { el.style.visibility = 'hidden'; return; }
-            const div = clonedDoc.createElement('div');
-            div.style.cssText = [`font-family:${fd.fontFamily}`, `font-size:${fd.fontSize}`, `font-weight:${fd.fontWeight}`, `color:${fd.color}`, `background:${fd.background}`, `padding-top:${fd.ptop}`, `padding-right:${fd.pright}`, `padding-bottom:${fd.pbottom}`, `padding-left:${fd.pleft}`, `width:${fd.w}px`, `height:${fd.h}px`, `line-height:${fd.lineHeight}`, `text-align:${fd.textAlign}`, `border-top:${fd.btop}`, `border-right:${fd.bright}`, `border-bottom:${fd.bbottom}`, `border-left:${fd.bleft}`, `box-sizing:border-box`, `white-space:${fd.isTA ? 'pre-wrap' : 'nowrap'}`, `word-wrap:break-word`, `overflow:hidden`, ...(fd.isTA ? [`display:block`, `vertical-align:top`] : [`display:flex`, `align-items:center`, `justify-content:${fd.textAlign === 'center' ? 'center' : fd.textAlign === 'right' ? 'flex-end' : 'flex-start'}`])].join(';');
-            div.textContent = fd.value;
-            div.dataset.fit = el.dataset.field;
-            el.parentNode.replaceChild(div, el);
-          });
-          function _mkDiv(clonedDoc, d) {
-            const div = clonedDoc.createElement('div');
-            div.style.cssText = [`font-family:${d.fontFamily}`, `font-size:${d.fontSize}`, `font-weight:${d.fontWeight}`, `color:${d.color}`, `background:${d.background}`, `padding-top:${d.ptop}`, `padding-right:${d.pright}`, `padding-bottom:${d.pbottom}`, `padding-left:${d.pleft}`, `width:${d.w}px`, `height:${d.h}px`, `line-height:${d.lineHeight}`, `text-align:${d.textAlign}`, `border-top:${d.btop}`, `border-right:${d.bright}`, `border-bottom:${d.bbottom}`, `border-left:${d.bleft}`, `box-sizing:border-box`, `white-space:${d.isTA ? 'pre-wrap' : 'nowrap'}`, `word-wrap:break-word`, `overflow:hidden`, ...(d.isTA ? [`display:block`, `vertical-align:top`] : [`display:flex`, `align-items:center`, `justify-content:${d.textAlign === 'center' ? 'center' : d.textAlign === 'right' ? 'flex-end' : 'flex-start'}`])].join(';');
-            div.dataset.fit = 'landlord';
-            div.textContent = d.value; if (!d.isTA && !(d.value || '').trim()) { div.style.cssText += ';height:0;overflow:hidden;padding:0;border:none'; } return div;
-          }
-          const _llNC = clonedEl.querySelector('#cp12-ll-name'); if (_llNC && fieldSnap['__ll_name']) _llNC.parentNode.replaceChild(_mkDiv(clonedDoc, fieldSnap['__ll_name']), _llNC);
-          const _llAC = clonedEl.querySelector('.address-main-ll'); if (_llAC && fieldSnap['__ll_addr']) _llAC.parentNode.replaceChild(_mkDiv(clonedDoc, fieldSnap['__ll_addr']), _llAC);
-          [...clonedEl.querySelectorAll('input.appliance-number-input')].forEach((inp, i) => {
-            const s = appNumSnaps[i]; if (!s) return;
-            const div = clonedDoc.createElement('div');
-            div.textContent = s.value;
-            div.style.cssText = `font-family:${s.snap.fontFamily};font-size:${s.snap.fontSize};font-weight:${s.snap.fontWeight};color:${s.snap.color};background:transparent;width:${s.snap.w}px;height:${s.snap.h}px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;`;
-            inp.parentNode.replaceChild(div, inp);
-          });
+          _staticCP12(clonedDoc, clonedEl, snaps);
           _fitGasText(clonedEl, spill);
         }
       });
@@ -487,6 +560,8 @@ export async function _buildCP12PdfFromHTML(returnB64 = false) {
 }
 
 export async function buildCP12PdfBase64() {
+  const premium = await _premiumCP12();
+  if (premium) return blobToBase64(premium);
   const doc = await _buildCP12PdfFromHTML(true);
   return doc.output('datauristring').split(',')[1];
 }
@@ -495,7 +570,6 @@ export async function buildCP12PdfBase64() {
 let _printUrl = null;
 export async function printGasCertificate() {
   if (!cp12RequireAppliance()) return;
-  if (!window.jspdf) { toast('PDF library not loaded', 'error'); return; }
   // Phones, and browsers that do not display PDFs, cannot print one from inside the page
   if (!navigator.pdfViewerEnabled || /android|iphone|ipad|ipod/i.test(navigator.userAgent)) {
     await downloadCP12PDF(null);
@@ -504,14 +578,14 @@ export async function printGasCertificate() {
   }
   showOverlay('Preparing to print…');
   try {
-    const doc = await _buildCP12PdfFromHTML(false);
-    const saveInstead = () => {
-      doc.save(`Gas_${(cp12Field('cert_ref') || 'DRAFT').replace(/[^\w-]/g, '_')}.pdf`);
+    const blob = await _cp12Blob();
+    const saveInstead = async () => {
+      await saveOrSharePdf(blob, `Gas_${(cp12Field('cert_ref') || 'DRAFT').replace(/[^\w-]/g, '_')}.pdf`);
       toast('Open the downloaded PDF to print it', 'success');
     };
     document.getElementById('gas-print-frame')?.remove();
     if (_printUrl) URL.revokeObjectURL(_printUrl);
-    _printUrl = URL.createObjectURL(doc.output('blob'));
+    _printUrl = URL.createObjectURL(blob);
     const frame = document.createElement('iframe');
     frame.id = 'gas-print-frame';
     frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
@@ -525,22 +599,23 @@ export async function printGasCertificate() {
   finally { hideOverlay(); }
 }
 
+// Real text where possible, otherwise the picture version
+async function _cp12Blob() {
+  const premium = await _premiumCP12();
+  if (premium) return premium;
+  return (await _buildCP12PdfFromHTML(false)).output('blob');
+}
+
 export async function downloadCP12PDF(btn) {
   if (!cp12RequireAppliance()) return;
-  if (!window.jspdf) { toast('PDF library not loaded', 'error'); return; }
   if (btn) btn.disabled = true;
   showOverlay('Generating PDF…');
   try {
-    const doc = await _buildCP12PdfFromHTML(false);
+    const blob = await _cp12Blob();
     const ref = cp12Field('cert_ref') || 'DRAFT';
-    const filename = `Gas_${ref.replace(/[^\w-]/g, '_')}.pdf`;
-    const _gasPdfBlob = new Blob([doc.output('arraybuffer')], { type: 'application/pdf' });
-    const _isMobile = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
-    if (_isMobile && navigator.canShare && navigator.canShare({ files: [new File([_gasPdfBlob], filename, { type: 'application/pdf' })] })) {
-      try { await navigator.share({ files: [new File([_gasPdfBlob], filename, { type: 'application/pdf' })], title: filename }); }
-      catch (e) { if (e.name !== 'AbortError') { doc.save(filename); toast('PDF downloaded ✓', 'success'); } }
-    } else { doc.save(filename); toast('PDF downloaded ✓', 'success'); }
-    if (state.editingGasId) await logAppEvent('PDF_DOWNLOADED', 'gas', state.editingGasId, ref);
+    const how = await saveOrSharePdf(blob, `Gas_${ref.replace(/[^\w-]/g, '_')}.pdf`);
+    if (how === 'saved') toast('PDF downloaded ✓', 'success');
+    if (how !== 'cancelled' && state.editingGasId) await logAppEvent('PDF_DOWNLOADED', 'gas', state.editingGasId, ref);
   } catch (e) { toast('PDF error: ' + e.message, 'error'); }
   finally { hideOverlay(); if (btn) btn.disabled = false; }
 }

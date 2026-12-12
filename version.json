@@ -1,8 +1,14 @@
 {
-  "v": "2.4.70",
-  "build": 252,
-  "new": 1,
+  "v": "2.4.71",
+  "build": 253,
+  "new": 6,
   "changes": [
+    "New: Save as PDF and email now make a sharper PDF on all four certificate types. The words are real text you can search, copy and zoom, the files are much smaller, and each PDF has a title and uses the long-term archive format (PDF/A). The Premium test button on fire certificates has gone, as this replaces it.",
+    "Changed: On phones, Save as PDF on Fire Alarm and Emergency Lighting certificates now opens the share menu, the same as PAT and Gas.",
+    "New: If a certificate has letters this cannot draw, such as Greek or Russian, the app makes the previous style of PDF instead, so you still get one.",
+    "Fixed: The extra sheet of a gas certificate no longer loses letters such as Ł and Ą.",
+    "Fixed: Gas certificates with no company logo no longer show \"Click to add logo\" on the PDF.",
+    "Fixed: Emergency lighting schedules no longer split the light number (such as EL-02) or the rated hours over two lines.",
     "Fixed: The Premium PDF button now also works on unsatisfactory fire certificates and ones with failed checks.",
     "New: Fire alarm certificates have a Premium PDF button to try. It makes a sharper PDF with real text you can search and zoom, and on phones opens the share menu. Save as PDF works as before.",
     "Fixed: The Print button on a gas certificate did nothing. It now prints the same pages you get from Download PDF.",
