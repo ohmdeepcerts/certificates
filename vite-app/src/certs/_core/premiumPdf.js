@@ -17,7 +17,8 @@ const FONTS = [
   ['Cormorant Garamond', cormorant600, 600], ['Cormorant Garamond', cormorant700, 700]
 ];
 // characters outside what the bundled fonts can draw (accented names such as Łukasz)
-const UNDRAWABLE = /[^\s -~ -ÿıŒœˆ˚˜ -⁯€™−✓]/;
+// (the certificate's own ticks, crosses and warning signs do draw)
+const UNDRAWABLE = /[^\s\u0020-\u007e\u00a0-\u00ff\u0131\u0152\u0153\u02c6\u02da\u02dc\u2000-\u206f\u20ac\u2122\u2212\u25b3\u26a0\u2713\u2717]/;
 
 // Returns a PDF Blob, or null when the certificate has characters this engine cannot draw yet
 export async function premiumPdf(certHtml) {
@@ -87,9 +88,11 @@ function _prepare(doc) {
     if (!parent || /^(SCRIPT|STYLE)$/.test(parent.tagName) || !node.nodeValue.trim()) return;
     let text = node.nodeValue;
     if (css(parent).textTransform === 'uppercase') text = text.toUpperCase();
-    if (inline(node.previousSibling)) text = text.replace(/^\s+/, ' ');
-    if (inline(node.nextSibling)) text = text.replace(/\s+$/, ' ');
-    node.nodeValue = text.replace(/✓ +/g, '✓ ');
+    if (inline(node.previousSibling)) text = text.replace(/^\s+/, '\u00a0');
+    if (inline(node.nextSibling)) text = text.replace(/\s+$/, '\u00a0');
+    // ...and the spaces on either side of the symbols
+    node.nodeValue = text.replace(/( ?)([\u25b3\u26a0\u2713\u2717])( ?)/g,
+      (m, before, sign, after) => (before ? '\u00a0' : '') + sign + (after ? '\u00a0' : ''));
   });
   // one certificate page per sheet; a hair under A4 height so no blank sheets appear
   doc.body.style.cssText += ';margin:0;padding:0;width:794px';

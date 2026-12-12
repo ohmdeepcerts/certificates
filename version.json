@@ -1,8 +1,9 @@
 {
-  "v": "2.4.69",
-  "build": 251,
+  "v": "2.4.70",
+  "build": 252,
   "new": 1,
   "changes": [
+    "Fixed: The Premium PDF button now also works on unsatisfactory fire certificates and ones with failed checks.",
     "New: Fire alarm certificates have a Premium PDF button to try. It makes a sharper PDF with real text you can search and zoom, and on phones opens the share menu. Save as PDF works as before.",
     "Fixed: The Print button on a gas certificate did nothing. It now prints the same pages you get from Download PDF.",
     "Fixed: In downloaded and emailed Fire Alarm and Emergency Lighting PDFs, the Pass, Fail and Tested OK badges were stretched much wider than their text. They now look the same as on screen.",
