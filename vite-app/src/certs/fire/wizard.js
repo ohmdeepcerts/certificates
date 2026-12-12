@@ -9,6 +9,7 @@ import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { attachFireFieldAC } from '../../directory/directory.js';
 import { fireBuildCertHTML } from './pdf.js';
 import { paginateWhenReady } from '../_core/paginate.js';
+import { fitBadgesForPdf } from '../_core/badges.js';
 
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
 import { idbEnqueue, refreshSyncBadge } from '../../lib/offline.js';
@@ -1795,16 +1796,7 @@ export async function _fireGeneratePDF(rec, asBase64) {
   } catch(e) {}
   try {
     var iDoc = iframe.contentDocument || iframe.contentWindow.document;
-    Array.from(iDoc.querySelectorAll('[style*="inline-block"]')).forEach(function(el) {
-      el.style.display = 'block';
-    });
-    Array.from(iDoc.querySelectorAll('*')).forEach(function(el) {
-      try {
-        if ((iframe.contentWindow.getComputedStyle(el)||{}).display === 'inline-block') {
-          el.style.display = 'block';
-        }
-      } catch(ee) {}
-    });
+    fitBadgesForPdf(iDoc);
     var JsPDF = window.jspdf ? window.jspdf.jsPDF : jsPDF;
     var pdf = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     await paginateWhenReady(iDoc);   // after the display fixes above, so the measured heights are the ones captured

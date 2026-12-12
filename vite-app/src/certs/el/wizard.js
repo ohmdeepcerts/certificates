@@ -7,6 +7,7 @@ import { navigate } from '../../nav/navigation.js';
 import { buildCertRefSeq, NO_NUMBER, _pcScore, _refAddrPart } from '../_core/refgen.js';
 import { dupAtPropertyStep, dupBeforeIssue, dupResetCheck } from '../_core/duplicates.js';
 import { paginateWhenReady } from '../_core/paginate.js';
+import { fitBadgesForPdf } from '../_core/badges.js';
 import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
@@ -1373,7 +1374,7 @@ body{background:#e7e4dc;font-family:'Inter',system-ui,sans-serif;padding:32px 24
             +'<div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#093423;margin-bottom:2px">Next Inspection Due</div>'
             +'<div style="font-size:11px;color:#5a6660">Periodic inspection must be completed by this date to maintain BS 5266-1 compliance.</div>'
           +'</div>'
-          +'<div style="font-size:18px;font-weight:800;color:#093423;white-space:nowrap;margin-left:20px">'+nextInsp+'</div>'
+          +'<div style="font-size:18px;font-weight:700;color:#093423;white-space:nowrap;margin-left:20px">'+nextInsp+'</div>'
         +'</div>'
         :'')
       +'<div class="fg">'
@@ -1401,7 +1402,7 @@ body{background:#e7e4dc;font-family:'Inter',system-ui,sans-serif;padding:32px 24
   var declText = r.certType==='EL.1'
     ? 'I, the undersigned, being the competent person responsible for the installation described in this certificate, declare that the emergency lighting system has been installed and commissioned in accordance with BS 5266-1:2025 and BS EN 50172:2024, and was found to be SATISFACTORY on the date of issue.'
     : 'I, the undersigned, being the competent person who carried out the periodic inspection and testing described in this certificate, declare that the system has been inspected and tested in accordance with BS 5266-1:2025 and BS EN 50172:2024, and was found to be '+(r.outcome||'—')+' on the date of issue.';
-  var _pv=function(v){return v==='✓'?'<span style="font-weight:800;color:#1e7a4c;font-size:14px">✓</span>':'<span style="font-size:10px;color:#8b968f;font-weight:600">N/A</span>';};
+  var _pv=function(v){return v==='✓'?'<span style="font-weight:700;color:#1e7a4c;font-size:14px">✓</span>':'<span style="font-size:10px;color:#8b968f;font-weight:600">N/A</span>';};
   var _pr=function(label,val){return '<div style="display:flex;align-items:center;border-bottom:1px solid #d5e5db"><div style="flex:1;padding:6px 10px;font-size:11px;color:#5a6660">'+label+'</div><div style="width:70px;padding:6px 10px;text-align:center;border-left:1px solid #d5e5db">'+_pv(val||'N/A')+'</div></div>';};
   var p2b = '<div class="cert-page">'
     +contHead(r.certType, 2, totalPages, 'System Purpose &amp; Test Instruments', ref, nic, coName)
@@ -1675,7 +1676,7 @@ function _elExpiryPill(d) {
   else                 { bg='#f0fdf4'; col='#16a34a'; bord='#86efac'; sub='DAYS'; }
   var num = Math.abs(days);
   return '<span style="display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;padding:6px 12px;border-radius:10px;background:'+bg+';border:1.5px solid '+bord+';gap:1px;flex-shrink:0">'
-    +'<span style="font-size:16px;font-weight:800;color:'+col+';line-height:1;letter-spacing:-.02em">'+num+'</span>'
+    +'<span style="font-size:16px;font-weight:700;color:'+col+';line-height:1;letter-spacing:-.02em">'+num+'</span>'
     +'<span style="font-size:8px;font-weight:700;color:'+col+';opacity:.7;text-transform:uppercase;letter-spacing:.1em;line-height:1;margin-top:2px">'+sub+'</span>'
     +'</span>';
 }
@@ -1809,19 +1810,7 @@ async function elGeneratePDF(rec, returnBlob) {
   } catch(e) {}
   try {
     var iDoc = iframe.contentDocument || iframe.contentWindow.document;
-    // Fix inline-block: html2canvas 1.4.1 misrenders display:inline-block elements.
-    // Fix 1: elements with inline style
-    Array.from(iDoc.querySelectorAll('[style*="inline-block"]')).forEach(function(el) {
-      el.style.display = 'block';
-    });
-    // Fix 2: elements with CSS class-based display:inline-block
-    Array.from(iDoc.querySelectorAll('*')).forEach(function(el) {
-      try {
-        if ((iframe.contentWindow.getComputedStyle(el)||{}).display === 'inline-block') {
-          el.style.display = 'block';
-        }
-      } catch(ee) {}
-    });
+    fitBadgesForPdf(iDoc);
     var JsPDF = window.jspdf ? window.jspdf.jsPDF : jsPDF;
     var pdf = new JsPDF({unit:'mm',format:'a4',orientation:'portrait'});
     await paginateWhenReady(iDoc);   // after the display fixes above, so the measured heights are the ones captured

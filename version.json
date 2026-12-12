@@ -1,8 +1,10 @@
 {
-  "v": "2.4.66",
-  "build": 248,
-  "new": 6,
+  "v": "2.4.67",
+  "build": 249,
+  "new": 2,
   "changes": [
+    "Fixed: In downloaded and emailed Fire Alarm and Emergency Lighting PDFs, the Pass, Fail and Tested OK badges were stretched much wider than their text. They now look the same as on screen.",
+    "Fixed: Some Emergency Lighting PDFs lost the space in the next inspection date.",
     "Fixed: Fire alarm certificates no longer cut off sections at the bottom of a page. Anything that does not fit now moves to a new A4 page, and long tables repeat their headings.",
     "Fixed: Emergency lighting certificates with long defect notes could leave out some luminaires, and long pages were squashed. Everything now prints, across as many A4 pages as it needs.",
     "Fixed: PAT certificates with a lot of appliances could leave some of them off. Every appliance now appears.",
