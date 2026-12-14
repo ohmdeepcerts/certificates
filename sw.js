@@ -1,8 +1,67 @@
-const CACHE = 'ohm-certs-v241';
-const SHELL = ['/certificates/', '/certificates/index.html'];
+const CACHE = 'ohm-certs-v242';
+const PAGE = '/certificates/index.html';
 
+// Every file of the build. deploy.ps1 writes this list, so do not edit it by hand.
+const FILES = [
+  // build-files:start
+  // page DD85CCD37735
+  'assets/assistant-api-DWyWFrg3.js',
+  'assets/assistant-EU_ycIZ4.js',
+  'assets/cert-el-DNLyJR8e.js',
+  'assets/cert-gas-BRmpmp65.js',
+  'assets/cert-pat-ezrIntyT.js',
+  'assets/cormorant-garamond-600-CAWa_IDr.ttf',
+  'assets/cormorant-garamond-700-HBwW-Pn8.ttf',
+  'assets/csv-DYwTLqom.js',
+  'assets/dashboard-mEp8Cf6N.js',
+  'assets/directory-Dn0p06O1.js',
+  'assets/dompdf.min-C7dqSWPE.js',
+  'assets/email-D6ilkbXq.js',
+  'assets/email-HywGJmXX.js',
+  'assets/engineers-pC3QYIf-.js',
+  'assets/index-BqAxrDkm.css',
+  'assets/index-Dhql0-Tp.js',
+  'assets/inter-400-C0Y2HmUy.ttf',
+  'assets/inter-600-BKSodWzs.ttf',
+  'assets/inter-700-DY8mplbi.ttf',
+  'assets/inter-900-BP9--NUV.ttf',
+  'assets/pdf-B0DVC5qF.js',
+  'assets/scan-DsIr04pJ.js',
+  'assets/signatures-Cl5VPqRU.js',
+  'assets/staff-CZld1b1_.js',
+  'assets/supabase-7KcKRj6y.js',
+  'assets/wizard-BD1C_Vnm.js',
+  'assets/wizard-DNnad8sY.js',
+  // build-files:end
+];
+
+// Saves the whole build, so the app opens with no signal straight after an install or an update.
+// A file's name changes when its content does, so one saved before is not downloaded again, and an
+// attempt cut short by a weak signal carries on from there next time.
+async function saveBuild() {
+  const cache = await caches.open(CACHE);
+  const results = await Promise.allSettled(FILES.map(async file => {
+    if (await cache.match(file)) return;
+    const response = await caches.match(file) || await fetch(file);
+    if (!response.ok) throw new Error(file + ': ' + response.status);
+    await cache.put(file, response);
+  }));
+  const failed = results.find(r => r.status === 'rejected');
+  if (failed) throw failed.reason;
+
+  // The page goes in last, so a saved page never asks for a file that was not saved
+  const page = await fetch(PAGE, { cache: 'reload' });
+  if (!page.ok) throw new Error(PAGE + ': ' + page.status);
+  // For a while after a release the previous page can still be handed out: try again later
+  const named = (await page.clone().text()).matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g);
+  if ([...named].some(m => !FILES.includes(m[1]))) throw new Error('the page is from another build');
+  await cache.put(PAGE, page);
+}
+
+// If something cannot be saved the install fails: the build already on the device stays in charge,
+// and the browser tries again at its next update check.
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));
+  e.waitUntil(saveBuild());
   self.skipWaiting();
 });
 
@@ -14,21 +73,19 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
 
-  // Navigation — network first so index.html is always fresh; cache only as offline fallback
+  // Navigation — network first so index.html is always fresh; the saved page is the offline fallback.
+  // Only saveBuild writes the saved page, so it always matches the saved files.
   if (e.request.mode === 'navigate') {
-    e.respondWith(
-      // no-store: GitHub Pages' 10-minute HTTP cache would otherwise serve the previous build
-      fetch('/certificates/index.html', { cache: 'no-store' })
-        .then(response => {
-          if (response.ok) caches.open(CACHE).then(c => c.put('/certificates/index.html', response.clone()));
-          return response;
-        })
-        .catch(() => caches.match('/certificates/index.html'))
-    );
+    // no-store: GitHub Pages' 10-minute HTTP cache would otherwise serve the previous build
+    const live = fetch(PAGE, { cache: 'no-store' });
+    const saved = () => caches.open(CACHE).then(c => c.match(PAGE));
+    e.respondWith(live.catch(saved));
+    // The saved build can be cleared (the Refresh button, or the device freeing space): save it again
+    e.waitUntil(live.then(async r => { if (r.ok && !await saved()) await saveBuild(); }).catch(() => {}));
     return;
   }
 
-  // App assets — cache on first fetch, serve from cache thereafter
+  // App assets — saved at install; anything else under assets/ is kept on first fetch
   if (url.pathname.startsWith('/certificates/assets/')) {
     e.respondWith(
       caches.open(CACHE).then(async cache => {
