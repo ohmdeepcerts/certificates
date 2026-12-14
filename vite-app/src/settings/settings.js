@@ -76,7 +76,7 @@ export async function sendTestEmail() {
     showOverlay('Sending test email…');
     try {
       const sent = await sendBrevoEmail(to, 'Test', `Test — OHM Certificates Email System`, html, null, null, null);
-      if (sent) toast('Test email sent ✓ — check inbox &amp; spam for ' + to, 'success', 6000);
+      if (sent) toast('Test email sent ✓ — check inbox and spam for ' + to, 'success', 6000);
     } catch (e) {
       toast('Failed: ' + e.message, 'error', 7000);
     } finally {
