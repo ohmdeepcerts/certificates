@@ -37,3 +37,27 @@ grant execute on function public.email_set_key(text) to service_role;
 
 -- The copy of the key in app_config is deliberately not moved into the vault: on 14 December 2026
 -- Brevo rejected it ("Key not found"), and copying it would have stopped email being sent.
+
+-- Step 2: after Build 258 was live --------------------------------------------------------------------
+
+-- An older, cached copy of the app must not be able to write secrets back when Settings are saved.
+-- Applied 14 December 2026 as the Supabase migration email_key_keep_out_of_settings.
+create or replace function public.keep_secrets_out_of_settings()
+returns trigger
+language plpgsql
+set search_path = public
+as $fn$
+begin
+  if new.key in ('brevo_api_key', 'gemini_key') then return null; end if;
+  return new;
+end;
+$fn$;
+
+revoke all on function public.keep_secrets_out_of_settings() from public, anon, authenticated;
+
+create or replace trigger keep_secrets_out_of_settings
+  before insert or update on public.app_config
+  for each row execute function public.keep_secrets_out_of_settings();
+
+-- The old, dead copy of the key. NOT RUN YET (the delete needs confirming):
+delete from public.app_config where key = 'brevo_api_key';
