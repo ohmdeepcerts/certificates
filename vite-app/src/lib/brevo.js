@@ -33,7 +33,12 @@ export async function sendBrevoEmail(to, toName, subject, htmlContent, pdfBase64
   if (pdfBase64 && pdfFilename) payload.attachment = [{ content: pdfBase64, name: pdfFilename }];
 
   const { data, error } = await sb.functions.invoke('send-email', { body: payload });
-  if (error) throw new Error(error.message || 'Email function error');
+  if (error) {
+    // The function says why it refused; the library's own message does not
+    let why = '';
+    try { why = (await error.context.json()).error || ''; } catch (e) { /* no reply to read */ }
+    throw new Error(why || error.message || 'Email function error');
+  }
   if (data && !data.ok) throw new Error(data.error || 'Email send failed');
   return { ok: true, messageId: (data && data.messageId) || '' };
 }

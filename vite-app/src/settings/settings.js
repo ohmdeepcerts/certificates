@@ -2,6 +2,7 @@ import { sb } from '../lib/supabase.js';
 import { state } from '../lib/state.js';
 import { toast, showOverlay, hideOverlay } from '../lib/utils.js';
 import { getSetting, upsertSetting, loadAppSettings } from '../lib/settings.js';
+import { sendBrevoEmail } from '../lib/brevo.js';
 import { logAppEvent } from '../audit/audit.js';
 
 // ── Email method toggle ────────────────────────────────────────────────────
@@ -74,8 +75,8 @@ export async function sendTestEmail() {
     const html = `<div style="font-family:Arial,sans-serif;max-width:580px;margin:0 auto"><div style="background:#1a3a6b;color:#fff;padding:20px 24px;border-radius:4px 4px 0 0"><h2 style="margin:0">OHM ELECTRICAL ENGINEERING LTD</h2><p style="margin:4px 0 0;font-size:13px">Certificate Email System</p></div><div style="padding:24px;background:#fff;border:1px solid #e0e0e0;border-top:0;border-radius:0 0 4px 4px"><p style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:4px;padding:12px 16px;color:#15803d;font-weight:bold">&#10003; Brevo email integration is working. PAT and CP12 certificates will arrive with PDF attachments.</p><p style="color:#555">Sent from: <strong>${fromEmail}</strong></p></div></div>`;
     showOverlay('Sending test email…');
     try {
-      await window.sendBrevoEmail(to, 'Test', `Test — OHM Certificates Email System`, html, null, null, null);
-      toast('Test email sent ✓ — check inbox &amp; spam for ' + to, 'success', 6000);
+      const sent = await sendBrevoEmail(to, 'Test', `Test — OHM Certificates Email System`, html, null, null, null);
+      if (sent) toast('Test email sent ✓ — check inbox &amp; spam for ' + to, 'success', 6000);
     } catch (e) {
       toast('Failed: ' + e.message, 'error', 7000);
     } finally {
@@ -84,6 +85,52 @@ export async function sendTestEmail() {
   } else {
     toast('Test only available for Brevo — switch method to Brevo first', 'warn', 4000);
   }
+}
+
+// ── Brevo key (admins only) ────────────────────────────────────────────────
+// The send-email server function keeps the key. This page can ask whether it works and hand it a new
+// one, but is never sent the key itself.
+async function emailKeyRequest(body) {
+  const failed = 'The email service could not be reached. Check your signal and try again.';
+  try {
+    const { data, error } = await sb.functions.invoke('send-email', { body });
+    if (!error) return data || { ok: false, error: failed };
+    let why = '';
+    try { why = (await error.context.json()).error || ''; } catch (e) { /* no reply to read */ }
+    return { ok: false, error: why || failed };
+  } catch (e) { return { ok: false, error: failed }; }
+}
+
+function showBrevoKeyStatus(text, colour) {
+  const el = document.getElementById('brevo-key-status');
+  if (el) { el.textContent = text; el.style.color = colour || 'var(--muted)'; }
+}
+
+export async function loadBrevoKeyStatus() {
+  const box = document.getElementById('brevo-key-admin');
+  if (!box) return;
+  box.hidden = state.currentProfile?.role !== 'admin';
+  if (box.hidden) return;
+  showBrevoKeyStatus('Checking the key…');
+  const r = await emailKeyRequest({ action: 'status' });
+  if (!r.ok) showBrevoKeyStatus(r.error);
+  else if (r.working === false) showBrevoKeyStatus('✗ Brevo does not accept the current key, so email is not being sent. Paste a new one.', 'var(--error)');
+  else if (r.working !== true) showBrevoKeyStatus('Brevo could not be reached to check the key just now.');
+  else showBrevoKeyStatus(r.saved ? '✓ A key is saved and Brevo accepts it.' : '✓ The key in use works. Paste a new one to replace it.', 'var(--success)');
+}
+
+export async function saveBrevoKey() {
+  const input = document.getElementById('s-brevo-key-new');
+  const btn = document.getElementById('brevo-key-btn');
+  const key = (input?.value || '').trim();
+  if (!key) { toast('Paste the new Brevo key first', 'warn'); return; }
+  if (btn) btn.disabled = true;
+  showBrevoKeyStatus('Checking the key with Brevo…');
+  const r = await emailKeyRequest({ action: 'set_key', key });
+  if (btn) btn.disabled = false;
+  if (r.ok) { input.value = ''; toast('New Brevo key saved ✓', 'success'); }
+  else toast(r.error || 'The key could not be saved', 'error', 7000);
+  loadBrevoKeyStatus();
 }
 
 // ── Load Settings UI ───────────────────────────────────────────────────────
@@ -182,7 +229,8 @@ export function loadSettingsUI() {
   document.getElementById('s-email-method').value     = getSetting('email_method', 'script');
   toggleEmailMethod();
   document.getElementById('s-script-url').value       = getSetting('email_script_url');
-  document.getElementById('s-brevo-key').value        = getSetting('brevo_api_key');
+  document.getElementById('s-brevo-key-new').value    = '';
+  loadBrevoKeyStatus();
   document.getElementById('s-from-email').value       = getSetting('email_from');
   document.getElementById('s-from-name').value        = getSetting('email_from_name');
   document.getElementById('s-fallback-email').value   = getSetting('email_fallback', '');
@@ -296,7 +344,6 @@ export async function saveSettings() {
     ['el_inst2_model',    document.getElementById('s-el-inst2-model').value],
     ['email_method',      document.getElementById('s-email-method').value],
     ['email_script_url',  document.getElementById('s-script-url').value],
-    ['brevo_api_key',     document.getElementById('s-brevo-key').value],
     ['email_from',        document.getElementById('s-from-email').value],
     ['email_from_name',   document.getElementById('s-from-name').value],
     ['email_fallback',    document.getElementById('s-fallback-email').value],
@@ -524,6 +571,7 @@ window.updateSidebarAppName = updateSidebarAppName;
 window.buildEmailSubject    = buildEmailSubject;
 window.getGlobalCC          = getGlobalCC;
 window.sendTestEmail        = sendTestEmail;
+window.saveBrevoKey         = saveBrevoKey;
 window.saveSettings         = saveSettings;
 window.switchSettingsTab    = switchSettingsTab;
 window.updateRefPreview     = updateRefPreview;

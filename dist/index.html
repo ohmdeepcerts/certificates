@@ -14,9 +14,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script src="./assets/jspdf-2.5.1.umd.min.js"></script>
 <script src="./assets/html2canvas-1.4.1.min.js"></script>
-  <script type="module" crossorigin src="./assets/index-Cd_WnnJC.js"></script>
+  <script type="module" crossorigin src="./assets/index-A8Gh3oeO.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/supabase-7KcKRj6y.js">
-  <link rel="modulepreload" crossorigin href="./assets/cert-pat-XVeLmyWL.js">
+  <link rel="modulepreload" crossorigin href="./assets/cert-pat-2kJ2X4LW.js">
   <link rel="stylesheet" crossorigin href="./assets/index-pjUnsqDv.css">
 </head>
 <body>
@@ -858,7 +858,15 @@
         <div class="form-section" id="email-section-brevo">
           <div class="form-section-title" style="color:var(--muted)">Brevo Settings</div>
           <div class="field-grid">
-            <div class="field-group" style="grid-column:1/-1"><label>Brevo API Key</label><input type="password" id="s-brevo-key" placeholder="xkeysib-…"></div>
+            <div class="field-group" style="grid-column:1/-1" id="brevo-key-admin" data-nodirty hidden>
+              <label for="s-brevo-key-new">Brevo API Key</label>
+              <div id="brevo-key-status" style="font-size:13px" role="status"></div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px">
+                <input type="password" id="s-brevo-key-new" autocomplete="off" placeholder="Paste a new key to replace it" style="flex:1 1 220px;min-width:0;width:auto">
+                <button type="button" class="btn btn-secondary" id="brevo-key-btn" onclick="saveBrevoKey()">Save key</button>
+              </div>
+              <div style="font-size:11px;color:var(--muted)">Checked with Brevo before it is saved. It is kept on the server and cannot be shown again.</div>
+            </div>
             <div class="field-group"><label>From Email</label><input type="email" id="s-from-email" placeholder="Compliance@ohmelectricals.co.uk"></div>
             <div class="field-group"><label>From Name</label><input type="text" id="s-from-name" placeholder="OHM Electrical Engineering Ltd"></div>
           </div>
@@ -1394,7 +1402,7 @@
             <div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);padding:16px">
               <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:10px">⚙ App Settings → Supabase</div>
               <div style="font-size:13px;margin-bottom:6px">Table: <code style="background:var(--surface);padding:2px 6px;border-radius:4px;font-size:12px">app_config</code></div>
-              <div style="font-size:12px;color:var(--muted);margin-bottom:10px">Stores: company name, phone, email, address, email method, PAT/Gas defaults — saved per user. Brevo API key stored here (never in source code).</div>
+              <div style="font-size:12px;color:var(--muted);margin-bottom:10px">Stores: company name, phone, email, address, email method, PAT/Gas defaults — saved per user. The Brevo API key is not stored here: it is kept on the server.</div>
               <a href="https://supabase.com/dashboard/project/iihnfgmsfshrgrhargxz/editor" target="_blank" class="btn btn-secondary btn-sm" style="display:inline-block;text-decoration:none">🔗 Open in Supabase Table Editor</a>
             </div>
 
