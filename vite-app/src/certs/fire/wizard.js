@@ -14,7 +14,7 @@ import { tryPremiumPdf, saveOrSharePdf, blobToBase64 } from '../_core/premiumPdf
 
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
 import { idbEnqueue, refreshSyncBadge } from '../../lib/offline.js';
-import { keepCopy } from '../../lib/device-data.js';
+import { latestOrSaved, savedNote, notLoaded } from '../../lib/saved-copy.js';
 
 let _w = {};
 let _dir = { properties: null };
@@ -1907,26 +1907,19 @@ export async function fireShowPreview(idx) {
 }
 
 // ── History ───────────────────────────────────────────────────────────────────
+let _fireLoad = 0;
+
 export async function loadFireHistory() {
   if (!state.currentUser) return;
-  if (!navigator.onLine) {
-    try {
-      const _c = JSON.parse(localStorage.getItem('_cache_fire_history') || 'null');
-      if (_c) {
-        _fireAllCerts = _c.data; _fireFiltered = _fireAllCerts; _firePage = 1; _fireCurrentQ = '';
-        renderFireList(_fireAllCerts, 1, '');
-        const _ago = new Date(_c.ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-        toast('Offline — showing certificates loaded at ' + _ago, 'info');
-        return;
-      }
-    } catch {}
-    toast('Offline — no cached fire certificates available', 'warn');
-    return;
-  }
-  var { data, error } = await sb.from('fire_certs').select('*').is('deleted_at', null).order('created_at', { ascending:false });
-  if (error) { console.error('loadFireHistory:', error); return; }
-  _fireAllCerts = data || [];
-  keepCopy('_cache_fire_history', { data: _fireAllCerts, ts: Date.now() });
+  const _fl = document.getElementById('fire-history-list');
+  const load = ++_fireLoad;
+  savedNote(_fl, null);
+  if (_fl) _fl.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><p>Loading…</p></div>';
+  const { rows, savedAt } = await latestOrSaved('_cache_fire_history', () => sb.from('fire_certs').select('*').is('deleted_at', null).order('created_at', { ascending:false }));
+  if (load !== _fireLoad) return;   // opened again while this one waited: the newer read shows the list
+  savedNote(_fl, savedAt, loadFireHistory);
+  if (!rows) return notLoaded(_fl, loadFireHistory);
+  _fireAllCerts = rows;
   _fireFiltered = _fireAllCerts; _firePage = 1; _fireCurrentQ = '';
   renderFireList(_fireAllCerts, 1, '');
 }

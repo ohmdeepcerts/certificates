@@ -1,8 +1,11 @@
 {
-  "v": "2.4.76",
-  "build": 258,
+  "v": "2.4.77",
+  "build": 259,
   "new": 3,
   "changes": [
+    "Fixed: With a weak signal, the certificate lists and the Directory now show the copy saved on your device, and say when it was saved.",
+    "Fixed: A weak signal can no longer empty the Directory saved on your device, or show \"No Gas cert\" for a property that has one.",
+    "Fixed: If a gas certificate cannot be loaded, PDF and Email now stop and tell you, instead of saving or sending blank pages.",
     "Changed: The key that lets the app send email is now locked away where no sign-in can read it. An administrator can replace it in Settings, Email, and it is checked before it is saved.",
     "Fixed: Send Test Email in Settings works again.",
     "Changed: If an email is refused, the app now says why.",

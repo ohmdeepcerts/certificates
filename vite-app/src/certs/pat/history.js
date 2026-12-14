@@ -10,7 +10,7 @@ import { loadPATForm } from './form.js';
 import { getSetting } from '../../lib/settings.js';
 import { certFontCss } from '../../lib/cert-fonts.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
-import { keepCopy } from '../../lib/device-data.js';
+import { latestOrSaved, savedNote, notLoaded } from '../../lib/saved-copy.js';
 
 function _buildPATCertHTML(r) {
   const esc = s => (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -172,26 +172,22 @@ function _patExpiryPill(r) {
 export function _patEarliestExp(r) { const d = (r.appliances || []).map(a => a.nextTest || '').filter(Boolean).sort(); return d[0] || ''; }
 
 // ─── Load PAT history ─────────────────────────────────
+let _patLoad = 0;
+
 export async function loadPATHistory() {
-  const _pl = document.getElementById('pat-list'); if (_pl) _pl.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><p>Loading…</p></div>';
-  if (!navigator.onLine) {
-    try {
-      const cached = JSON.parse(localStorage.getItem('_cache_pat_history') || 'null');
-      if (cached?.data) {
-        state.patReports = cached.data; _patFiltered = state.patReports; _patPage = 1; _patCurrentQ = '';
-        renderPATList(state.patReports, 1, '');
-        toast('Offline — showing data saved ' + new Date(cached.ts).toLocaleString(), 'info', 4000);
-        return;
-      }
-    } catch {}
-    if (_pl) _pl.innerHTML = '<div class="empty-state"><div class="empty-icon">⚡</div><p>Offline — no cached data yet. Load this page once while online first.</p></div>';
-    return;
-  }
-  let { data, error } = await sb.from('pat_reports').select('*').is('deleted_at', null).order('created_at', { ascending: false });
-  if (error && (error.message || '').includes('deleted_at')) { ({ data, error } = await sb.from('pat_reports').select('*').order('created_at', { ascending: false })); }
-  if (error) { toast('Failed to load PAT reports: ' + error.message, 'error'); return; }
-  state.patReports = data || [];
-  keepCopy('_cache_pat_history', { data: state.patReports, ts: Date.now() });
+  const _pl = document.getElementById('pat-list');
+  const load = ++_patLoad;
+  savedNote(_pl, null);
+  if (_pl) _pl.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><p>Loading…</p></div>';
+  const { rows, savedAt } = await latestOrSaved('_cache_pat_history', async () => {
+    const res = await sb.from('pat_reports').select('*').is('deleted_at', null).order('created_at', { ascending: false });
+    if (!(res.error?.message || '').includes('deleted_at')) return res;
+    return sb.from('pat_reports').select('*').order('created_at', { ascending: false });
+  });
+  if (load !== _patLoad) return;   // opened again while this one waited: the newer read shows the list
+  savedNote(_pl, savedAt, loadPATHistory);
+  if (!rows) return notLoaded(_pl, loadPATHistory);
+  state.patReports = rows;
   _patFiltered = state.patReports; _patPage = 1; _patCurrentQ = '';
   renderPATList(state.patReports, 1, '');
 }

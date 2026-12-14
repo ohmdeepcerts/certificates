@@ -3,9 +3,11 @@ import { state }   from '../lib/state.js';
 import { toast }   from '../lib/utils.js';
 import { navigate } from '../nav/navigation.js';
 import { keepCopy } from '../lib/device-data.js';
+import { latestOrSaved, savedNote, notLoaded } from '../lib/saved-copy.js';
 
 // ── Cache ──────────────────────────────────────────────────────────────────
 const _dir = { agents: null, landlords: null, properties: null, contacts: null, appliances: null, appFields: null };
+const _dirSavedAt = {};   // set while a list above is the saved copy rather than what the server holds
 const _dirTable = { agents: 'directory_agents', landlords: 'directory_landlords', properties: 'directory_properties', contacts: 'directory_contacts' };
 window._dirInvalidate = function(type) { if (type) _dir[type] = null; };
 let _dirActiveTab = 'agents';
@@ -43,7 +45,7 @@ export async function _autoSaveDirAfterCert(certType, data) {
       }
     }
     if (addr1) {
-      if (!_dir.properties) await dirLoad('properties');
+      if (!_dir.properties || _dirSavedAt.properties) await dirLoad('properties');
       const exists = (_dir.properties || []).some(r => norm(r.addr1) === norm(addr1) && (!postcode || norm(r.postcode) === norm(postcode)));
       if (!exists) {
         const rec = { addr1, addr2: addrLines[1] || '', town: addrLines[2] || '', county: addrLines[3] || '', postcode, is_active: true, usage_count: 0, created_at: now, created_by: uid };
@@ -57,7 +59,7 @@ export async function _autoSaveDirAfterCert(certType, data) {
       lName = lLines[0] || '';
     } else { lName = (data.landlord_name || '').trim(); lLines = [(data.landlord_address || '').trim()]; }
     if (lName) {
-      if (!_dir.landlords) await dirLoad('landlords');
+      if (!_dir.landlords || _dirSavedAt.landlords) await dirLoad('landlords');
       const exists = (_dir.landlords || []).some(r => norm(r.landlord_name || r.company_name) === norm(lName));
       if (!exists) {
         const lAddr = (certType === 'gas' ? lLines.slice(1) : lLines).filter(Boolean);
@@ -69,7 +71,7 @@ export async function _autoSaveDirAfterCert(certType, data) {
     if (certType === 'pat') {
       const aName = (data.agency_name || '').trim();
       if (aName) {
-        if (!_dir.agents) await dirLoad('agents');
+        if (!_dir.agents || _dirSavedAt.agents) await dirLoad('agents');
         const exists = (_dir.agents || []).some(r => norm(r.agency_name || r.contact_name) === norm(aName));
         if (!exists) {
           const aL = (data.agency_address || '').split(/[,\n]/).map(l => l.trim()).filter(Boolean);
@@ -114,7 +116,7 @@ export async function _autoSaveDirAfterCert(certType, data) {
         }
       }
     }
-    _dirCerts = null;
+    _forgetDirCerts();
   } catch (e) { /* silent */ }
 }
 
@@ -201,19 +203,10 @@ export async function backfillDirFromReports(btn) {
 
 export async function dirLoad(type) {
   const tbl = _dirTable[type]; if (!tbl) return [];
-  if (!navigator.onLine) {
-    try {
-      const _c = JSON.parse(localStorage.getItem('_cache_dir_' + type) || 'null');
-      if (_c) { _dir[type] = _c.data; return _dir[type]; }
-    } catch {}
-    _dir[type] = []; return [];
-  }
-  try {
-    const { data } = await sb.from(tbl).select('*').order('usage_count', { ascending: false });
-    _dir[type] = data || [];
-    keepCopy('_cache_dir_' + type, { data: _dir[type], ts: Date.now() });
-  } catch (e) { _dir[type] = []; }
-  return _dir[type];
+  const { rows, savedAt } = await latestOrSaved('_cache_dir_' + type, () => sb.from(tbl).select('*').order('usage_count', { ascending: false }));
+  _dirSavedAt[type] = savedAt;
+  if (rows) _dir[type] = rows;   // with neither, it stays unloaded and is asked for again next time
+  return _dir[type] || [];
 }
 
 function _dirMatchScore(type, r, ql) {
@@ -683,14 +676,18 @@ export async function switchDirTab(type) {
   await renderDirectoryPage();
 }
 
-let _dirCerts = null;
+let _dirCerts = null, _dirCertsSavedAt = null, _dirCertsFailed = false;
+function _forgetDirCerts() { _dirCerts = null; _dirCertsSavedAt = null; _dirCertsFailed = false; }
 async function _loadDirCerts() {
-  if (_dirCerts) return;
-  const [gr, pr] = await Promise.all([
-    sb.from('gas_certs').select('id,install_address,install_postcode,cert_date,next_check_date,status,landlord_address').in('status', ['completed', 'draft']).is('deleted_at', null),
-    sb.from('pat_reports').select('id,property_address,test_date,status,landlord_name,agency_name').is('deleted_at', null)
+  if (_dirCerts || _dirCertsFailed) return;
+  // When these cannot be read, the saved history stands in
+  const [gas, pat] = await Promise.all([
+    latestOrSaved('_cache_gas_history', () => sb.from('gas_certs').select('id,install_address,install_postcode,cert_date,next_check_date,status,landlord_address').in('status', ['completed', 'draft']).is('deleted_at', null), false),
+    latestOrSaved('_cache_pat_history', () => sb.from('pat_reports').select('id,property_address,test_date,status,landlord_name,agency_name').is('deleted_at', null), false),
   ]);
-  _dirCerts = { gas: gr.data || [], pat: pr.data || [] };
+  _dirCertsSavedAt = gas.savedAt || pat.savedAt;
+  if (gas.rows && pat.rows) _dirCerts = { gas: gas.rows, pat: pat.rows };
+  else _dirCertsFailed = true;   // nothing to go on: show no status rather than "No Gas cert"
 }
 const _dn = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -730,7 +727,7 @@ function _landlordCompliance(ll) {
   const props = (_dir.properties || []).filter(p => matched.has(p.id));
   let valid = 0, expiring = 0, expired = 0, missing = 0, totalGas = 0, totalPat = 0;
   props.forEach(p => {
-    const c = _propCompliance(p); if (!c) { missing++; return; }
+    const c = _propCompliance(p); if (!c) return;
     totalGas += c.gas.length; totalPat += c.pat.length;
     if (c.status === 'valid') valid++; else if (c.status === 'expiring') expiring++; else if (c.status === 'expired') expired++; else missing++;
   });
@@ -751,19 +748,23 @@ function _agentCompliance(ag) {
   }
   const props = (_dir.properties || []).filter(p => matched.has(p.id));
   let valid = 0, expiring = 0, expired = 0, missing = 0;
-  props.forEach(p => { const c = _propCompliance(p); if (!c) { missing++; return; } if (c.status === 'valid') valid++; else if (c.status === 'expiring') expiring++; else if (c.status === 'expired') expired++; else missing++; });
+  props.forEach(p => { const c = _propCompliance(p); if (!c) return; if (c.status === 'valid') valid++; else if (c.status === 'expiring') expiring++; else if (c.status === 'expired') expired++; else missing++; });
   return { propCount: props.length, valid, expiring, expired, missing };
 }
 
 export async function renderDirectoryPage() {
   const el = document.getElementById('dir-list-area'); if (!el) return;
   const type = _dirActiveTab;
+  savedNote(el, null);
   el.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><p>Loading…</p></div>';
   await Promise.all([
     _dir[type] ? null : dirLoad(type),
     (type === 'landlords' || type === 'agents') && !_dir.properties ? dirLoad('properties') : null,
     _loadDirCerts()
   ].filter(Boolean));
+  if (type !== _dirActiveTab) return;   // another tab was opened while this one was loading
+  savedNote(el, _dirSavedAt[type] || (type !== 'contacts' && _dirCertsSavedAt), openDirectoryPage);
+  if (!_dir[type]) return notLoaded(el, openDirectoryPage);
   const q = (document.getElementById('dir-search-input')?.value || '').trim();
   const showArch = document.getElementById('dir-show-archived')?.checked;
   let recs = _dir[type] || [];
@@ -799,6 +800,13 @@ function _dirPaginationHtml(total, page, totalPages) {
 }
 
 window._dirGoPage = function(n) { _dirPage = n; renderDirectoryPage(); };
+
+// Opening the page, or Try again, asks the server again for anything that could not be read last time
+export function openDirectoryPage() {
+  Object.keys(_dirSavedAt).forEach(t => { if (_dirSavedAt[t]) _dir[t] = null; });
+  if (_dirCertsFailed || _dirCertsSavedAt) _forgetDirCerts();
+  return renderDirectoryPage();
+}
 
 function _cpill(cls, icon, txt) { return `<span class="cpill cpill-${cls}">${icon} ${txt}</span>`; }
 function _daysPillHtml(days) {
@@ -1006,7 +1014,7 @@ function _detailEntity(type, r) {
 
 function _detailProperty(p) {
   const _e = v => (v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  if (!_dirCerts) return '<p style="color:var(--muted);font-size:13px;text-align:center;padding:20px">Loading certificate history…</p>';
+  if (!_dirCerts) return '<p style="color:var(--muted);font-size:13px;text-align:center;padding:20px">' + (_dirCertsFailed ? 'Certificate history could not be loaded. Check your signal, then open the Directory again.' : 'Loading certificate history…') + '</p>';
   const pc = _dn(p.postcode); const a1 = _dn(p.addr1);
   const gasCerts = (_dirCerts.gas || [])
     .filter(c => (pc && _dn(c.install_postcode) === pc) || (a1 && _dn((c.install_address || '').split('\n')[0]) === a1))

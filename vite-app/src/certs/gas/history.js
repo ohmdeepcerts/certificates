@@ -13,36 +13,28 @@ import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.
 import { parseGasDate, _fmtGasDate } from './helpers.js';
 import { loadGasForm } from './cp12.js';
 import { buildCP12PdfBase64, downloadCP12PDF } from './pdf.js';
-import { keepCopy } from '../../lib/device-data.js';
+import { latestOrSaved, savedNote, notLoaded } from '../../lib/saved-copy.js';
 
 // ── Module-level pagination/search state ──────────────────
 let _gasPage = 1, _gasFiltered = [], _gasCurrentQ = '';
+let _gasLoad = 0;
 
 // ── Load & render ─────────────────────────────────────────
 
 export async function loadGasHistory() {
   const _gl = document.getElementById('gas-list');
+  const load = ++_gasLoad;
+  savedNote(_gl, null);
   if (_gl) _gl.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><p>Loading…</p></div>';
-  if (!navigator.onLine) {
-    try {
-      const cached = JSON.parse(localStorage.getItem('_cache_gas_history') || 'null');
-      if (cached?.data) {
-        state.gasReports = cached.data; _gasFiltered = state.gasReports; _gasPage = 1; _gasCurrentQ = '';
-        renderGasList(state.gasReports, 1, '');
-        toast('Offline — showing data saved ' + new Date(cached.ts).toLocaleString(), 'info', 4000);
-        return;
-      }
-    } catch {}
-    if (_gl) _gl.innerHTML = '<div class="empty-state"><div class="empty-icon">⚡</div><p>Offline — no cached data yet. Load this page once while online first.</p></div>';
-    return;
-  }
-  let { data, error } = await sb.from('gas_certs').select('*').is('deleted_at', null).order('created_at', { ascending: false });
-  if (error && (error.message || '').includes('deleted_at')) {
-    ({ data, error } = await sb.from('gas_certs').select('*').order('created_at', { ascending: false }));
-  }
-  if (error) { toast('Failed to load Gas certs: ' + error.message, 'error'); return; }
-  state.gasReports = data || [];
-  keepCopy('_cache_gas_history', { data: state.gasReports, ts: Date.now() });
+  const { rows, savedAt } = await latestOrSaved('_cache_gas_history', async () => {
+    const res = await sb.from('gas_certs').select('*').is('deleted_at', null).order('created_at', { ascending: false });
+    if (!(res.error?.message || '').includes('deleted_at')) return res;
+    return sb.from('gas_certs').select('*').order('created_at', { ascending: false });
+  });
+  if (load !== _gasLoad) return;   // opened again while this one waited: the newer read shows the list
+  savedNote(_gl, savedAt, loadGasHistory);
+  if (!rows) return notLoaded(_gl, loadGasHistory);
+  state.gasReports = rows;
   _gasFiltered = state.gasReports; _gasPage = 1; _gasCurrentQ = '';
   renderGasList(state.gasReports, 1, '');
 }
@@ -194,7 +186,8 @@ export async function emailCP12FromList(id) {
   } catch (e) { toast('Error: ' + e.message, 'error'); hideOverlay(); return; }
   const toEmail = (r.recipient_email || '').trim() || r.business_email || getSetting('email_fallback', '');
   if (!toEmail) { toast('No recipient email on this certificate. Add a Fallback Email in Settings → Email → Email Defaults', 'warn'); hideOverlay(); return; }
-  await loadGasForm(id);
+  // The PDF is made from the form, so without this certificate on it the pages would be blank
+  if (!await loadGasForm(id, 'Could not load the certificate, so nothing was sent. Check your signal and try again.')) return;
   const bcc = getSetting('email_bcc', '');
   const toName = (r.sig_received_name || '').trim();
   let _gasRef1 = r.ref_number || ''; if (_gasRef1 && _gasRef1.trim().startsWith('{')) { try { const _p = JSON.parse(_gasRef1); _gasRef1 = _p.ref || _p.baseRef || ''; } catch (e) {} }
@@ -222,7 +215,10 @@ export async function emailCP12FromList(id) {
   finally { hideOverlay(); }
 }
 
-export async function openGasPDF(id) { await loadGasForm(id); await downloadCP12PDF(null); }
+export async function openGasPDF(id) {
+  if (!await loadGasForm(id, 'Could not load the certificate, so no PDF was made. Check your signal and try again.')) return;
+  await downloadCP12PDF(null);
+}
 
 export function _buildCP12EmailHtml(r) {
   const esc = s => (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

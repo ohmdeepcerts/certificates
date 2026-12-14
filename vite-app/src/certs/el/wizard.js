@@ -13,7 +13,7 @@ import { tryPremiumPdf, saveOrSharePdf } from '../_core/premiumPdf.js';
 import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
-import { keepCopy } from '../../lib/device-data.js';
+import { latestOrSaved, savedNote, notLoaded } from '../../lib/saved-copy.js';
 
 let _w = {};
 let _elDirty = false;
@@ -1595,27 +1595,20 @@ body{background:#e7e4dc;font-family:'Inter',system-ui,sans-serif;padding:32px 24
     +'</body></html>';
 }
 
+let _elLoad = 0;
+
 export async function loadELHistory() {
   if (!state.currentUser) return;
-  if (!navigator.onLine) {
-    try {
-      const cached = JSON.parse(localStorage.getItem('_cache_el_history') || 'null');
-      if (cached?.data) {
-        _elAllCerts = cached.data; window._elAllCerts = _elAllCerts; _elFiltered = _elAllCerts; _elPage = 1; _elCurrentQ = '';
-        renderELList(_elAllCerts, 1, '');
-        toast('Offline — showing data saved ' + new Date(cached.ts).toLocaleString(), 'info', 4000);
-        return;
-      }
-    } catch {}
-    const _el = document.getElementById('el-list');
-    if (_el) _el.innerHTML = '<div class="empty-state"><div class="empty-icon">⚡</div><p>Offline — no cached data yet. Load this page once while online first.</p></div>';
-    return;
-  }
-  var {data, error} = await sb.from('el_certs').select('*').is('deleted_at', null).order('created_at', {ascending:false});
-  if (error) { console.error('loadELHistory:', error); return; }
-  _elAllCerts = data || [];
+  const _el = document.getElementById('el-list');
+  const load = ++_elLoad;
+  savedNote(_el, null);
+  if (_el) _el.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><p>Loading…</p></div>';
+  const { rows, savedAt } = await latestOrSaved('_cache_el_history', () => sb.from('el_certs').select('*').is('deleted_at', null).order('created_at', {ascending:false}));
+  if (load !== _elLoad) return;   // opened again while this one waited: the newer read shows the list
+  savedNote(_el, savedAt, loadELHistory);
+  if (!rows) return notLoaded(_el, loadELHistory);
+  _elAllCerts = rows;
   window._elAllCerts = _elAllCerts;
-  keepCopy('_cache_el_history', { data: _elAllCerts, ts: Date.now() });
   _elFiltered = _elAllCerts; _elPage = 1; _elCurrentQ = '';
   renderELList(_elAllCerts, 1, '');
 }

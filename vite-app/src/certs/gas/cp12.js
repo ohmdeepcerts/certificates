@@ -469,10 +469,11 @@ export function newGasCert() {
   if (_ginNewEl) _ginNewEl.value = '';
 }
 
-export async function loadGasForm(id) {
+// Returns false when the certificate cannot be read: the form then still holds whatever was there before
+export async function loadGasForm(id, failed = 'Could not load the certificate. Check your signal and try again.') {
   showOverlay('Loading…');
   const { data: r, error } = await sb.from('gas_certs').select('*').eq('id', id).single();
-  hideOverlay(); if (error) { toast('Error loading', 'error'); return; }
+  hideOverlay(); if (error) { toast(failed, 'error'); return false; }
   state.gasDirty = false;
   state.editingGasId = id;
   dupResetCheck('gas');
@@ -507,6 +508,7 @@ export async function loadGasForm(id) {
   if (_ginEl) _ginEl.value = r.internal_notes || '';
   navigate('gas-new');
   _setGasViewMode(true);
+  return true;
 }
 
 export function getGasFormData() { return collectCP12FormData(); }
