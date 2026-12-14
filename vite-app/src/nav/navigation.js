@@ -3,6 +3,7 @@ import { saveSettings, loadSettingsUI } from '../settings/settings.js';
 import { loadAuditLog } from '../audit/audit.js';
 import { newPAT, doPatPreview } from '../certs/pat/form.js';
 import { loadPATHistory } from '../certs/pat/history.js';
+import { toast, showOverlay, hideOverlay } from '../lib/utils.js';
 
 // ── Settings leave guard ───────────────────────────────────────────────────
 export function showSettingsLeaveModal() {
@@ -143,7 +144,20 @@ export function toggleDesktopSidebar() {
   try { localStorage.setItem('sidebar_collapsed', collapsed ? '1' : ''); } catch {}
 }
 
+// ── Refresh button ─────────────────────────────────────────────────────────
+// Reloads the newest version. Nothing saved is cleared: the page is always fetched afresh and a file's name
+// changes with its content, so a reload is enough, and clearing left nothing to open with no signal.
 export async function hardRefresh() {
-  try { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); } catch {}
-  window.location.href = window.location.pathname + '?v=' + Date.now();
+  showOverlay('Refreshing…');
+  // A small file shows whether the server can be reached; on a weak signal, give up rather than hang
+  const reached = navigator.onLine && await Promise.race([
+    fetch('/certificates/manifest.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.status < 500, () => false),
+    new Promise(done => setTimeout(done, 6000, false)),
+  ]);
+  if (reached) {
+    window.location.href = window.location.pathname + '?v=' + Date.now();
+    return;
+  }
+  hideOverlay();
+  toast('No signal, so nothing was refreshed. Try again when you have signal.', 'warn');
 }

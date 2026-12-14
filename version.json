@@ -1,8 +1,9 @@
 {
-  "v": "2.4.73",
-  "build": 255,
+  "v": "2.4.74",
+  "build": 256,
   "new": 1,
   "changes": [
+    "Fixed: With no signal, the Refresh button no longer wipes the app saved on your device.",
     "Fixed: Straight after an update, the app now opens with no signal.",
     "Fixed: With no signal, reopening the app later no longer takes you to the sign-in screen. It opens with your saved lists, and certificates waiting to upload are sent when the signal is back.",
     "Fixed: A weak or dropped signal no longer signs you out, and administrators are no longer shown Install Required because of it.",

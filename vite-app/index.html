@@ -131,7 +131,7 @@
     <button class="hamburger" onclick="toggleSidebar()">☰</button>
     <span style="font-weight:700;color:var(--accent)">OHM Certificates</span>
     <span id="mobile-net-pill" class="mobile-net-pill net-online" style="margin-left:auto">● Live</span>
-    <button onclick="hardRefresh()" title="Hard refresh" style="margin-left:6px;background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;padding:4px 8px;line-height:1">↺</button>
+    <button onclick="hardRefresh()" title="Reload the latest version" style="margin-left:6px;background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;padding:4px 8px;line-height:1">↺</button>
   </div>
   <div class="sidebar-overlay" id="sidebar-overlay" onclick="closeSidebar()"></div>
   <span id="offline-pill-desktop" class="offline-pill">⚡ Offline — changes sync on reconnect</span>
@@ -209,7 +209,7 @@
           <div class="dash2-pills">
             <span class="dash2-pill" id="dash-sync-pill" aria-live="polite"><span class="dash2-dot" id="dash-sync-dot"></span><span id="dash-sync-text">All saved. Nothing waiting to upload</span></span>
             <span class="dash2-pill" id="dash-email-pill" hidden></span>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="hardRefresh()" title="Hard refresh (clear cache)">↺ Refresh</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="hardRefresh()" title="Reload the latest version">↺ Refresh</button>
           </div>
         </header>
 

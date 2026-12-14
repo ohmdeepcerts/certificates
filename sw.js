@@ -1,37 +1,37 @@
-const CACHE = 'ohm-certs-v242';
+const CACHE = 'ohm-certs-v243';
 const PAGE = '/certificates/index.html';
 
 // Every file of the build. deploy.ps1 writes this list, so do not edit it by hand.
 const FILES = [
   // build-files:start
-  // page DD85CCD37735
-  'assets/assistant-api-DWyWFrg3.js',
-  'assets/assistant-EU_ycIZ4.js',
-  'assets/cert-el-DNLyJR8e.js',
-  'assets/cert-gas-BRmpmp65.js',
-  'assets/cert-pat-ezrIntyT.js',
+  // page 3148885B9709
+  'assets/assistant-api-DkkxNG7d.js',
+  'assets/assistant-vHIkOl70.js',
+  'assets/cert-el-tFSUFQ62.js',
+  'assets/cert-gas-B9yY7_2S.js',
+  'assets/cert-pat-YA5fQBsd.js',
   'assets/cormorant-garamond-600-CAWa_IDr.ttf',
   'assets/cormorant-garamond-700-HBwW-Pn8.ttf',
-  'assets/csv-DYwTLqom.js',
-  'assets/dashboard-mEp8Cf6N.js',
-  'assets/directory-Dn0p06O1.js',
+  'assets/csv-BG4HlQQ5.js',
+  'assets/dashboard-CpUEzGWg.js',
+  'assets/directory-BZ145OBP.js',
   'assets/dompdf.min-C7dqSWPE.js',
-  'assets/email-D6ilkbXq.js',
-  'assets/email-HywGJmXX.js',
-  'assets/engineers-pC3QYIf-.js',
+  'assets/email-BOjfSHQR.js',
+  'assets/email-D8__ZQNx.js',
+  'assets/engineers-C0Nr60B7.js',
+  'assets/index-Bho-vONt.js',
   'assets/index-BqAxrDkm.css',
-  'assets/index-Dhql0-Tp.js',
   'assets/inter-400-C0Y2HmUy.ttf',
   'assets/inter-600-BKSodWzs.ttf',
   'assets/inter-700-DY8mplbi.ttf',
   'assets/inter-900-BP9--NUV.ttf',
-  'assets/pdf-B0DVC5qF.js',
-  'assets/scan-DsIr04pJ.js',
+  'assets/pdf-DYJkj4el.js',
+  'assets/scan-Dl5UUN09.js',
   'assets/signatures-Cl5VPqRU.js',
-  'assets/staff-CZld1b1_.js',
+  'assets/staff-BiPv2oWF.js',
   'assets/supabase-7KcKRj6y.js',
-  'assets/wizard-BD1C_Vnm.js',
-  'assets/wizard-DNnad8sY.js',
+  'assets/wizard-D3yL4cN4.js',
+  'assets/wizard-LEkuBTAX.js',
   // build-files:end
 ];
 
@@ -80,7 +80,7 @@ self.addEventListener('fetch', e => {
     const live = fetch(PAGE, { cache: 'no-store' });
     const saved = () => caches.open(CACHE).then(c => c.match(PAGE));
     e.respondWith(live.catch(saved));
-    // The saved build can be cleared (the Refresh button, or the device freeing space): save it again
+    // The saved build can go (the device freeing space, or an older version's Refresh button): save it again
     e.waitUntil(live.then(async r => { if (r.ok && !await saved()) await saveBuild(); }).catch(() => {}));
     return;
   }
