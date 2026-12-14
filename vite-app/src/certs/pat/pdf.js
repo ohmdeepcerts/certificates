@@ -146,8 +146,11 @@ function _patMeasure(html, tdFont) {
 
 // ─── PDF generation ───────────────────────────────────
 export async function openPATPDF(id) {
+  showOverlay('Loading…');
   const { data: r } = await sb.from('pat_reports').select('*').eq('id', id).single();
-  if (r) generatePATPDFFromData(r);
+  hideOverlay();
+  if (!r) { toast('Could not load the certificate, so no PDF was made. Check your signal and try again.', 'error'); return; }
+  generatePATPDFFromData(r);
 }
 
 export async function generatePATPDF() {

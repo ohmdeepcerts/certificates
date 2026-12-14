@@ -209,6 +209,11 @@ export async function dirLoad(type) {
   return _dir[type] || [];
 }
 
+// After a change, writes a list's saved copy. One that is itself a saved copy keeps its date.
+// Callers change only a list already read: one not read yet includes the change when it is, and starting
+// it with just the new entry would replace its saved copy.
+function _keepDir(type) { keepCopy('_cache_dir_' + type, { data: _dir[type], ts: _dirSavedAt[type] || Date.now() }); }
+
 function _dirMatchScore(type, r, ql) {
   let s = 0;
   const fields = type === 'agents' ? [r.agency_name, r.contact_name, r.email, r.postcode, r.phone, r.mobile, r.town, r.addr1] :
@@ -395,14 +400,14 @@ export async function quickSaveDirContact(type, name, addr1, addr2, town, postco
     if ((_dir.landlords || []).some(r => norm(r.landlord_name || r.company_name) === norm(n))) return 'exists';
     const rec = { landlord_name: n, company_name: '', addr1: addr1 || '', addr2: addr2 || '', town: town || '', postcode: (postcode || '').toUpperCase(), email: email || '', is_active: true, usage_count: 0, created_at: now, created_by: uid };
     const { data: c } = await sb.from('directory_landlords').insert(rec).select().single();
-    if (c) { if (!_dir.landlords) _dir.landlords = []; _dir.landlords.push(c); keepCopy('_cache_dir_landlords', { data: _dir.landlords, ts: Date.now() }); return c; }
+    if (c) { if (_dir.landlords) { _dir.landlords.push(c); _keepDir('landlords'); } return c; }
     return null;
   }
   if (type === 'agents') {
     if ((_dir.agents || []).some(r => norm(r.agency_name || r.contact_name) === norm(n))) return 'exists';
     const rec = { agency_name: n, addr1: addr1 || '', addr2: addr2 || '', town: town || '', postcode: (postcode || '').toUpperCase(), email: email || '', is_active: true, usage_count: 0, created_at: now, created_by: uid };
     const { data: c } = await sb.from('directory_agents').insert(rec).select().single();
-    if (c) { if (!_dir.agents) _dir.agents = []; _dir.agents.push(c); keepCopy('_cache_dir_agents', { data: _dir.agents, ts: Date.now() }); return c; }
+    if (c) { if (_dir.agents) { _dir.agents.push(c); _keepDir('agents'); } return c; }
     return null;
   }
   return null;
@@ -1235,7 +1240,7 @@ export async function saveDirRecord() {
   } else {
     data.is_active = true; data.usage_count = 0; data.created_at = new Date().toISOString(); data.created_by = state.currentUser?.id || null;
     let created; ({ data: created, error } = await sb.from(tbl).insert(data).select().single());
-    if (!error && created) { if (!_dir[type]) _dir[type] = []; _dir[type].push(created); }
+    if (!error && created) _dir[type]?.push(created);
   }
   if (error) { toast('Error: ' + error.message, 'error'); return; }
   toast(_dirEditId ? 'Record updated ✓' : 'Saved to Directory ✓', 'success');
@@ -1289,10 +1294,8 @@ window._dirDoChangeType = async function(type, id) {
     props.forEach(p => { p[propField] = null; p[newField] = ins.id; });
   }
   await sb.from(_dirTable[type]).delete().eq('id', id);
-  if (_dir[type]) { _dir[type] = _dir[type].filter(r => r.id !== id); keepCopy('_cache_dir_'+type, {data:_dir[type],ts:Date.now()}); }
-  if (!_dir[newType]) _dir[newType] = [];
-  _dir[newType].push(ins);
-  keepCopy('_cache_dir_'+newType, {data:_dir[newType],ts:Date.now()});
+  if (_dir[type]) { _dir[type] = _dir[type].filter(r => r.id !== id); _keepDir(type); }
+  if (_dir[newType]) { _dir[newType].push(ins); _keepDir(newType); }
   toast(`Moved to ${newLabel} ✓`, 'success');
   switchDirTab(newType);
 };

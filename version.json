@@ -1,8 +1,11 @@
 {
-  "v": "2.4.77",
-  "build": 259,
+  "v": "2.4.78",
+  "build": 260,
   "new": 3,
   "changes": [
+    "Fixed: Moving an agency to Landlord, or back, no longer leaves the Directory list showing only that one entry.",
+    "Fixed: Saving a landlord or agency from a gas certificate no longer cuts your saved Directory list down to that one entry.",
+    "Fixed: If a PAT certificate cannot be loaded, the PDF button now says so instead of doing nothing.",
     "Fixed: With a weak signal, the certificate lists and the Directory now show the copy saved on your device, and say when it was saved.",
     "Fixed: A weak signal can no longer empty the Directory saved on your device, or show \"No Gas cert\" for a property that has one.",
     "Fixed: If a gas certificate cannot be loaded, PDF and Email now stop and tell you, instead of saving or sending blank pages.",
