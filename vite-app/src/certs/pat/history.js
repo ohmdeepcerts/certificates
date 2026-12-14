@@ -9,6 +9,7 @@ import { patFd } from './form.js';
 import { loadPATForm } from './form.js';
 import { getSetting } from '../../lib/settings.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
+import { keepCopy } from '../../lib/device-data.js';
 
 function _buildPATCertHTML(r) {
   const esc = s => (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -189,7 +190,7 @@ export async function loadPATHistory() {
   if (error && (error.message || '').includes('deleted_at')) { ({ data, error } = await sb.from('pat_reports').select('*').order('created_at', { ascending: false })); }
   if (error) { toast('Failed to load PAT reports: ' + error.message, 'error'); return; }
   state.patReports = data || [];
-  try { localStorage.setItem('_cache_pat_history', JSON.stringify({ data: state.patReports, ts: Date.now() })); } catch {}
+  keepCopy('_cache_pat_history', { data: state.patReports, ts: Date.now() });
   _patFiltered = state.patReports; _patPage = 1; _patCurrentQ = '';
   renderPATList(state.patReports, 1, '');
 }

@@ -1,8 +1,12 @@
 {
-  "v": "2.4.71",
-  "build": 253,
-  "new": 6,
+  "v": "2.4.72",
+  "build": 254,
+  "new": 4,
   "changes": [
+    "Fixed: With no signal, reopening the app later no longer takes you to the sign-in screen. It opens with your saved lists, and certificates waiting to upload are sent when the signal is back.",
+    "Fixed: A weak or dropped signal no longer signs you out, and administrators are no longer shown Install Required because of it.",
+    "Changed: Sign out now asks you to confirm and clears the saved lists of certificates and clients from the device. Certificates waiting to upload, and unfinished PAT, Emergency Lighting and Fire Alarm forms, are kept.",
+    "Fixed: Settings that did not load can no longer be saved as blank over your real ones.",
     "New: Save as PDF and email now make a sharper PDF on all four certificate types. The words are real text you can search, copy and zoom, the files are much smaller, and each PDF has a title and uses the long-term archive format (PDF/A). The Premium test button on fire certificates has gone, as this replaces it.",
     "Changed: On phones, Save as PDF on Fire Alarm and Emergency Lighting certificates now opens the share menu, the same as PAT and Gas.",
     "New: If a certificate has letters this cannot draw, such as Greek or Russian, the app makes the previous style of PDF instead, so you still get one.",

@@ -27,6 +27,7 @@ export const state = {
   patReports:  [],
   gasReports:  [],
   appSettings: {},
+  settingsLoaded: false,   // false until app_config has been read from the server
 };
 
 // Convenience accessors

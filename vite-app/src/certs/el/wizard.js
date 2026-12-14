@@ -12,6 +12,7 @@ import { tryPremiumPdf, saveOrSharePdf } from '../_core/premiumPdf.js';
 import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
+import { keepCopy } from '../../lib/device-data.js';
 
 let _w = {};
 let _elDirty = false;
@@ -1613,7 +1614,7 @@ export async function loadELHistory() {
   if (error) { console.error('loadELHistory:', error); return; }
   _elAllCerts = data || [];
   window._elAllCerts = _elAllCerts;
-  try { localStorage.setItem('_cache_el_history', JSON.stringify({ data: _elAllCerts, ts: Date.now() })); } catch {}
+  keepCopy('_cache_el_history', { data: _elAllCerts, ts: Date.now() });
   _elFiltered = _elAllCerts; _elPage = 1; _elCurrentQ = '';
   renderELList(_elAllCerts, 1, '');
 }

@@ -6,6 +6,7 @@ import { getSetting } from '../lib/settings.js';
 import { patFd } from '../certs/pat/form.js';
 import { hlText, sortByWordStart } from '../lib/search.js';
 import { initAssistant } from './assistant.js';
+import { keepCopy } from '../lib/device-data.js';
 
 let _gsTimer = null;
 let _compAll = [];
@@ -268,7 +269,8 @@ export async function loadDashboard() {
       if (error) throw error;
       if (data) {
         d = data;
-        try { localStorage.setItem('_cache_dashboard2', JSON.stringify({ d, ts: Date.now() })); localStorage.removeItem('_cache_dashboard'); } catch {}
+        keepCopy('_cache_dashboard2', { d, ts: Date.now() });
+        try { localStorage.removeItem('_cache_dashboard'); } catch {}
       }
     } catch (e) { console.warn('Dashboard figures failed', e); }
   }

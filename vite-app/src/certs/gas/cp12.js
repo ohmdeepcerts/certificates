@@ -16,6 +16,7 @@ import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { doGasPreview, _applyCP12Zoom } from './preview.js';
 import { emailGas } from './history.js';
 import { dupBeforeIssue, dupResetCheck } from '../_core/duplicates.js';
+import { hasSignIn } from '../../lib/device-data.js';
 
 // ── Directory cache for inline suggest ───────────────────
 let _cpDir = { properties: null };
@@ -698,7 +699,7 @@ export function initCP12Form() {
   });
   // Auto-save every 4 seconds
   setInterval(function () {
-    try { localStorage.setItem('cp12_autosave_v1', JSON.stringify(collectCP12FormData())); } catch (e) {}
+    try { if (hasSignIn()) localStorage.setItem('cp12_autosave_v1', JSON.stringify(collectCP12FormData())); } catch (e) {}
   }, 4000);
   // Live reference number preview
   function _refreshGasRef() {

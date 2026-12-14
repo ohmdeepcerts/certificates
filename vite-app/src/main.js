@@ -12,10 +12,11 @@ try {
 // ── Core imports ──────────────────────────────────────────────────────────
 import { sb }                  from './lib/supabase.js';
 import { state }               from './lib/state.js';
-import { setOfflinePills, syncQueue, refreshSyncBadge } from './lib/offline.js';
+import { setOfflinePills, syncQueue, resumeSync, refreshSyncBadge } from './lib/offline.js';
 import { loadAppSettings }     from './lib/settings.js';
+import { removeCopiesIfSignedOut, signedInUser } from './lib/device-data.js';
 import { initAuthParticles }   from './auth/particles.js';
-import { onLogin, onLogout, switchAuthTab, doLogin, doLogout,
+import { onLogin, onLogout, checkAccount, waitingFor, switchAuthTab, doLogin, doLogout,
          doRequestAccess, doForgot, doSetNewPassword,
          doForceChangePassword, toggleAuthPw }      from './auth/auth.js';
 import { navigate, toggleSidebar, closeSidebar,
@@ -103,10 +104,14 @@ async function init() {
     history.replaceState(null, '', window.location.pathname + window.location.search);
     switchAuthTab('reset');
   } else {
-    const { data: { session } } = await sb.auth.getSession();
-    if (session) {
+    // Go by the stored sign-in: without a signal an expired one cannot be renewed, but it is still theirs.
+    // A sign-in arriving in the address (an emailed link) has to be read by the library first.
+    let user = window.location.hash.includes('access_token') ? null : signedInUser();
+    if (!user) user = (await sb.auth.getSession()).data.session?.user;
+    removeCopiesIfSignedOut();   // left behind by an earlier sign-out, or a sign-in the server has since ended
+    if (user) {
       await _loadCertGlobals();
-      await onLogin(session.user);
+      await onLogin(user);
     }
   }
 
@@ -119,13 +124,19 @@ async function init() {
       switchAuthTab('reset');
       return;
     }
-    if (event === 'SIGNED_IN' && session && !state.currentUser && !state.inPasswordRecovery) {
+    // A renewed sign-in: finish whatever was waiting for one. Deferred, as the library is still busy here.
+    if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') setTimeout(() => { checkAccount(); resumeSync(); }, 0);
+    if (event === 'SIGNED_IN' && session && !state.currentUser && !state.inPasswordRecovery
+        && waitingFor() !== session.user.id) {
       await _loadCertGlobals();
       await onLogin(session.user);
       _initGasForm();
     }
     if (event === 'SIGNED_OUT') { state.inPasswordRecovery = false; onLogout(); }
   });
+
+  // Signing out without a signal in another tab sends no auth event, so watch the stored sign-in too
+  window.addEventListener('storage', e => { if (e.key === sb.auth.storageKey && !e.newValue) onLogout(); });
 
   // Keyboard shortcuts
   document.getElementById('login-pass')?.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
@@ -206,6 +217,7 @@ async function init() {
   window.addEventListener('online', () => {
     clearInterval(_netPillTick);
     setOfflinePills(false);
+    checkAccount();
     syncQueue();
   });
   window.addEventListener('offline', () => {

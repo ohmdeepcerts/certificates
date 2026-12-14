@@ -14,6 +14,7 @@ import { tryPremiumPdf, saveOrSharePdf, blobToBase64 } from '../_core/premiumPdf
 
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
 import { idbEnqueue, refreshSyncBadge } from '../../lib/offline.js';
+import { keepCopy } from '../../lib/device-data.js';
 
 let _w = {};
 let _dir = { properties: null };
@@ -1938,7 +1939,7 @@ export async function loadFireHistory() {
   var { data, error } = await sb.from('fire_certs').select('*').is('deleted_at', null).order('created_at', { ascending:false });
   if (error) { console.error('loadFireHistory:', error); return; }
   _fireAllCerts = data || [];
-  try { localStorage.setItem('_cache_fire_history', JSON.stringify({ data: _fireAllCerts, ts: Date.now() })); } catch {}
+  keepCopy('_cache_fire_history', { data: _fireAllCerts, ts: Date.now() });
   _fireFiltered = _fireAllCerts; _firePage = 1; _fireCurrentQ = '';
   renderFireList(_fireAllCerts, 1, '');
 }

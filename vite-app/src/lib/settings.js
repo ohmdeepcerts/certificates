@@ -6,6 +6,7 @@ export async function loadAppSettings() {
   if (error) return false;   // keep what was loaded before
   state.appSettings = {};
   data.forEach(r => (state.appSettings[r.key] = r.value));
+  state.settingsLoaded = true;
   return true;
 }
 

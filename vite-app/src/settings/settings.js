@@ -1,7 +1,7 @@
 import { sb } from '../lib/supabase.js';
 import { state } from '../lib/state.js';
 import { toast, showOverlay, hideOverlay } from '../lib/utils.js';
-import { getSetting, upsertSetting } from '../lib/settings.js';
+import { getSetting, upsertSetting, loadAppSettings } from '../lib/settings.js';
 import { logAppEvent } from '../audit/audit.js';
 
 // ── Email method toggle ────────────────────────────────────────────────────
@@ -87,8 +87,14 @@ export async function sendTestEmail() {
 }
 
 // ── Load Settings UI ───────────────────────────────────────────────────────
+// Whether the form was filled from the settings. Filled without them (no signal) it is blank, and saving
+// it would wipe what is on the server.
+let _filled = false;
+
 export function loadSettingsUI() {
   state.settingsDirty = false;
+  _filled = state.settingsLoaded;
+  if (!_filled) loadAppSettings().then(ok => { if (ok && state.currentView === 'settings') loadSettingsUI(); });
   if (!window._settingsListenerBound) {
     const sv = document.getElementById('view-settings');
     if (sv) {
@@ -230,6 +236,10 @@ export function loadSettingsUI() {
 
 // ── Save Settings ──────────────────────────────────────────────────────────
 export async function saveSettings() {
+  if (!_filled) {
+    toast('Settings have not loaded, so nothing was saved. Check your signal and open Settings again.', 'error');
+    return;
+  }
   showOverlay('Saving…');
   const pairs = [
     ['pat_co_name',       document.getElementById('s-pat-co-name').value],

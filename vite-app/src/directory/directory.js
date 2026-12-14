@@ -2,6 +2,7 @@ import { sb }      from '../lib/supabase.js';
 import { state }   from '../lib/state.js';
 import { toast }   from '../lib/utils.js';
 import { navigate } from '../nav/navigation.js';
+import { keepCopy } from '../lib/device-data.js';
 
 // ── Cache ──────────────────────────────────────────────────────────────────
 const _dir = { agents: null, landlords: null, properties: null, contacts: null, appliances: null, appFields: null };
@@ -210,7 +211,7 @@ export async function dirLoad(type) {
   try {
     const { data } = await sb.from(tbl).select('*').order('usage_count', { ascending: false });
     _dir[type] = data || [];
-    try { localStorage.setItem('_cache_dir_' + type, JSON.stringify({ data: _dir[type], ts: Date.now() })); } catch {}
+    keepCopy('_cache_dir_' + type, { data: _dir[type], ts: Date.now() });
   } catch (e) { _dir[type] = []; }
   return _dir[type];
 }
@@ -401,14 +402,14 @@ export async function quickSaveDirContact(type, name, addr1, addr2, town, postco
     if ((_dir.landlords || []).some(r => norm(r.landlord_name || r.company_name) === norm(n))) return 'exists';
     const rec = { landlord_name: n, company_name: '', addr1: addr1 || '', addr2: addr2 || '', town: town || '', postcode: (postcode || '').toUpperCase(), email: email || '', is_active: true, usage_count: 0, created_at: now, created_by: uid };
     const { data: c } = await sb.from('directory_landlords').insert(rec).select().single();
-    if (c) { if (!_dir.landlords) _dir.landlords = []; _dir.landlords.push(c); try { localStorage.setItem('_cache_dir_landlords', JSON.stringify({ data: _dir.landlords, ts: Date.now() })); } catch {} return c; }
+    if (c) { if (!_dir.landlords) _dir.landlords = []; _dir.landlords.push(c); keepCopy('_cache_dir_landlords', { data: _dir.landlords, ts: Date.now() }); return c; }
     return null;
   }
   if (type === 'agents') {
     if ((_dir.agents || []).some(r => norm(r.agency_name || r.contact_name) === norm(n))) return 'exists';
     const rec = { agency_name: n, addr1: addr1 || '', addr2: addr2 || '', town: town || '', postcode: (postcode || '').toUpperCase(), email: email || '', is_active: true, usage_count: 0, created_at: now, created_by: uid };
     const { data: c } = await sb.from('directory_agents').insert(rec).select().single();
-    if (c) { if (!_dir.agents) _dir.agents = []; _dir.agents.push(c); try { localStorage.setItem('_cache_dir_agents', JSON.stringify({ data: _dir.agents, ts: Date.now() })); } catch {} return c; }
+    if (c) { if (!_dir.agents) _dir.agents = []; _dir.agents.push(c); keepCopy('_cache_dir_agents', { data: _dir.agents, ts: Date.now() }); return c; }
     return null;
   }
   return null;
@@ -1280,10 +1281,10 @@ window._dirDoChangeType = async function(type, id) {
     props.forEach(p => { p[propField] = null; p[newField] = ins.id; });
   }
   await sb.from(_dirTable[type]).delete().eq('id', id);
-  if (_dir[type]) { _dir[type] = _dir[type].filter(r => r.id !== id); try { localStorage.setItem('_cache_dir_'+type, JSON.stringify({data:_dir[type],ts:Date.now()})); } catch {} }
+  if (_dir[type]) { _dir[type] = _dir[type].filter(r => r.id !== id); keepCopy('_cache_dir_'+type, {data:_dir[type],ts:Date.now()}); }
   if (!_dir[newType]) _dir[newType] = [];
   _dir[newType].push(ins);
-  try { localStorage.setItem('_cache_dir_'+newType, JSON.stringify({data:_dir[newType],ts:Date.now()})); } catch {}
+  keepCopy('_cache_dir_'+newType, {data:_dir[newType],ts:Date.now()});
   toast(`Moved to ${newLabel} ✓`, 'success');
   switchDirTab(newType);
 };
@@ -1432,7 +1433,7 @@ export async function dirConfirmMerge() {
     const keepRec = _dir[type].find(r => r.id === keepId);
     if (keepRec) Object.assign(keepRec, merged);
     _dir[type] = _dir[type].filter(r => r.id !== discardId);
-    try { localStorage.setItem('_cache_dir_'+type, JSON.stringify({data:_dir[type],ts:Date.now()})); } catch {}
+    keepCopy('_cache_dir_'+type, {data:_dir[type],ts:Date.now()});
   }
   dirCloseMerge();
   toast('Merged successfully ✓', 'success');

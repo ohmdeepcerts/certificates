@@ -12,6 +12,7 @@ import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.
 import { parseGasDate, _fmtGasDate } from './helpers.js';
 import { loadGasForm } from './cp12.js';
 import { buildCP12PdfBase64, downloadCP12PDF } from './pdf.js';
+import { keepCopy } from '../../lib/device-data.js';
 
 // ── Module-level pagination/search state ──────────────────
 let _gasPage = 1, _gasFiltered = [], _gasCurrentQ = '';
@@ -40,7 +41,7 @@ export async function loadGasHistory() {
   }
   if (error) { toast('Failed to load Gas certs: ' + error.message, 'error'); return; }
   state.gasReports = data || [];
-  try { localStorage.setItem('_cache_gas_history', JSON.stringify({ data: state.gasReports, ts: Date.now() })); } catch {}
+  keepCopy('_cache_gas_history', { data: state.gasReports, ts: Date.now() });
   _gasFiltered = state.gasReports; _gasPage = 1; _gasCurrentQ = '';
   renderGasList(state.gasReports, 1, '');
 }

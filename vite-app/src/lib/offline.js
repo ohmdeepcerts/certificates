@@ -142,6 +142,7 @@ export async function refreshSyncBadge() {
 
 // ── Sync queue processor ───────────────────────────────────────────────────
 let _syncing = false;
+let _heldForSignIn = false;
 
 const _TABLES = { pat_upsert: 'pat_reports', el_upsert: 'el_certs', gas_upsert: 'gas_certs', fire_upsert: 'fire_certs' };
 
@@ -232,6 +233,10 @@ export async function syncQueue() {
   _syncing = true;
   const userId = state.currentUser.id;
   try {
+    // An expired sign-in has to renew first, or the uploads go without it and are refused
+    const { data: { session } } = await sb.auth.getSession();
+    _heldForSignIn = !session;
+    if (!session) return refreshSyncBadge();
     const items = await idbGetAll();
     if (!items.length) { setSyncBadge(0, 0, false); return; }
     const total = items.length;
@@ -268,4 +273,9 @@ export async function syncQueue() {
   } finally {
     _syncing = false;
   }
+}
+
+// The sign-in has renewed: send what was held back for it
+export function resumeSync() {
+  if (_heldForSignIn) syncQueue();
 }
