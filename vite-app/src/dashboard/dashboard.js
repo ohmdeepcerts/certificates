@@ -309,16 +309,16 @@ function _renderSyncPill() {
   const pill = document.getElementById('dash-sync-pill'), dot = document.getElementById('dash-sync-dot'), text = document.getElementById('dash-sync-text');
   if (!pill || !dot || !text) return;
   const s = _syncState;
-  const waiting = !s.syncing && s.pending > 0;
   let level = 'ok', msg = 'All saved. Nothing waiting to upload';
   if (s.syncing) { level = 'warn'; msg = 'Uploading. ' + Math.max(0, (s.total || 0) - (s.pending || 0)) + ' of ' + (s.total || 0) + ' done'; }
-  else if (s.pending > 0 && s.failed) { level = 'bad'; msg = _plural(s.pending, 'certificate is', 'certificates are') + ' saved on this device but not uploaded. Tap to try again'; }
-  else if (s.pending > 0) { level = 'warn'; msg = _plural(s.pending, 'certificate is', 'certificates are') + ' saved on this device, waiting to upload. Tap to upload'; }
+  else if (s.pending > 0 && s.failed) { level = 'bad'; msg = _plural(s.pending, 'certificate is', 'certificates are') + ' saved on this device but not uploaded. Tap to see why'; }
+  else if (s.pending > 0) { level = 'warn'; msg = _plural(s.pending, 'certificate is', 'certificates are') + ' saved on this device, waiting to upload. Tap to see them'; }
   dot.className = 'dash2-dot ' + level;
   text.textContent = msg;
-  pill.onclick = waiting ? () => { import('../lib/offline.js').then(m => m.syncQueue()); } : null;
-  pill.onkeydown = waiting ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pill.click(); } } : null;
-  if (waiting) { pill.setAttribute('role', 'button'); pill.tabIndex = 0; } else { pill.removeAttribute('role'); pill.removeAttribute('tabindex'); }
+  // Always opens the Waiting to upload list, which also shows the space used
+  pill.onclick = () => window.openUploads?.();
+  pill.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pill.click(); } };
+  pill.setAttribute('role', 'button'); pill.tabIndex = 0;
 }
 
 function _renderDashboard(d, remOn, remDays, saved) {

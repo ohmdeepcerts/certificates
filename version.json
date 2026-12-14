@@ -1,8 +1,10 @@
 {
-  "v": "2.4.78",
-  "build": 260,
-  "new": 3,
+  "v": "2.4.79",
+  "build": 261,
+  "new": 2,
   "changes": [
+    "New: Uploads & storage in the menu lists every certificate still waiting to upload, why one has not uploaded, and how much space the app uses.",
+    "Changed: Tapping the pending badge or the Dashboard line now opens that list, where Upload now sends them.",
     "Fixed: Moving an agency to Landlord, or back, no longer leaves the Directory list showing only that one entry.",
     "Fixed: Saving a landlord or agency from a gas certificate no longer cuts your saved Directory list down to that one entry.",
     "Fixed: If a PAT certificate cannot be loaded, the PDF button now says so instead of doing nothing.",

@@ -103,20 +103,21 @@ export function setOfflinePills(offline) {
 export function setSyncBadge(pending, total, syncing, failed = 0) {
   // The Dashboard shows the same state in its header, so tell it too
   try { window.dispatchEvent(new CustomEvent('ohm-sync', { detail: { pending, total, syncing: !!syncing, failed } })); } catch {}
+  const count = document.getElementById('uploads-badge');
+  if (count) { count.textContent = pending; count.hidden = !pending; }
   const el = document.getElementById('sync-badge');
   if (!el) return;
   clearTimeout(_syncBadgeTimer);
-  const waiting = !syncing && pending > 0;
-  el.onclick = waiting ? () => syncQueue() : null;
-  el.title = waiting ? 'Saved on this device only. Tap to upload.' : '';
-  el.style.cursor = waiting ? 'pointer' : '';
+  el.onclick = () => window.openUploads?.();
+  el.title = 'Tap to see what is waiting to upload';
+  el.style.cursor = 'pointer';
   if (syncing) {
     el.className = 'sync-badge syncing';
     el.innerHTML = `<span class="sync-spin">↑</span> ${total - pending}/${total} synced`;
     el.style.display = 'flex';
   } else if (pending > 0) {
     el.className = failed ? 'sync-badge failed' : 'sync-badge pending';
-    el.innerHTML = failed ? `⚠ ${pending} not uploaded · Retry` : `↑ ${pending} pending`;
+    el.innerHTML = failed ? `⚠ ${pending} not uploaded · See why` : `↑ ${pending} pending`;
     el.style.display = 'flex';
   } else if (total > 0) {
     el.className = 'sync-badge done';
@@ -143,6 +144,10 @@ export async function refreshSyncBadge() {
 // ── Sync queue processor ───────────────────────────────────────────────────
 let _syncing = false;
 let _heldForSignIn = false;
+let _uploadingId = null;
+
+// The queued certificate being sent right now, if any
+export function uploadingId() { return _uploadingId; }
 
 const _TABLES = { pat_upsert: 'pat_reports', el_upsert: 'el_certs', gas_upsert: 'gas_certs', fire_upsert: 'fire_certs' };
 
@@ -231,7 +236,6 @@ export async function syncQueue() {
   if (_syncing || !state.currentUser) return;
   if (!navigator.onLine) return refreshSyncBadge();
   _syncing = true;
-  const userId = state.currentUser.id;
   try {
     // An expired sign-in has to renew first, or the uploads go without it and are refused
     const { data: { session } } = await sb.auth.getSession();
@@ -240,7 +244,7 @@ export async function syncQueue() {
     const items = await idbGetAll();
     if (!items.length) { setSyncBadge(0, 0, false); return; }
     const total = items.length;
-    let done = 0, failed = 0, otherAccount = false;
+    let done = 0, failed = 0;
     const held = new Set();
     setSyncBadge(total, total, true);
 
@@ -249,29 +253,32 @@ export async function syncQueue() {
       // After a failed save, later saves of the same certificate wait, so an older one never lands on top
       const cert = item.supabaseId ? `${item.type}:${item.supabaseId}` : null;
       if (held.has(cert)) { failed++; continue; }
+      _uploadingId = item.localId;
+      setSyncBadge(total - done, total, true);
       try {
         await _upload(item);
         await _idbRemoveUploaded(item);
+        _uploadingId = null;
         setSyncBadge(total - ++done, total, true);
       } catch (e) {
         failed++;
         if (cert) held.add(cert);
-        if (item.userId !== userId) otherAccount = true;
         console.warn('Offline certificate not uploaded, kept on this device:', item.type, e);
+        // Kept with the item so the Waiting to upload list can say why
+        await idbPatchById(item.localId, { error: String(e?.message || e) }).catch(() => {});
       }
+      _uploadingId = null;
     }
 
     const remaining = await idbGetAll();
     if (!remaining.length) _lastSyncTime = Date.now();
     setSyncBadge(remaining.length, total, false, failed);
-    if (failed) {
-      const hint = otherAccount ? 'Sign in with the account that saved it to upload it.' : 'Tap Retry to try again.';
-      toast(`Not uploaded: ${failed} offline certificate${failed > 1 ? 's' : ''} still saved on this device. ${hint}`, 'error');
-    }
+    if (failed) toast(`Not uploaded: ${failed} offline certificate${failed > 1 ? 's' : ''} still saved on this device. Tap the badge to see why and try again.`, 'error');
   } catch (e) {
     console.warn('Offline sync stopped:', e);
   } finally {
     _syncing = false;
+    _uploadingId = null;
   }
 }
 

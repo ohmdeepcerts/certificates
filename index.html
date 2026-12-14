@@ -14,10 +14,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script src="./assets/jspdf-2.5.1.umd.min.js"></script>
 <script src="./assets/html2canvas-1.4.1.min.js"></script>
-  <script type="module" crossorigin src="./assets/index-BdAzLuwP.js"></script>
+  <script type="module" crossorigin src="./assets/index-FK40v7E9.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/supabase-7KcKRj6y.js">
-  <link rel="modulepreload" crossorigin href="./assets/cert-pat-CDGm5IvN.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-BNa5Qm8K.css">
+  <link rel="modulepreload" crossorigin href="./assets/cert-pat-g2dlhcKa.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-DQg7A0WM.css">
 </head>
 <body>
 <!-- ===== AUTH SCREEN ===== -->
@@ -131,11 +131,11 @@
   <div class="mobile-header">
     <button class="hamburger" onclick="toggleSidebar()">☰</button>
     <span style="font-weight:700;color:var(--accent)">OHM Certificates</span>
-    <span id="mobile-net-pill" class="mobile-net-pill net-online" style="margin-left:auto">● Live</span>
+    <span id="mobile-net-pill" class="mobile-net-pill net-online" style="margin-left:auto" role="button" tabindex="0" title="Waiting to upload" onclick="openUploads()">● Live</span>
     <button onclick="hardRefresh()" title="Reload the latest version" style="margin-left:6px;background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;padding:4px 8px;line-height:1">↺</button>
   </div>
   <div class="sidebar-overlay" id="sidebar-overlay" onclick="closeSidebar()"></div>
-  <span id="offline-pill-desktop" class="offline-pill">⚡ Offline — changes sync on reconnect</span>
+  <span id="offline-pill-desktop" class="offline-pill" role="button" tabindex="0" title="Waiting to upload" onclick="openUploads()">⚡ Offline — changes sync on reconnect</span>
   <div id="sync-badge"></div>
 
   <!-- Sidebar -->
@@ -161,6 +161,11 @@
       </div>
       <div class="nav-section" data-section="Fire Safety">
         <div class="nav-item" data-view="fire-history" onclick="navigate('fire-history')"><span class="nav-icon">🔴</span>Fire Alarm Certs</div>
+      </div>
+      <!-- Not tied to a permission: every engineer needs to see what has not uploaded -->
+      <div class="nav-section">
+        <div class="nav-section-label">This device</div>
+        <div class="nav-item" onclick="closeSidebar();openUploads()"><span class="nav-icon"><i class="fa-solid fa-cloud-arrow-up"></i></span>Uploads &amp; storage <span id="uploads-badge" class="nav-badge" hidden>0</span></div>
       </div>
       <div class="nav-section" data-section="Library">
         <div class="nav-section-label">Library</div>

@@ -19,6 +19,7 @@ import { sb }                  from './lib/supabase.js';
 import { state }               from './lib/state.js';
 import { setOfflinePills, syncQueue, resumeSync, refreshSyncBadge } from './lib/offline.js';
 import { loadAppSettings }     from './lib/settings.js';
+import { openUploads }         from './lib/uploads-panel.js';
 import { prepareCertFonts }    from './lib/cert-fonts.js';
 import { removeCopiesIfSignedOut, signedInUser } from './lib/device-data.js';
 import { initAuthParticles }   from './auth/particles.js';
@@ -40,6 +41,7 @@ Object.assign(window, {
   toast, openModal, closeModal, confirm2,
   showSettingsLeaveModal, closeSettingsLeaveModal,
   saveAndNavigate, leaveWithoutSaving,
+  openUploads,
 });
 
 // The gas A4 form (appliance boxes, signature pads) is built once its code is loaded. That also has to happen

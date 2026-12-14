@@ -30,7 +30,7 @@ export async function latestOrSaved(key, ask, keep = true) {
   return copy ? { rows: copy.data, savedAt: copy.ts } : { rows: null, savedAt: null };
 }
 
-function _when(ts) {
+export function savedWhen(ts) {
   const d = new Date(ts), now = new Date();
   const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   if (d.toDateString() === now.toDateString()) return 'today at ' + time;
@@ -61,7 +61,7 @@ export function savedNote(list, savedAt, retry) {
     list.before(note);
   }
   const why = navigator.onLine ? 'Could not get the latest list.' : 'Offline.';
-  note.replaceChildren(why + ' Showing the copy saved ' + _when(savedAt) + '.', _tryAgain(retry));
+  note.replaceChildren(why + ' Showing the copy saved ' + savedWhen(savedAt) + '.', _tryAgain(retry));
 }
 
 // In place of a list that could not be read and has no saved copy
