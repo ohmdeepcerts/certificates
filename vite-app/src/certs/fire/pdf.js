@@ -1,4 +1,5 @@
 import { getSetting } from '../../lib/settings.js';
+import { certFontCss } from '../../lib/cert-fonts.js';
 
 function _esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function _field(label, val) {
@@ -831,7 +832,7 @@ export function fireBuildCertHTML(r, siteHistory) {
   var css = `
 /* Ember & Flame — Fire Alarm Certificate
    dark:#7a1010  mid:#c01818  accent:#e08830  paper:#fdfaf8  pa:#f8edcc */
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;600;700;900&display=swap');
+${certFontCss()}
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:Inter,"Helvetica Neue",Arial,sans-serif;font-size:13px;color:#1c1010;background:#fdfaf8}
 @page{size:A4;margin:0}

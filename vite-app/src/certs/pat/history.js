@@ -8,6 +8,7 @@ import { parseGasDate } from '../gas/helpers.js';
 import { patFd } from './form.js';
 import { loadPATForm } from './form.js';
 import { getSetting } from '../../lib/settings.js';
+import { certFontCss } from '../../lib/cert-fonts.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
 import { keepCopy } from '../../lib/device-data.js';
 
@@ -116,7 +117,7 @@ function _buildPATCertHTML(r) {
       + `<div style="text-align:right"><div>Page ${pi + 1} of ${pages.length}</div>${accred ? `<div style="font-size:.6rem;color:#64748b;margin-top:1px">${esc(accred)}</div>` : ''}</div></div></div>`;
   });
 
-  const css = `@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800;900&display=swap');
+  const css = `${certFontCss()}
     *{box-sizing:border-box;margin:0;padding:0}
     body{font-family:'DM Sans',Arial,sans-serif;background:#d1d5db;padding:16px;display:flex;flex-direction:column;gap:12px;align-items:center}
     :root{--a4td:${tdFont}}

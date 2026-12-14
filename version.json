@@ -1,8 +1,9 @@
 {
-  "v": "2.4.74",
-  "build": 256,
+  "v": "2.4.75",
+  "build": 257,
   "new": 1,
   "changes": [
+    "Fixed: With no signal, icons and lettering now show, and PDF certificates can still be made.",
     "Fixed: With no signal, the Refresh button no longer wipes the app saved on your device.",
     "Fixed: Straight after an update, the app now opens with no signal.",
     "Fixed: With no signal, reopening the app later no longer takes you to the sign-in screen. It opens with your saved lists, and certificates waiting to upload are sent when the signal is back.",

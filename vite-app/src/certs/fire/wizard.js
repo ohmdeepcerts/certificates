@@ -1769,29 +1769,16 @@ export async function _fireGeneratePDF(rec, asBase64) {
   if (typeof window.jspdf === 'undefined' && typeof jsPDF === 'undefined') {
     throw new Error('jsPDF not loaded');
   }
-  var _gfId = '_fire-cert-gf';
-  if (!document.getElementById(_gfId)) {
-    var _gfl = document.createElement('link');
-    _gfl.id = _gfId;
-    _gfl.rel = 'stylesheet';
-    _gfl.href = 'https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;600;700;900&display=swap';
-    document.head.appendChild(_gfl);
-  }
+  // html2canvas draws text with the main document's fonts, so they have to be loaded here as well as in
+  // the frame. The app's own stylesheet declares them.
   try {
-    var _mainFontLink = document.getElementById(_gfId);
-    await new Promise(function(res) {
-      if (_mainFontLink.sheet) { res(); return; }
-      _mainFontLink.addEventListener('load', res, { once: true });
-      _mainFontLink.addEventListener('error', res, { once: true });
-      setTimeout(res, 5000);
-    });
-    await document.fonts.ready;
     await Promise.all([
       document.fonts.load('700 1em "Cormorant Garamond"'),
       document.fonts.load('600 1em "Cormorant Garamond"'),
       document.fonts.load('400 1em "Inter"'),
       document.fonts.load('700 1em "Inter"'),
-    ]).catch(function(){});
+    ]);
+    await document.fonts.ready;
   } catch(e) {}
 
   var iframe = document.createElement('iframe');

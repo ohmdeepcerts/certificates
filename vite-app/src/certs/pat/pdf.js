@@ -6,7 +6,7 @@ import { getSetting } from '../../lib/settings.js';
 import { toast, showOverlay, hideOverlay } from '../../lib/utils.js';
 import { state } from '../../lib/state.js';
 import { logAppEvent } from '../../audit/audit.js';
-import { tryPremiumPdf, saveOrSharePdf, blobToBase64, addAppStyles } from '../_core/premiumPdf.js';
+import { tryPremiumPdf, saveOrSharePdf, blobToBase64, addAppStyles, styleTheCopy } from '../_core/premiumPdf.js';
 import {
   patGe, patGv, patEsc, patFd, patWrapTxt,
   patApps, patCurrentBaseRef,
@@ -200,7 +200,7 @@ export async function generatePATPDFFromData(r, { returnB64 = false } = {}) {
       const canvas = await html2canvas(clone, {
         scale: 2, useCORS: true, allowTaint: true, backgroundColor: '#ffffff',
         width: 794, height: 1123, windowWidth: 794, scrollX: 0, scrollY: 0, logging: false,
-        imageTimeout: 5000
+        imageTimeout: 5000, onclone: styleTheCopy
       });
       const imgH = 297;
       const imgQuality = returnB64 ? 0.88 : 0.88;

@@ -11,6 +11,7 @@ import inter700 from '../../vendor/fonts/inter-700.ttf?url';
 import inter900 from '../../vendor/fonts/inter-900.ttf?url';
 import cormorant600 from '../../vendor/fonts/cormorant-garamond-600.ttf?url';
 import cormorant700 from '../../vendor/fonts/cormorant-garamond-700.ttf?url';
+import { certFontCss } from '../../lib/cert-fonts.js';
 import { paginateWhenReady } from './paginate.js';
 
 const FONTS = [
@@ -44,6 +45,9 @@ export async function tryPremiumPdf(source, options) {
 // finish: last changes to the laid-out document before it is drawn
 export async function premiumPdf(source, { title = '', subject = '', author = '', pages = '.cert-page', landscape = false, finish } = {}) {
   const size = landscape ? SIZE.landscape : SIZE.portrait;
+  // The service worker goes to sleep after half a minute, and requests from a hidden frame do not wake it:
+  // with no signal the frame's fonts and engine then fail. A request from the app's own page wakes it.
+  await fetch(absolute(engineUrl)).catch(() => {});
   const frame = document.createElement('iframe');
   // wider than any page, so the app's phone-screen rules never apply to a certificate
   frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:1200px;height:1200px;border:0';
@@ -128,6 +132,25 @@ export async function addAppStyles(doc) {
   doc.head.insertAdjacentHTML('beforeend', styles);
   await Promise.all(Array.from(doc.querySelectorAll('link[rel="stylesheet"]'), link =>
     Promise.race([new Promise(done => { link.onload = link.onerror = done; }), wait(4000)])));
+}
+
+// The picture version of PAT and Gas is drawn from a copy of this page that html2canvas makes in a frame
+// of its own. The service worker does not serve that frame, so with no signal the copy had no stylesheet.
+// Used as html2canvas's onclone, this writes the app's rules and the certificate fonts into the copy.
+export async function styleTheCopy(doc) {
+  await Promise.all(Array.from(doc.querySelectorAll('link[rel="stylesheet"]'), async link => {
+    const response = await fetch(link.href);
+    if (!response.ok) throw new Error('the stylesheet did not load');
+    const style = doc.createElement('style');
+    // without its @font-face rules: their file addresses would not load here
+    style.textContent = (await response.text()).replace(/@font-face\s*{[^}]*}/g, '');
+    link.replaceWith(style);
+  }));
+  const fonts = doc.createElement('style');
+  fonts.textContent = certFontCss();
+  doc.head.appendChild(fonts);
+  void doc.body.offsetHeight;
+  await Promise.all(Array.from(doc.fonts, face => face.load().catch(() => {})));
 }
 
 // Measure with exactly the fonts that are embedded, so nothing shifts between the two

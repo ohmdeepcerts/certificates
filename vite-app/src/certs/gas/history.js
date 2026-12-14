@@ -4,6 +4,7 @@
 // ============================================================
 import { sb } from '../../lib/supabase.js';
 import { getSetting } from '../../lib/settings.js';
+import { certFontCss } from '../../lib/cert-fonts.js';
 import { toast, showOverlay, hideOverlay, confirm2, _softDelete, _deleteCert, showEmailProgress, finishEmailProgress, _ibtn, _addrColor, _addrInitials } from '../../lib/utils.js';
 import { state } from '../../lib/state.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
@@ -452,7 +453,7 @@ function _buildGasCertHTML(r) {
   const isDraft = r.status !== 'completed';
   const wmDiv = isDraft ? `<div style="opacity:.06;pointer-events:none;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-30deg);font-size:80px;font-weight:900;color:${NAVY};white-space:nowrap;user-select:none">DRAFT</div>` : '';
 
-  const css = `@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800;900&display=swap');
+  const css = `${certFontCss()}
     *{box-sizing:border-box;margin:0;padding:0}
     body{font-family:'DM Sans',Arial,sans-serif;background:#d1d5db;padding:16px;display:flex;flex-direction:column;gap:12px;align-items:center}
     .a4{background:#fff;width:794px;min-height:1123px;padding:20px 24px;box-sizing:border-box;color:#000;font-size:.7rem;display:flex;flex-direction:column;position:relative;box-shadow:0 2px 8px rgba(0,0,0,.18)}

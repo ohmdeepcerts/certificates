@@ -6,7 +6,7 @@ import { toast, showOverlay, hideOverlay } from '../../lib/utils.js';
 import { state } from '../../lib/state.js';
 import { logAppEvent } from '../../audit/audit.js';
 import { collectCP12FormData, cp12Field, cp12RequireAppliance, cp12SigsReady } from './cp12.js';
-import { tryPremiumPdf, saveOrSharePdf, blobToBase64, addAppStyles } from '../_core/premiumPdf.js';
+import { tryPremiumPdf, saveOrSharePdf, blobToBase64, addAppStyles, styleTheCopy } from '../_core/premiumPdf.js';
 
 // ── Vector renderer (jsPDF primitives) ───────────────────
 
@@ -544,7 +544,8 @@ export async function _buildCP12PdfFromHTML(returnB64 = false) {
       const canvas = await window.html2canvas(livePage, {
         scale: 1.5, useCORS: true, allowTaint: true, backgroundColor: '#ffffff',
         logging: false, imageTimeout: 5000,
-        onclone: (clonedDoc, clonedEl) => {
+        onclone: async (clonedDoc, clonedEl) => {
+          await styleTheCopy(clonedDoc);
           _staticCP12(clonedDoc, clonedEl, snaps);
           _fitGasText(clonedEl, spill);
         }

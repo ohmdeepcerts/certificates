@@ -1,4 +1,9 @@
 // ── Styles ────────────────────────────────────────────────────────────────
+// Fonts and icons come with the app, not from outside sites, so they work with no signal
+import './vendor/webfonts/webfonts.css';
+import './vendor/fontawesome/css/fontawesome.min.css';
+import './vendor/fontawesome/css/solid.min.css';
+import './vendor/fontawesome/css/regular.min.css';
 import './styles/global.css';
 import './styles/gas.css';
 
@@ -14,6 +19,7 @@ import { sb }                  from './lib/supabase.js';
 import { state }               from './lib/state.js';
 import { setOfflinePills, syncQueue, resumeSync, refreshSyncBadge } from './lib/offline.js';
 import { loadAppSettings }     from './lib/settings.js';
+import { prepareCertFonts }    from './lib/cert-fonts.js';
 import { removeCopiesIfSignedOut, signedInUser } from './lib/device-data.js';
 import { initAuthParticles }   from './auth/particles.js';
 import { onLogin, onLogout, checkAccount, waitingFor, switchAuthTab, doLogin, doLogout,
@@ -47,6 +53,7 @@ function _initGasForm() {
 
 // Lazy-load cert modules so they register their own window globals
 async function _loadCertGlobals() {
+  prepareCertFonts();
   const [pat, gas, el, fire] = await Promise.all([
     import('./certs/pat/form.js'),
     import('./certs/gas/cp12.js'),

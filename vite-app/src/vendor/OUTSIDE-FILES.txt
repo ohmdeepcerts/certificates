@@ -1,0 +1,17 @@
+Files the app used to load from outside sites, now kept with the app so that they work with no signal.
+Downloaded 2026-12-14 from the same addresses the app was already using.
+
+public/assets/  (copied into the build as they are, so a new version needs a new file name)
+  jspdf-2.5.1.umd.min.js       jsPDF 2.5.1, MIT          https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/
+  html2canvas-1.4.1.min.js     html2canvas 1.4.1, MIT    https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/
+
+src/vendor/fontawesome/   Font Awesome Free 6.5.1 (icons CC BY 4.0, fonts SIL OFL 1.1, code MIT)
+  https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/
+  Solid and regular styles only. The one change: the .ttf fallbacks are removed from solid and regular.
+
+src/vendor/webfonts/      Inter, DM Sans, JetBrains Mono, Cormorant Garamond (SIL OFL 1.1)
+  Google Fonts (fonts.googleapis.com), latin and latin-ext files, with its @font-face rules.
+  Copyright The Inter Project Authors, The DM Sans Project Authors, The JetBrains Mono Project Authors
+  and The Cormorant Project Authors. https://openfontlicense.org
+
+The cdnjs scripts and styles matched the checksums cdnjs publishes.
