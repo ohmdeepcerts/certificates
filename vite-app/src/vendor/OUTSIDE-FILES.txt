@@ -14,4 +14,11 @@ src/vendor/webfonts/      Inter, DM Sans, JetBrains Mono, Cormorant Garamond (SI
   Copyright The Inter Project Authors, The DM Sans Project Authors, The JetBrains Mono Project Authors
   and The Cormorant Project Authors. https://openfontlicense.org
 
+src/vendor/cally/   Cally 0.10.1 (MIT) with the Atomico library it is built on (MIT), the calendar on the Dates step
+  Installed from npm (cally@0.10.1) and bundled into one file, cally.js; no other change. Licences in LICENSE.
+  https://www.npmjs.com/package/cally
+
+From 2026-12-15 the app also asks gov.uk once a week for the bank holidays (https://www.gov.uk/bank-holidays.json),
+  only to mark them on the calendar. It has the dates up to 2029 built in (src/lib/bank-holidays.js), so it works the same with no signal.
+
 The cdnjs scripts and styles matched the checksums cdnjs publishes.

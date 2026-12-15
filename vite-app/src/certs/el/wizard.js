@@ -12,6 +12,7 @@ import { fitBadgesForPdf } from '../_core/badges.js';
 import { tryPremiumPdf, saveOrSharePdf } from '../_core/premiumPdf.js';
 import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
+import { mountDateStep, ukToIso, isoToUk } from '../../lib/date-step.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
 import { latestOrSaved, savedNote, notLoaded } from '../../lib/saved-copy.js';
 
@@ -21,8 +22,10 @@ let _dir = { properties: null };
 let _elAllCerts = [];
 let _elPage = 1, _elFiltered = [], _elCurrentQ = '';
 
-const STEPS = ['type','premises','client','system','purpose','duration','test','luminaires','instruments','checklist','outcome','observations','engineer','review'];
-const STEP_LABELS = ['Type','Premises','Client','System','Purpose','Duration','Test','Luminaires','Instruments','Checklist','Outcome','Observations','Engineer','Review'];
+// The dates come straight after the type, before the address. (They used to be step 7 of 14, "Test Details".)
+const STEPS = ['type','dates','premises','client','system','purpose','duration','luminaires','instruments','checklist','outcome','observations','engineer','review'];
+const STEP_LABELS = ['Type','Dates','Premises','Client','System','Purpose','Duration','Luminaires','Instruments','Checklist','Outcome','Observations','Engineer','Review'];
+const STEPS_VERSION = 2;   // drafts and certificates saved before the Dates step keep their steps-seen list in the old order
 const CERT_TYPES = [
   {id:'EL.1', label:'EL.1 — Completion Certificate', sub:'New installation or major modification — BS 5266-1 Annex B'},
   {id:'EL.2', label:'EL.2 — Periodic Inspection & Test', sub:'Annual / monthly service record — BS 5266-1 Annex C'},
@@ -62,7 +65,7 @@ export function startNewEL() {
     if (_ps) { _prevSaved = JSON.parse(_ps); if (!_prevSaved || !_prevSaved.certType) _prevSaved = null; }
   } catch(e) {}
   _w = {
-    step: 0, _savedDraft: _prevSaved || null,
+    step: 0, _savedDraft: _prevSaved || null, _stepsV: STEPS_VERSION,
     certType: '',
     premisesName: '', premisesAddress: '',
     premAddr1: '', premAddr2: '', premAddr3: '', premPostcode: '',
@@ -152,6 +155,17 @@ export function elRenderStep() {
     html += `<div class="wiz-nav"><button onclick="elNext()" class="btn-primary" ${!_w.certType?'disabled':''}>Next →</button></div>`;
 
   } else if (s === 1) {
+    html += `<h2 class="wiz-title">Dates</h2>`;
+    html += `<p style="color:var(--muted);font-size:13px;margin-bottom:12px">When was the test carried out, and when is the next one due?</p>`;
+    html += `<div id="el-dates-mount"></div>`;
+    if (_w.certType === 'EL.2') {
+      html += `<div class="wiz-field" style="margin-top:16px"><label>Inspection Type</label><div class="chip-row">`;
+      INSPECTION_TYPES.forEach(it => { html += `<button class="chip${_w.inspectionType===it?' on':''}" onclick="elChoose('inspectionType','${esc(it)}')">${esc(it)}</button>`; });
+      html += `</div></div>`;
+    }
+    html += `<div class="wiz-nav"><button onclick="elBack()" class="btn-sm">← Back</button><button onclick="elNext()" class="btn-primary">Continue to address →</button></div>`;
+
+  } else if (s === 2) {
     html += `<h2 class="wiz-title">Premises Details</h2>`;
     html += `<div class="wiz-field"><label>Premises Name</label><input value="${esc(_w.premisesName)}" oninput="elSet('premisesName',this.value)" placeholder="e.g. The Crown Hotel"></div>`;
     html += `<div class="wiz-field"><label>Address Line 1 <span style="color:#dc2626">*</span></label><input id="el-prem-a1" value="${esc(_w.premAddr1)}" oninput="elSet('premAddr1',this.value);elUpdateSubtitle()" placeholder="House no. & street"></div>`;
@@ -167,7 +181,7 @@ export function elRenderStep() {
     html += `<div style="margin-bottom:8px"><button onclick="elPickFromDirectory()" class="btn-sm"><i class="fa-solid fa-address-book"></i> Pick from directory</button></div>`;
     html += `<div class="wiz-nav"><button onclick="elBack()" class="btn-sm">← Back</button><button onclick="elNext()" class="btn-primary">Next →</button></div>`;
 
-  } else if (s === 2) {
+  } else if (s === 3) {
     var customTypes = [];
     try { customTypes = JSON.parse(localStorage.getItem('el_client_types_custom')||'[]'); } catch(e) {}
     var allClientTypes = ['Building Owner','Tenant','Facilities Manager','Landlord','Main Contractor'].concat(customTypes);
@@ -183,7 +197,7 @@ export function elRenderStep() {
     html += `<div class="wiz-field"><label>Client Email (for auto-send)</label><input type="email" value="${esc(_w.clientEmail)}" oninput="elSet('clientEmail',this.value)" placeholder="client@example.com"></div>`;
     html += `<div class="wiz-nav"><button onclick="elBack()" class="btn-sm">← Back</button><button onclick="elNext()" class="btn-primary">Next →</button></div>`;
 
-  } else if (s === 3) {
+  } else if (s === 4) {
     var sysDescriptions = {
       'Self-contained luminaires': 'Individual fittings with integral battery — BS EN 60598-2-22',
       'Central battery system': 'Central battery supplies multiple luminaires via dedicated wiring',
@@ -201,7 +215,7 @@ export function elRenderStep() {
     html += `</div></div>`;
     html += `<div class="wiz-nav"><button onclick="elBack()" class="btn-sm">← Back</button><button onclick="elNext()" class="btn-primary" ${!_w.systemType?'disabled':''}>Next →</button></div>`;
 
-  } else if (s === 4) {
+  } else if (s === 5) {
     var purps = [
       {k:'purpEscape', label:'Escape lighting'},
       {k:'purpStandby', label:'Standby lighting'},
@@ -235,24 +249,12 @@ export function elRenderStep() {
     html += `</tbody></table>`;
     html += `<div class="wiz-nav"><button onclick="elBack()" class="btn-sm">← Back</button><button onclick="elNext()" class="btn-primary">Next →</button></div>`;
 
-  } else if (s === 5) {
+  } else if (s === 6) {
     html += `<h2 class="wiz-title">Rated Duration</h2>`;
     html += `<p style="color:var(--muted);font-size:13px;margin-bottom:12px">Minimum duration the system must operate in emergency mode (BS 5266-1).</p>`;
     html += `<div class="chip-row">`;
     DURATIONS.forEach(d => { html += `<button class="chip large${_w.ratedDuration===d?' on':''}" onclick="elChoose('ratedDuration','${d}')">${esc(d)}</button>`; });
     html += `</div>`;
-    html += `<div class="wiz-nav"><button onclick="elBack()" class="btn-sm">← Back</button><button onclick="elNext()" class="btn-primary">Next →</button></div>`;
-
-  } else if (s === 6) {
-    html += `<h2 class="wiz-title">Test Details</h2>`;
-    html += `<div class="wiz-field"><label>Test Date</label><input type="text" value="${esc(_w.testDate)}" oninput="elSetElDate('testDate',this.value)" placeholder="DD/MM/YYYY"></div>`;
-    html += `<div class="wiz-field"><label>Next Test Due</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input type="text" value="${esc(_w.nextTestDate)}" oninput="elSet('nextTestDate',this.value)" placeholder="DD/MM/YYYY" style="max-width:160px">`;
-    html += `<button class="btn-sm" onclick="elSetPeriod('6months')">6 months</button><button class="btn-sm" onclick="elSetPeriod('12months')">12 months</button></div></div>`;
-    if (_w.certType === 'EL.2') {
-      html += `<div class="wiz-field"><label>Inspection Type</label><div class="chip-row">`;
-      INSPECTION_TYPES.forEach(it => { html += `<button class="chip${_w.inspectionType===it?' on':''}" onclick="elChoose('inspectionType','${esc(it)}')">${esc(it)}</button>`; });
-      html += `</div></div>`;
-    }
     html += `<div class="wiz-nav"><button onclick="elBack()" class="btn-sm">← Back</button><button onclick="elNext()" class="btn-primary">Next →</button></div>`;
 
   } else if (s === 7) {
@@ -406,8 +408,9 @@ export function elRenderStep() {
   el.innerHTML = html;
   try { localStorage.setItem('el_autosave', JSON.stringify(_w)); } catch(e) {}
 
-  // Address autocomplete on premises step (step 1) and client step (step 2)
-  if (s === 1) {
+  if (s === 1) _elMountDates();
+  // Address autocomplete on premises step (step 2) and client step (step 3)
+  if (s === 2) {
     // Lazy-load directory properties so localSuggest and elPickFromDirectory have data
     if (!_dir.properties) {
       window.dirLoad?.('properties').then(data => { if (data) _dir.properties = data; });
@@ -446,7 +449,7 @@ export function elRenderStep() {
       }
     });
   }
-  if (s === 2) {
+  if (s === 3) {
     const _cn = el.querySelector('#el-client-name');
     if (_cn) window.attachDirACLandlordAgent?.(_cn, function(rec) {
       var name = rec._dirType === 'agents' ? (rec.agency_name || rec.contact_name || '') : (rec.landlord_name || rec.company_name || '');
@@ -532,20 +535,31 @@ export function elSaveClientType() {
   elRenderStep();
 }
 
-export function elSetElDate(key, val) {
-  _w[key] = val; _elDirty = true;
-  if (key === 'testDate') elAutoExpiry();
+// The two date cards on the Dates step. EL keeps its dates as DD/MM/YYYY; the cards work in YYYY-MM-DD.
+var _elDates = null;
+function _elMountDates() {
+  var host = document.getElementById('el-dates-mount'); if (!host) return;
+  if (_elDates) _elDates.destroy();
+  _elDates = mountDateStep(host, {
+    kind: 'el', intervals: [6, 12], months: _w.retestPeriod === '6months' ? 6 : 12,
+    date: ukToIso(_w.testDate), next: ukToIso(_w.nextTestDate),
+    onChange: function(v) {
+      _w.testDate = isoToUk(v.date); _w.nextTestDate = isoToUk(v.next);
+      if (v.mode === 'interval') _w.retestPeriod = v.months === 6 ? '6months' : '12months';
+      _elDirty = true;
+      try { localStorage.setItem('el_autosave', JSON.stringify(_w)); } catch(e) {}
+    }
+  });
 }
 
-export function elAutoExpiry() {
-  var p = (_w.testDate||'').split('/');
-  if (p.length !== 3) return;
-  var d = new Date(parseInt(p[2]), parseInt(p[1])-1, parseInt(p[0]));
-  if (isNaN(d.getTime())) return;
-  if (_w.retestPeriod === '6months') { d.setMonth(d.getMonth()+6); d.setDate(d.getDate()-1); }
-  else { d.setFullYear(d.getFullYear()+1); d.setDate(d.getDate()-1); }
-  _w.nextTestDate = String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear();
-  elRenderStep();
+// Saved before the Dates step was added: the list of steps already seen is in the old order
+function _elUpgradeOld(d) {
+  if (d && d._stepsV !== STEPS_VERSION) {
+    var to = [0, 2, 3, 4, 5, 6, 1], seen = {};
+    Object.keys(d._visited || {}).forEach(function(k) { var i = +k; seen[i < 7 ? to[i] : i] = true; });
+    d._visited = seen; d._stepsV = STEPS_VERSION;
+  }
+  return d;
 }
 
 export function elAddObsRow(code, text) {
@@ -614,10 +628,6 @@ export function elSetPItem(key, val) {
   _w.pItems[key] = val; _elDirty = true; elRenderStep();
 }
 
-export function elSetPeriod(period) {
-  _w.retestPeriod = period; _elDirty = true; elAutoExpiry();
-}
-
 export function elPick(key, val) {
   _w[key] = val; _elDirty = true;
   if (key === 'certType') {
@@ -638,7 +648,8 @@ export function elPick(key, val) {
 export async function elNext() {
   var s = _w.step;
   if (s === 0 && !_w.certType) { toast('Please select a certificate type','error'); return; }
-  if (s === 1) {
+  if (s === 1 && (!ukToIso(_w.testDate) || !ukToIso(_w.nextTestDate))) { toast('Please choose the test date and the next due date','error'); return; }
+  if (s === 2) {
     if (!(_w.premAddr1||'').trim()) { toast('Address Line 1 is required','error'); return; }
     if (!(_w.premPostcode||'').trim()) { toast('Postcode is required','error'); return; }
     // A certificate for this property may already exist (new certificates only)
@@ -648,14 +659,14 @@ export async function elNext() {
       try {
         if (!(await dupAtPropertyStep('el', _elParts(), _elOpenExisting))) return;
       } finally { _elDupBusy = false; }
-      if (_w.step !== 1) return;   // the engineer moved on while the check ran
+      if (_w.step !== 2) return;   // the engineer moved on while the check ran
     }
   }
-  if (s === 2) {
+  if (s === 3) {
     if (!(_w.clientAddr1||'').trim()) { toast('Client address line 1 is required','error'); return; }
     if (!(_w.clientPostcode||'').trim()) { toast('Client postcode is required','error'); return; }
   }
-  if (s === 3 && !_w.systemType) { toast('Please select a system type','error'); return; }
+  if (s === 4 && !_w.systemType) { toast('Please select a system type','error'); return; }
   if (s === 7) {
     var lumRows = Array.isArray(_w.lumRows) ? _w.lumRows : [];
     var failCount = lumRows.filter(r => r.result === 'FAIL').length;
@@ -671,7 +682,7 @@ export async function elNext() {
   var nextStep = s + 1;
   if (nextStep === 12 && _w.engineerName && _w.niceicNo) { nextStep = 13; }
   if (nextStep >= STEPS.length) { elSave(); return; }
-  if (nextStep === 2 && !(_w.clientAddr1 || '').trim()) {
+  if (nextStep === 3 && !(_w.clientAddr1 || '').trim()) {
     _w.clientAddr1    = _w.premAddr1    || '';
     _w.clientAddr2    = _w.premAddr2    || '';
     _w.clientAddr3    = _w.premAddr3    || '';
@@ -694,6 +705,10 @@ export function elBack() {
 
 export async function elSave() {
   var isEdit = !!_w._editId; var editId = _w._editId || null;
+  if (!ukToIso(_w.testDate) || !ukToIso(_w.nextTestDate)) {
+    toast('The test date or the next due date is missing or not a date — please choose them again', 'error');
+    _w.step = 1; elRenderStep(); return;
+  }
   if (!(_w.engineerName||'').trim()) {
     toast('Engineer name is required — go back to the Engineer step', 'error');
     _w.step = 12; elRenderStep(); return;
@@ -764,7 +779,7 @@ export function elPreviewCurrent() {
 
 export function elRestoreAutosave() {
   if (!_w._savedDraft) return;
-  var d = _w._savedDraft; d.step = 1; _w = d; elRenderStep(); elUpdateSubtitle();
+  var d = _elUpgradeOld(_w._savedDraft); d.step = 1; _w = d; elRenderStep(); elUpdateSubtitle();
 }
 
 export function elDiscardAutosave() {
@@ -776,10 +791,10 @@ export function elEditCert(id) {
   var rec = _elAllCerts.find(r => r.id === id);
   if (!rec) {
     sb.from('el_certs').select('*').eq('id', id).single().then(({data}) => {
-      if (data) { var d = data.data||{}; d._editId = id; _w = d; _w.step = 1; navigate('el-new'); elRenderStep(); }
+      if (data) { var d = _elUpgradeOld(data.data||{}); d._editId = id; _w = d; _w.step = 1; navigate('el-new'); elRenderStep(); }
     }); return;
   }
-  var d = rec.data || {}; d._editId = rec.id; _w = d; _w.step = 1; navigate('el-new'); elRenderStep();
+  var d = _elUpgradeOld(rec.data || {}); d._editId = rec.id; _w = d; _w.step = 1; navigate('el-new'); elRenderStep();
 }
 
 export function elEmailCert(rec) {
@@ -1654,8 +1669,9 @@ export async function copyELCert(id) {
   var rec = _elAllCerts.find(r => r.id === id);
   if (!rec) return;
   dupResetCheck('el');
-  var d = Object.assign({}, rec.data||{});
-  d._editId = undefined; d.ref = ''; d.baseRef = ''; d.testDate = todayStr(); d.step = 1;
+  var d = _elUpgradeOld(Object.assign({}, rec.data||{}));
+  // A copy is a new test: today's date, and the next due date follows from it
+  d._editId = undefined; d.ref = ''; d.baseRef = ''; d.testDate = todayStr(); d.nextTestDate = ''; d.step = 1;
   _w = d; navigate('el-new'); elRenderStep();
 }
 
@@ -1844,9 +1860,9 @@ export function editELCert(id) { elEditCert(id); }
 Object.assign(window, {
   startNewEL, startNewELWithType, elUpdateSubtitle, elRenderStep, elSet,
   elPickFromDirectory, elPickPremType, elToggleMorePremTypes, elSaveClientType,
-  elSetElDate, elAutoExpiry, elAddObsRow, elRemoveObsRow, elObsCode, elObsText,
+  elAddObsRow, elRemoveObsRow, elObsCode, elObsText,
   elLumCalc, elAddLumRow, elRemoveLumRow, elSetLumRow, elToggleLumResult,
-  elSetPItem, elSetPeriod, elPick, elNext, elBack, elSave,
+  elSetPItem, elPick, elNext, elBack, elSave,
   elPreviewCurrent, elRestoreAutosave, elDiscardAutosave, elEditCert,
   elEmailCert, elSendEmail, elAutoEmail, elOpenCert, elCertEmailBtn,
   elCloseCert, elPrintCert, elBuildCertHTML, elShowPreview,

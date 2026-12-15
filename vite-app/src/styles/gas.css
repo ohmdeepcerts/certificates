@@ -127,7 +127,7 @@
 .cp12-form-wrap #page1 .attention-box .attn-body{min-height:105px;padding:9px 7px;font-size:7.5pt}
 .cp12-form-wrap .attention-box .attn-body input{width:100%;height:40px;border:0;border-radius:0;text-align:center;font-family:inherit;font-size:18pt;font-weight:900;color:#dc2626;background:transparent;outline:none;margin-top:7px;padding:2px}
 .cp12-form-wrap #page1 .attention-box .attn-body input{height:32px;font-size:13pt;margin-top:5px}
-.cp12-form-wrap .fast-date{font-variant-numeric:tabular-nums}
+.cp12-form-wrap .fast-date{font-variant-numeric:tabular-nums;cursor:pointer}
 .cp12-form-wrap .top-item .fast-date{min-width:0;width:100%;text-align:center;letter-spacing:.15px}
 .cp12-form-wrap .next-check-date{cursor:pointer;letter-spacing:.2px}
 .cp12-form-wrap .next-check-date::placeholder{color:#fca5a5;opacity:.75}
@@ -263,6 +263,7 @@
 }
 /* ===== EL WIZARD ===== */
 .el-wizard{max-width:640px;margin:0 auto;padding:8px 0 32px;}
+@media(max-width:700px){.el-wizard{padding:8px 16px 32px;}}   /* on a phone the pages had no margin at the sides */
 .elwiz-progress{height:3px;background:var(--border);border-radius:2px;margin-bottom:28px;overflow:hidden;}
 .elwiz-progress-bar{height:100%;background:var(--accent);border-radius:2px;transition:width .3s;}
 .elwiz-q{font-size:1.3rem;font-weight:700;margin-bottom:5px;line-height:1.3;}

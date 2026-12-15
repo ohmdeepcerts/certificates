@@ -14,10 +14,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script src="./assets/jspdf-2.5.1.umd.min.js"></script>
 <script src="./assets/html2canvas-1.4.1.min.js"></script>
-  <script type="module" crossorigin src="./assets/index-FK40v7E9.js"></script>
+  <script type="module" crossorigin src="./assets/index-CjtwqNok.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/supabase-7KcKRj6y.js">
-  <link rel="modulepreload" crossorigin href="./assets/cert-pat-g2dlhcKa.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-DQg7A0WM.css">
+  <link rel="modulepreload" crossorigin href="./assets/cert-pat-BuknLeBW.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-FEvc0mO0.css">
 </head>
 <body>
 <!-- ===== AUTH SCREEN ===== -->
@@ -313,11 +313,12 @@
           <div class="form-section">
             <div class="form-section-title">Job Details</div>
 
-            <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;padding:12px 14px;background:var(--surface2);border-radius:8px;border:1px solid var(--border)">
-              <div class="field-group" style="margin:0;flex:1;min-width:140px"><label style="font-size:11px">Test Date *</label><input type="date" id="pat-date" onchange="patDateChanged(this.value)" style="width:100%;box-sizing:border-box"></div>
-              <div class="field-group" style="margin:0;flex:1;min-width:140px"><label style="font-size:11px">Expiry / Next Due Date</label><input type="date" id="pat-expiry" oninput="doPatPreview()" style="width:100%;box-sizing:border-box"></div>
-              <button type="button" onclick="applyPATDatesToAll()" style="flex-shrink:0;padding:9px 18px;background:var(--accent);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;align-self:flex-end">Apply to All Appliances →</button>
-            </div>
+            <!-- The dates are chosen on the cards below; these hold them for the rest of the form -->
+            <input type="hidden" id="pat-date">
+            <input type="hidden" id="pat-expiry">
+            <input type="hidden" id="pat-period" value="12">
+            <div id="pat-dates-mount"></div>
+            <button type="button" id="pat-apply-dates" class="dt-apply" onclick="applyPATDatesToAll()" hidden>Apply to all appliances</button>
           </div>
         </div>
 

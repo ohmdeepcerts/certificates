@@ -10,6 +10,7 @@ import { state } from '../../lib/state.js';
 import { idbEnqueue, idbPatchById, refreshSyncBadge } from '../../lib/offline.js';
 import { navigate } from '../../nav/navigation.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
+import { dueIso, validIso, todayIso } from '../../lib/date-rules.js';
 // TODO: import _attachPATFormAC from its own module once extracted
 // TODO: import _dirCerts, _autoSaveDirAfterCert from their respective modules
 
@@ -27,10 +28,9 @@ export function patGv(id) { const e = patGe(id); return e ? e.value : ''; }
 export function patEsc(s) { return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 export function patFd(d) { if (!d) return '—'; const p = d.split('-'); if (p.length === 3) return p[2] + '/' + p[1] + '/' + p[0]; return d; }
 export function patCalcNext(dateStr, months) {
-  if (!dateStr) return '';
-  const m = parseInt(months) || 12;
-  const d = new Date(dateStr); d.setMonth(d.getMonth() + m); d.setDate(d.getDate() - 1);
-  return d.toISOString().split('T')[0];
+  const iso = String(dateStr || '').slice(0, 10);   // a stored date may carry a time after it
+  if (!validIso(iso)) return '';
+  return dueIso(iso, parseInt(months) || 12);   // worked out on the calendar day, not on a UTC time that the clocks changing can move
 }
 export function patWrapTxt(text, maxCh) {
   if (!text) return '';
@@ -109,15 +109,16 @@ export function addPATRow(data = null) {
       if (m) { nextId = m[1] + String(parseInt(m[2], 10) + 1).padStart(m[2].length, '0'); break; }
     }
   }
-  const today = patGv('pat-date') || new Date().toISOString().split('T')[0];
-  const periodMonths = getSetting('pat_period', '12');
+  const today = patGv('pat-date') || todayIso();
+  // A new appliance follows the dates chosen at the start of the report
+  const periodMonths = patGv('pat-period') || getSetting('pat_period', '12');
   const period = periodMonths + ' Months';
   const a = data || {
     id: Date.now().toString(36) + Math.random().toString(36).substr(2, 4),
     assetId: nextId, description: '',
     testInstrument: getSetting('pat_default_instrument', ''),
     date: today, retestPeriod: period,
-    nextTest: patCalcNext(today, periodMonths),
+    nextTest: patGv('pat-expiry') || patCalcNext(today, periodMonths),
     result: 'Pass'
   };
   patApps.push(a);
@@ -204,12 +205,17 @@ export function applyPATDatesToAll() {
   const expiry = patGv('pat-expiry');
   if (!testDate && !expiry) { alert('Please set a Test Date first.'); return; }
   if (!patApps.length) { alert('No appliances to apply to.'); return; }
+  // When the next date comes from a period (12 months and so on), the appliances take that period too
+  const per = parseInt(patGv('pat-period')) || 0;
+  const byPeriod = [3, 6, 12, 24, 48].includes(per) && !!testDate && expiry === patCalcNext(testDate, per);
   patApps.forEach(a => {
     if (testDate) a.date = testDate;
+    if (byPeriod) a.retestPeriod = per + ' Months';
     if (expiry) a.nextTest = expiry;
     else if (testDate) a.nextTest = patCalcNext(testDate, parseInt(a.retestPeriod));
   });
   renderPATRows(); doPatPreview();
+  window.pwRefreshApply?.();
   const msg = `Applied${testDate ? ' test date ' + patFd(testDate) : ''}${expiry && testDate ? ' and' : ''}${expiry ? ' expiry ' + patFd(expiry) : ''}  to ${patApps.length} appliance${patApps.length !== 1 ? 's' : ''}.`;
   toast(msg, 'success', 3000);
 }
@@ -249,6 +255,8 @@ export function populatePATForm(r) {
   patGe('pat-date').value = r.test_date || '';
   const firstNext = (r.appliances && r.appliances[0]) ? r.appliances[0].nextTest || r.appliances[0].next_test : '';
   const expEl = patGe('pat-expiry'); if (expEl) expEl.value = firstNext || '';
+  const perEl = patGe('pat-period');
+  if (perEl) perEl.value = String(parseInt((r.appliances && r.appliances[0] && (r.appliances[0].retestPeriod || r.appliances[0].retest_period)) || getSetting('pat_period', '12')) || 12);
   patGe('pat-eng').value = r.engineer || '';
   patGe('pat-landlord').value = r.landlord_name || '';
   const _cla = (r.landlord_address || '').split('\n');
@@ -303,7 +311,7 @@ export function getPATFormData() {
 export function restorePATAutosave() {
   try {
     const saved = localStorage.getItem('pat_autosave');
-    if (saved) { populatePATForm(JSON.parse(saved)); }
+    if (saved) { populatePATForm(JSON.parse(saved)); window.pwRender?.(); }   // pwRender: the date cards show the restored dates
     const rb = patGe('pat-restore-banner'); if (rb) rb.hidden = true;
   } catch(e) { toast('Could not restore autosave', 'error'); }
 }
@@ -318,17 +326,18 @@ export async function newPAT() {
   state._cachedNextPATSerial = null;
   patGe('pat-edit-banner').hidden = true;
   patGe('pat-form-title').textContent = 'New PAT Test';
-  patGe('pat-form-ref').textContent = 'Set dates then click Apply to All · Ctrl+S = Draft';
+  patGe('pat-form-ref').textContent = 'Set the dates, then add the appliances · Ctrl+S = Draft';
   patGe('btn-pat-pdf').hidden = false;
   patGe('btn-pat-email').hidden = true;
   patGe('btn-pat-complete').disabled = false;
   patGe('btn-pat-complete2').disabled = false;
-  const today = new Date().toISOString().split('T')[0];
-  const exp364 = new Date(); exp364.setDate(exp364.getDate() + 364);
+  const today = todayIso();
+  const periodMonths = parseInt(getSetting('pat_period', '12')) || 12;
   patGe('pat-ref').value = '';
   patGe('pat-status').value = 'draft';
   patGe('pat-date').value = today;
-  const _expEl = patGe('pat-expiry'); if (_expEl) _expEl.value = exp364.toISOString().split('T')[0];
+  const _expEl = patGe('pat-expiry'); if (_expEl) _expEl.value = patCalcNext(today, periodMonths);
+  const _perEl = patGe('pat-period'); if (_perEl) _perEl.value = String(periodMonths);
   patGe('pat-eng').value = getSetting('pat_default_engineer', '');
   patGe('pat-landlord').value = ''; patGe('pat-agency').value = '';
   ['pat-cl-addr1','pat-cl-addr2','pat-cl-town','pat-cl-postcode'].forEach(id => { const el = patGe(id); if (el) el.value = ''; });

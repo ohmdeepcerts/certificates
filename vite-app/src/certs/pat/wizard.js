@@ -6,13 +6,15 @@
 
 import { state } from '../../lib/state.js';
 import { dupAtPropertyStep, dupResetCheck } from '../_core/duplicates.js';
+import { getSetting } from '../../lib/settings.js';
+import { mountDateStep } from '../../lib/date-step.js';
 
 const _pw = { step: 0 };
 var _pwDirCache = null;
 var _pwKeyBound = false;
 var _pwDupBusy = false;
 
-const _PW_STEPS = ['Job Details', 'Property', 'Client', 'Appliances', 'Review'];
+const _PW_STEPS = ['Dates', 'Property', 'Client', 'Appliances', 'Review'];
 const _PW_IDS   = ['pw-step-details', 'pw-step-property', 'pw-step-client', 'pw-step-appliances', 'pw-step-review'];
 
 function _esc(s) {
@@ -53,6 +55,37 @@ function _stepSummary(i) {
            (fail ? ' · <span style="color:#ef4444">'        + fail + ' Fail</span>' : '');
   }
   return '';
+}
+
+// The cards that choose the test date and the next due date. They keep their values in hidden inputs, which
+// the rest of the form reads, so every way of filling the form in (new, edit, draft) shows up on them.
+var _pwDates = null;
+function _pwShowDates() {
+  var host = document.getElementById('pat-dates-mount');
+  var date = document.getElementById('pat-date'), exp = document.getElementById('pat-expiry'), per = document.getElementById('pat-period');
+  if (!host || !date) return;
+  var months = parseInt(per && per.value, 10) || parseInt(getSetting('pat_period', '12'), 10) || 12;
+  var list = [6, 12, 24];
+  if (list.indexOf(months) < 0) { list.push(months); list.sort(function(a, b) { return a - b; }); }
+  if (_pwDates) _pwDates.destroy();
+  _pwDates = mountDateStep(host, {
+    kind: 'pat', intervals: list, months: months, date: date.value, next: exp ? exp.value : '',
+    onChange: function(v) {
+      date.value = v.date;
+      if (exp) exp.value = v.next;
+      if (per && v.mode === 'interval') per.value = String(v.months);
+      if (window.doPatPreview) window.doPatPreview();
+      pwRefreshApply();
+    }
+  });
+}
+// Appliances that are already listed with other dates can be given the dates chosen here
+export function pwRefreshApply() {
+  var b = document.getElementById('pat-apply-dates'); if (!b) return;
+  var date = (document.getElementById('pat-date') || {}).value || '', exp = (document.getElementById('pat-expiry') || {}).value || '';
+  var n = (window.patApps || []).filter(function(a) { return a.date !== date || (exp && a.nextTest !== exp); }).length;
+  b.hidden = !n;
+  b.textContent = 'Use these dates for ' + (n === 1 ? '1 appliance' : n + ' appliances');
 }
 
 export function pwRender() {
@@ -104,6 +137,8 @@ export function pwRender() {
   var info = document.getElementById('pat-wiz-step-info');
   if (info) info.textContent = 'Step ' + (_pw.step + 1) + ' of ' + _PW_STEPS.length;
 
+  if (nextBtn) nextBtn.textContent = _pw.step === 0 ? 'Continue to address →' : 'Next →';
+  if (_pw.step === 0) { _pwShowDates(); pwRefreshApply(); }
   if (_pw.step === 3 && window.doPatPreview) window.doPatPreview();
 }
 
@@ -113,7 +148,7 @@ export async function pwNext() {
     var date = document.getElementById('pat-date');
     if (!date || !date.value) {
       window.toast?.('Test date is required', 'error');
-      date?.focus();
+      document.querySelector('#pat-dates-mount [data-act="date"]')?.focus();
       return;
     }
   }

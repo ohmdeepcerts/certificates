@@ -9,6 +9,7 @@ import { _refSettings, _pcScore, _refAddrPart } from '../_core/refgen.js';
 import { setCP12Field, toggleCP12AppRow, oneYearMinusOneDayUK, saveGas, completeGas, loadGasForm } from './cp12.js';
 import { dupAtPropertyStep, dupBeforeIssue } from '../_core/duplicates.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
+import { mountDateStep, ukToIso, isoToUk } from '../../lib/date-step.js';
 
 // ── OLD MGW WIZARD ────────────────────────────────────────
 
@@ -232,198 +233,6 @@ export function mgwSyncToDesktopForm() {
 export async function mgwSaveDraft() { mgwSyncToDesktopForm(); await saveGas(true); }
 export async function mgwComplete() { mgwSyncToDesktopForm(); await completeGas(); }
 
-// ── GW STEP+CALENDAR PICKER ────────────────────────────────
-
-var _gwCalState = {};
-
-function _gwParseDate(dateStr) {
-  if (!dateStr || dateStr.length < 8) return null;
-  var p = dateStr.split('/'); if (p.length !== 3) return null;
-  var d = parseInt(p[0]), m = parseInt(p[1]), y = parseInt(p[2]);
-  if (isNaN(d) || isNaN(m) || isNaN(y)) return null;
-  return { d: d, m0: m - 1, y: y };
-}
-
-function _gwFmtDate(d, m0, y) {
-  return String(d).padStart(2, '0') + '/' + String(m0 + 1).padStart(2, '0') + '/' + y;
-}
-
-function _gwStepCalHTML(baseId, dateStr, cv, cbg) {
-  cv  = cv  || 'var(--accent)';
-  cbg = cbg || 'var(--accent-bg,rgba(37,99,235,.08))';
-  var p = _gwParseDate(dateStr); if (!p) { p = { d: new Date().getDate(), m0: new Date().getMonth(), y: new Date().getFullYear() }; }
-  var st = _gwCalState[baseId]; if (!st) { st = { cy: p.y, cm0: p.m0, showYear: false, ypStart: p.y - 7 }; _gwCalState[baseId] = st; }
-  var mNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-  var mShort = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  var today = new Date(); today.setHours(0,0,0,0);
-  var selDate = new Date(p.y, p.m0, p.d);
-  var dayLabel = selDate.toLocaleDateString('en-GB', { weekday: 'short' });
-  var html = '<div id="' + baseId + '-scp" style="display:flex;flex-direction:column;gap:8px;max-width:340px;width:100%">';
-  html += '<div style="display:flex;align-items:center;gap:8px">'
-    + '<button type="button" onclick="_gwCalStep(\'' + baseId + '\',-1)" style="width:38px;height:38px;border-radius:50%;border:1px solid var(--border);background:var(--surface2);font-size:20px;cursor:pointer;color:var(--muted);display:flex;align-items:center;justify-content:center;flex-shrink:0">&#8249;</button>'
-    + '<div style="flex:1;text-align:center;padding:8px 6px;border:1.5px solid ' + cv + ';border-radius:8px;background:' + cbg + '">'
-    + '<div style="font-size:28px;font-weight:700;color:' + cv + ';line-height:1">' + p.d + '</div>'
-    + '<div style="font-size:11px;color:' + cv + ';margin-top:2px">' + dayLabel + ', ' + mShort[p.m0] + ' ' + p.y + '</div>'
-    + '</div>'
-    + '<button type="button" onclick="_gwCalStep(\'' + baseId + '\',1)" style="width:38px;height:38px;border-radius:50%;border:1px solid var(--border);background:var(--surface2);font-size:20px;cursor:pointer;color:var(--muted);display:flex;align-items:center;justify-content:center;flex-shrink:0">&#8250;</button>'
-    + '</div>';
-  html += '<div style="display:flex;justify-content:center">'
-    + '<button type="button" onclick="_gwCalToday(\'' + baseId + '\')" style="padding:4px 14px;border-radius:20px;border:1px solid var(--border);background:none;font-size:11px;cursor:pointer;color:var(--muted)">Today</button>'
-    + '</div>';
-  html += '<div style="height:1px;background:var(--border)"></div>';
-  if (!st.showYear) {
-    html += '<div style="display:flex;align-items:center;gap:2px;margin-bottom:6px">'
-      + '<button type="button" onclick="_gwCalYearShift(\'' + baseId + '\',-1)" style="background:none;border:1px solid var(--border);border-radius:5px;width:26px;height:26px;cursor:pointer;font-size:12px;color:var(--muted)">&#171;</button>'
-      + '<button type="button" onclick="_gwCalMonthShift(\'' + baseId + '\',-1)" style="background:none;border:1px solid var(--border);border-radius:5px;width:26px;height:26px;cursor:pointer;font-size:12px;color:var(--muted)">&#8249;</button>'
-      + '<button type="button" onclick="_gwCalToggleYear(\'' + baseId + '\')" style="flex:1;font-size:13px;font-weight:600;color:' + cv + ';cursor:pointer;padding:2px 4px;border-radius:5px;border:none;background:none;text-align:center">'
-      + mNames[st.cm0] + ' ' + st.cy + ' ▾'
-      + '</button>'
-      + '<button type="button" onclick="_gwCalMonthShift(\'' + baseId + '\',1)" style="background:none;border:1px solid var(--border);border-radius:5px;width:26px;height:26px;cursor:pointer;font-size:12px;color:var(--muted)">&#8250;</button>'
-      + '<button type="button" onclick="_gwCalYearShift(\'' + baseId + '\',1)" style="background:none;border:1px solid var(--border);border-radius:5px;width:26px;height:26px;cursor:pointer;font-size:12px;color:var(--muted)">&#187;</button>'
-      + '</div>';
-    var dows = ['Su','Mo','Tu','We','Th','Fr','Sa'];
-    html += '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:1px">';
-    dows.forEach(function(dow) { html += '<div style="text-align:center;font-size:10px;font-weight:600;color:var(--muted);padding-bottom:4px">' + dow + '</div>'; });
-    var firstDay = new Date(st.cy, st.cm0, 1);
-    var lastDay = new Date(st.cy, st.cm0 + 1, 0);
-    for (var blank = 0; blank < firstDay.getDay(); blank++) html += '<div></div>';
-    for (var dn = 1; dn <= lastDay.getDate(); dn++) {
-      var thisDate = new Date(st.cy, st.cm0, dn);
-      var isToday = thisDate.getTime() === today.getTime();
-      var isSel = dn === p.d && st.cm0 === p.m0 && st.cy === p.y;
-      var isoStr = st.cy + '-' + String(st.cm0 + 1).padStart(2,'0') + '-' + String(dn).padStart(2,'0');
-      var cellSty = isSel ? 'background:' + cv + ';color:#fff;font-weight:700;'
-                  : isToday ? 'color:' + cv + ';font-weight:700;' : 'color:var(--muted);';
-      html += '<div onclick="_gwCalPickDay(\'' + baseId + '\',\'' + isoStr + '\')" style="aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:12px;border-radius:50%;cursor:pointer;' + cellSty + '">' + dn + '</div>';
-    }
-    html += '</div>';
-  } else {
-    var ypStart = st.ypStart;
-    html += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">'
-      + '<button type="button" onclick="_gwCalYearPageShift(\'' + baseId + '\',-1)" style="background:none;border:1px solid var(--border);border-radius:5px;width:26px;height:26px;cursor:pointer;font-size:12px;color:var(--muted)">&#8249;</button>'
-      + '<span style="font-size:12px;font-weight:600;color:var(--muted)">' + ypStart + ' – ' + (ypStart + 11) + '</span>'
-      + '<button type="button" onclick="_gwCalYearPageShift(\'' + baseId + '\',1)" style="background:none;border:1px solid var(--border);border-radius:5px;width:26px;height:26px;cursor:pointer;font-size:12px;color:var(--muted)">&#8250;</button>'
-      + '</div>';
-    html += '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px">';
-    var curYear = new Date().getFullYear();
-    for (var yr = ypStart; yr < ypStart + 12; yr++) {
-      var isCurSel = yr === p.y, isThisYear = yr === curYear;
-      var yrSty = isCurSel ? 'background:' + cv + ';color:#fff;border:1px solid transparent;'
-               : isThisYear ? 'border:1px solid ' + cv + ';color:' + cv + ';'
-               : 'border:1px solid transparent;color:var(--muted);';
-      html += '<div onclick="_gwCalPickYear(\'' + baseId + '\',' + yr + ')" style="padding:7px 4px;text-align:center;border-radius:6px;cursor:pointer;font-size:12px;font-weight:500;' + yrSty + '">' + yr + '</div>';
-    }
-    html += '</div>';
-  }
-  html += '</div>';
-  return html;
-}
-
-function _gwCalUpdateDate(baseId, dateStr) {
-  if (baseId === 'gw-cert-date') {
-    gwSet('certDate', dateStr);
-    var nx = oneYearMinusOneDayUK(dateStr);
-    gwSet('nextCheckDate', nx);
-    var np = _gwParseDate(nx); var nst = _gwCalState['gw-ncd'];
-    if (np && nst) { nst.cy = np.y; nst.cm0 = np.m0; }
-    var cdp = _gwParseDate(dateStr); var cst = _gwCalState['gw-cert-date'];
-    if (cdp && cst) { cst.cy = cdp.y; cst.cm0 = cdp.m0; }
-    var ex = document.getElementById('gw-expiry-display'); if (ex) ex.textContent = 'Next due: ' + nx;
-    var cd = document.getElementById('gw-cert-date-display'); if (cd) cd.textContent = _gwFmtDateWithDay(dateStr);
-    _gwCalRedraw('gw-cert-date'); _gwCalRedraw('gw-ncd');
-  } else {
-    gwSet('nextCheckDate', dateStr);
-    var ndp = _gwParseDate(dateStr); var ndst = _gwCalState['gw-ncd'];
-    if (ndp && ndst) { ndst.cy = ndp.y; ndst.cm0 = ndp.m0; }
-    var ex2 = document.getElementById('gw-expiry-display'); if (ex2) ex2.textContent = 'Next due: ' + dateStr;
-    _gwCalRedraw('gw-ncd');
-  }
-}
-
-function _gwCalRedraw(baseId) {
-  var wrapper = document.getElementById(baseId + '-wrap'); if (!wrapper) return;
-  var cur = baseId === 'gw-cert-date' ? _gw.certDate : _gw.nextCheckDate;
-  wrapper.innerHTML = _gwStepCalHTML(baseId, cur);
-}
-
-window._gwCalStep = function(baseId, delta) {
-  var cur = baseId === 'gw-cert-date' ? _gw.certDate : _gw.nextCheckDate;
-  var p = _gwParseDate(cur); if (!p) return;
-  var d = new Date(p.y, p.m0, p.d); d.setDate(d.getDate() + delta);
-  _gwCalUpdateDate(baseId, _gwFmtDate(d.getDate(), d.getMonth(), d.getFullYear()));
-};
-
-window._gwCalToday = function(baseId) {
-  var t = new Date();
-  _gwCalUpdateDate(baseId, _gwFmtDate(t.getDate(), t.getMonth(), t.getFullYear()));
-};
-
-window._gwCalMonthShift = function(baseId, delta) {
-  var st = _gwCalState[baseId]; if (!st) return;
-  var d = new Date(st.cy, st.cm0 + delta, 1); st.cy = d.getFullYear(); st.cm0 = d.getMonth();
-  _gwCalRedraw(baseId);
-};
-
-window._gwCalYearShift = function(baseId, delta) {
-  var st = _gwCalState[baseId]; if (!st) return;
-  st.cy += delta; _gwCalRedraw(baseId);
-};
-
-window._gwCalToggleYear = function(baseId) {
-  var st = _gwCalState[baseId]; if (!st) return;
-  st.showYear = !st.showYear;
-  if (st.showYear) { var cur2 = baseId === 'gw-cert-date' ? _gw.certDate : _gw.nextCheckDate; var p2 = _gwParseDate(cur2); if (p2) st.ypStart = p2.y - 7; }
-  _gwCalRedraw(baseId);
-};
-
-window._gwCalYearPageShift = function(baseId, delta) {
-  var st = _gwCalState[baseId]; if (!st) return;
-  st.ypStart += delta * 12; _gwCalRedraw(baseId);
-};
-
-window._gwCalPickDay = function(baseId, isoStr) {
-  var pts = isoStr.split('-');
-  _gwCalUpdateDate(baseId, _gwFmtDate(parseInt(pts[2]), parseInt(pts[1]) - 1, parseInt(pts[0])));
-};
-
-window._gwCalPickYear = function(baseId, yr) {
-  var st = _gwCalState[baseId]; if (!st) return;
-  var cur3 = baseId === 'gw-cert-date' ? _gw.certDate : _gw.nextCheckDate;
-  var p3 = _gwParseDate(cur3);
-  st.showYear = false;
-  if (p3) { var maxDay = new Date(yr, p3.m0 + 1, 0).getDate(); st.cy = yr; _gwCalUpdateDate(baseId, _gwFmtDate(Math.min(p3.d, maxDay), p3.m0, yr)); }
-  else { st.cy = yr; _gwCalRedraw(baseId); }
-};
-
-window._gwSetDrum = function(baseId, dateStr) {
-  var p = _gwParseDate(dateStr); if (!p) return;
-  var st = _gwCalState[baseId]; if (st) { st.cy = p.y; st.cm0 = p.m0; }
-  _gwCalRedraw(baseId);
-};
-
-window._gwDateAdjust = function(baseId, delta) { window._gwCalStep(baseId, delta); };
-
-window._gwDateToday = function(baseId) { window._gwCalToday(baseId); };
-
-window._gwDateSetNcd12m = function() {
-  var cd = _gw.certDate; if (!cd || cd.length !== 10) return;
-  var nx = oneYearMinusOneDayUK(cd); gwSet('nextCheckDate', nx);
-  var np = _gwParseDate(nx); var st = _gwCalState['gw-ncd'];
-  if (np && st) { st.cy = np.y; st.cm0 = np.m0; st.showYear = false; }
-  var ex = document.getElementById('gw-expiry-display'); if (ex) ex.textContent = 'Next due: ' + nx;
-  _gwCalRedraw('gw-ncd');
-};
-
-function _gwFmtDateWithDay(dateStr) {
-  if (!dateStr || dateStr.length < 8) return dateStr || '';
-  var p = dateStr.split('/'); if (p.length !== 3) return dateStr;
-  var d = new Date(parseInt(p[2]), parseInt(p[1]) - 1, parseInt(p[0]));
-  if (isNaN(d.getTime())) return dateStr;
-  var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  var mns = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return days[d.getDay()] + ', ' + parseInt(p[0]) + ' ' + mns[d.getMonth()] + ' ' + p[2];
-}
-
 export function _gwUpdateTitle() {
   var refEl = document.getElementById('gas-form-ref'); if (!refEl || state.editingGasId) return;
   var addr = (_gw.installAddr1 || '').trim(), pc = (_gw.installPostcode || '').trim();
@@ -553,6 +362,18 @@ export function gwInitStateFromRecord(r) {
   };
 }
 
+// The two date cards. Gas keeps its dates as DD/MM/YYYY; the cards work in YYYY-MM-DD.
+var _gwDates = null;
+function _gwMountDates() {
+  var host = document.getElementById('gw-dates-mount'); if (!host) return;
+  if (_gwDates) _gwDates.destroy();
+  _gwDates = mountDateStep(host, {
+    kind: 'gas', intervals: [12],
+    date: ukToIso(_gw.certDate), next: ukToIso(_gw.nextCheckDate),
+    onChange: function(v) { gwSet('certDate', isoToUk(v.date)); gwSet('nextCheckDate', isoToUk(v.next)); }
+  });
+}
+
 export function gwRender() {
   var body = document.getElementById('gw-body'); if (!body) return;
   if (_gw.step == null || isNaN(_gw.step)) _gw.step = 0;
@@ -571,29 +392,9 @@ export function gwRender() {
   tabsHtml += '</div>';
   var html = '<div style="padding:20px 20px 0">' + tabsHtml;
   if (s === 0) {
-    var _cdP0 = _gwParseDate(_gw.certDate);
-    _gwCalState['gw-cert-date'] = { cy: _cdP0 ? _cdP0.y : new Date().getFullYear(), cm0: _cdP0 ? _cdP0.m0 : new Date().getMonth(), showYear: false, ypStart: (_cdP0 ? _cdP0.y : new Date().getFullYear()) - 7 };
-    var _ncdP0 = _gwParseDate(_gw.nextCheckDate);
-    _gwCalState['gw-ncd'] = { cy: _ncdP0 ? _ncdP0.y : new Date().getFullYear(), cm0: _ncdP0 ? _ncdP0.m0 : new Date().getMonth(), showYear: false, ypStart: (_ncdP0 ? _ncdP0.y : new Date().getFullYear()) - 7 };
-    html += '<div class="elwiz-q">Certificate dates</div>'
-      + '<div class="elwiz-sub">When was the inspection carried out?</div>'
-      + '<div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">'
-      + '<div style="flex:1;min-width:270px">'
-      + '<div style="display:flex;align-items:center;justify-content:space-between;height:26px;margin-bottom:5px">'
-      + '<label class="elwiz-input-label" style="margin-bottom:0">Date of inspection</label>'
-      + '</div>'
-      + '<div id="gw-cert-date-wrap">' + _gwStepCalHTML('gw-cert-date', _gw.certDate) + '</div>'
-      + '<div id="gw-cert-date-display" style="font-size:12px;font-weight:600;color:var(--accent);margin-top:6px;padding:5px 10px;background:var(--surface2);border-radius:6px;border:1px solid var(--border)">' + _gwFmtDateWithDay(_gw.certDate) + '</div>'
-      + '</div>'
-      + '<div style="flex:1;min-width:270px">'
-      + '<div style="display:flex;align-items:center;justify-content:space-between;height:26px;margin-bottom:5px">'
-      + '<label class="elwiz-input-label" style="margin-bottom:0">Next inspection due</label>'
-      + '<button type="button" class="elwiz-chip sel" onclick="_gwDateSetNcd12m()" style="padding:2px 9px;font-size:11px;line-height:1.4">&#8635; 12 months</button>'
-      + '</div>'
-      + '<div id="gw-ncd-wrap">' + _gwStepCalHTML('gw-ncd', _gw.nextCheckDate, 'var(--warn,#d97706)', 'var(--warn-bg,rgba(217,119,6,.1))') + '</div>'
-      + '<div id="gw-expiry-display" style="font-size:12px;color:var(--muted);margin-top:6px;padding:6px 10px;background:var(--surface2);border-radius:6px;border:1px solid var(--border)">Next due: ' + esc(_gw.nextCheckDate) + '</div>'
-      + '</div>'
-      + '</div>';
+    html += '<div class="elwiz-q">Dates</div>'
+      + '<div class="elwiz-sub">When was the inspection carried out, and when is the next one due?</div>'
+      + '<div id="gw-dates-mount"></div>';
   } else if (s === 1) {
     html += '<div class="elwiz-q">Installation address</div>'
       + '<div class="elwiz-sub">Start typing in Address line 1 to search the Directory, or enter manually.</div>'
@@ -714,13 +515,14 @@ export function gwRender() {
   if (s < _GW_STEPS.length - 1) {
     html += '<div class="elwiz-nav">'
       + (s > 0 ? '<button class="elwiz-back" onclick="gwBack()">← Back</button>' : '<span></span>')
-      + '<button class="elwiz-next" onclick="gwNext()">Next →</button>'
+      + '<button class="elwiz-next" onclick="gwNext()">' + (s === 0 ? 'Continue to address' : 'Next') + ' →</button>'
       + '</div>';
   } else {
     html += '<div style="margin-top:12px"><button class="elwiz-back" onclick="gwBack()">← Back</button></div>';
   }
   html += '</div>';
   body.innerHTML = html;
+  if (s === 0) _gwMountDates();
   var wiz = document.getElementById('mobile-gas-wizard');
   if (wiz) wiz.scrollTop = 0;
   gwAttachAC();

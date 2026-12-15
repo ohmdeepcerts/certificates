@@ -3,18 +3,21 @@
   --text:#c9d1d9;--muted:#8b949e;--accent:#58a6ff;--accent-dim:#1f3a5f;
   --success:#3fb950;--warn:#d29922;--error:#f85149;--red-dim:#3b1a1a;
   --green-dim:#1a3b20;--warn-dim:#3b2e0a;--radius:8px;--sidebar:240px;
+  --dt-on-accent:#0d1117;
 }
 @media(prefers-color-scheme:light){
   :root:not([data-theme=dark]){
     --bg:#f6f8fa;--surface:#ffffff;--surface2:#f0f2f5;--border:#d0d7de;
     --text:#1f2328;--muted:#656d76;--accent:#0969da;--accent-dim:#dbeafe;
     --red-dim:#ffdce0;--green-dim:#dcffe4;--warn-dim:#fff3cd;
+    --dt-on-accent:#fff;
   }
 }
 :root[data-theme=light]{
   --bg:#f6f8fa;--surface:#ffffff;--surface2:#f0f2f5;--border:#d0d7de;
   --text:#1f2328;--muted:#656d76;--accent:#0969da;--accent-dim:#dbeafe;
   --red-dim:#ffdce0;--green-dim:#dcffe4;--warn-dim:#fff3cd;
+  --dt-on-accent:#fff;
 }
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 [hidden]{display:none!important}
@@ -247,6 +250,75 @@ a{color:var(--accent);text-decoration:none}
 .up-store div{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
 .up-store .up-store-title{font-weight:700}
 .up-note{font-size:12px;color:var(--muted);line-height:1.5;margin-top:8px}
+
+/* ---- DATES STEP (lib/date-step.js) ---- */
+.dt-step{display:flex;flex-direction:column;max-width:440px;font-family:'DM Sans',Inter,system-ui,sans-serif}
+.dt-card{background:var(--surface);border:1px solid var(--border);border-radius:20px;box-shadow:0 1px 2px rgba(31,35,40,.06),0 10px 28px rgba(31,35,40,.07);overflow:hidden}
+.dt-cardbtn{width:100%;border:0;background:transparent;color:var(--text);padding:16px 20px 12px;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;cursor:pointer;font:inherit}
+.dt-cardbtn:focus-visible,.dt-chip:focus-visible,.dt-fix:focus-visible,.dt-done:focus-visible,.dt-round:focus-visible,.dt-monthbtn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.dt-cardmain{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dt-label{font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--muted)}
+.dt-big{display:flex;align-items:baseline;gap:10px}
+.dt-day{font-size:46px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+.dt-my{font-size:20px;font-weight:600}
+.dt-my.dt-none{font-size:22px;color:var(--muted)}
+.dt-sub{font-size:14px;color:var(--muted)}
+.dt-ico{width:46px;height:46px;border-radius:50%;background:var(--accent-dim);color:var(--accent);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.dt-ico2{background:var(--surface2);color:var(--text)}
+.dt-gap{display:flex;flex-direction:column;align-items:center}
+.dt-line{width:2px;height:10px;background:var(--border)}
+.dt-pill{height:26px;padding:0 12px;border-radius:13px;background:var(--accent-dim);color:var(--accent);font-size:12px;font-weight:700;display:flex;align-items:center}
+.dt-chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 14px}
+.dt-chip{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:14px;font-weight:700;cursor:pointer}
+.dt-chip.on{background:var(--accent);border-color:var(--accent);color:var(--dt-on-accent)}
+.dt-chip:disabled{opacity:.4;cursor:default}
+.dt-note{margin-top:10px;padding:8px 8px 8px 14px;min-height:44px;border-radius:14px;display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;color:var(--text)}
+.dt-note.warn{background:var(--warn-dim);border:1px solid var(--warn)}
+.dt-note.ok{background:var(--green-dim);border:1px solid var(--success)}
+.dt-note span{flex:1}
+.dt-fix{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--warn);background:var(--surface);color:var(--text);font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer}
+.dt-apply{margin-top:14px;min-height:44px;padding:0 18px;border-radius:12px;border:1.5px solid var(--accent);background:var(--surface);color:var(--accent);font-size:14px;font-weight:700;cursor:pointer}
+.dt-layer{position:fixed;inset:0;z-index:9000;font-family:'DM Sans',Inter,system-ui,sans-serif}
+.dt-back{position:absolute;inset:0;background:rgba(13,17,23,.5)}
+.dt-sheet{position:absolute;left:0;right:0;bottom:0;max-height:94vh;overflow-y:auto;background:var(--surface);color:var(--text);border-radius:26px 26px 0 0;box-shadow:0 -12px 40px rgba(13,17,23,.25);padding:10px 18px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;animation:dt-up .22s ease-out}
+.dt-grab{align-self:center;width:40px;height:5px;border-radius:3px;background:var(--border)}
+.dt-title{font-size:18px;font-weight:800;padding:4px 2px 0}
+.dt-hint{font-size:13px;color:var(--muted);padding:0 2px}
+.dt-quick{display:flex;gap:8px}
+.dt-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.dt-cal calendar-date{display:block;inline-size:100%;--color-accent:var(--accent);--color-text-on-accent:var(--dt-on-accent);color:var(--text);font-size:16px}
+.dt-cal calendar-date::part(container){display:flex;flex-direction:column;gap:6px}
+.dt-cal calendar-date::part(header){display:flex;align-items:center;justify-content:space-between}
+.dt-cal calendar-date::part(button){display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:22px;cursor:pointer}
+.dt-cal calendar-date::part(button disabled){opacity:.35;cursor:default}
+.dt-monthbtn{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:var(--surface2);color:var(--text);font-size:16px;font-weight:700;cursor:pointer;font-family:inherit}
+.dt-cal calendar-month{display:block;inline-size:100%}
+.dt-cal calendar-month::part(heading){display:none}
+.dt-cal calendar-month::part(table){inline-size:100%;table-layout:fixed;border-collapse:separate;border-spacing:0 2px}
+.dt-cal calendar-month::part(th){inline-size:auto;block-size:30px;font-size:12px;font-weight:700;color:var(--muted)}
+.dt-cal calendar-month::part(td){text-align:center}
+.dt-cal calendar-month::part(button){position:relative;inline-size:44px;block-size:44px;margin:0 auto;border-radius:14px;border:2px solid transparent;background:transparent;color:var(--text);font-size:16px;font-weight:600;cursor:pointer}
+.dt-cal calendar-month::part(day-6),.dt-cal calendar-month::part(day-7){color:var(--muted)}
+.dt-cal calendar-month::part(outside){color:var(--muted);opacity:.65}
+.dt-cal calendar-month::part(disallowed){opacity:.35}
+.dt-cal calendar-month::part(today){border-color:var(--accent)}
+.dt-cal calendar-month::part(button):focus-visible{background:var(--surface2);color:var(--text);outline:3px solid var(--accent);outline-offset:1px}
+.dt-cal calendar-month::part(selected){background:var(--accent);border-color:var(--accent);color:var(--dt-on-accent);font-weight:800}
+.dt-cal calendar-month::part(selected):focus-visible{background:var(--accent);color:var(--dt-on-accent)}
+.dt-cal calendar-month::part(bh)::after{content:"";position:absolute;left:50%;bottom:4px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:#cf222e}
+.dt-cal calendar-month::part(bh selected)::after{background:var(--dt-on-accent)}
+.dt-mp{display:flex;flex-direction:column;gap:10px}
+.dt-mphead{display:flex;align-items:center;justify-content:space-between}
+.dt-round{width:44px;height:44px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:22px;cursor:pointer}
+.dt-mpgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding-bottom:6px}
+.dt-mpgrid .dt-chip{border-radius:12px}
+.dt-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:8px;border-top:1px solid var(--border)}
+.dt-chosen{font-size:14px;font-weight:700}
+.dt-done{min-height:48px;padding:0 26px;border:0;border-radius:14px;background:var(--accent);color:var(--dt-on-accent);font-size:15px;font-weight:700;cursor:pointer}
+@keyframes dt-up{from{transform:translateY(100%)}to{transform:none}}
+@keyframes dt-pop{from{opacity:0;transform:translate(-50%,-48%)}to{opacity:1;transform:translate(-50%,-50%)}}
+@media (min-width:700px){.dt-sheet{left:50%;right:auto;bottom:auto;top:50%;width:420px;transform:translate(-50%,-50%);border-radius:24px;animation:dt-pop .18s ease-out;padding-bottom:18px}}
+@media (prefers-reduced-motion:reduce){.dt-sheet{animation:none}}
 
 /* ---- TOAST ---- */
 #toast-container{position:fixed;bottom:20px;right:20px;z-index:10200;display:flex;flex-direction:column;gap:8px;max-width:340px}

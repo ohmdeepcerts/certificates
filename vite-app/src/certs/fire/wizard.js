@@ -6,6 +6,7 @@ import { aiRewrite } from '../../lib/assistant-api.js';
 import { navigate } from '../../nav/navigation.js';
 import { buildCertRefSeq, NO_NUMBER, _pcScore, _refAddrPart } from '../_core/refgen.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
+import { mountDateStep, ukToIso, isoToUk, dueIso } from '../../lib/date-step.js';
 import { attachFireFieldAC } from '../../directory/directory.js';
 import { fireBuildCertHTML } from './pdf.js';
 import { paginateWhenReady } from '../_core/paginate.js';
@@ -22,8 +23,10 @@ let _fireDirty = false;
 let _fireAllCerts = [];
 let _firePage = 1, _fireFiltered = [], _fireCurrentQ = '';
 
-const STEPS = ['type','premises','client','system','schedule','detectors','testing','interfaces','defects','outcome','review'];
-const STEP_LABELS = ['Type','Premises','Client','System','Schedule','Detectors','Testing','Interfaces','Defects','Outcome','Review'];
+// The dates come straight after the type, before the address. (They used to sit under the type cards.)
+const STEPS = ['type','dates','premises','client','system','schedule','detectors','testing','interfaces','defects','outcome','review'];
+const STEP_LABELS = ['Type','Dates','Premises','Client','System','Schedule','Detectors','Testing','Interfaces','Defects','Outcome','Review'];
+const STEPS_VERSION = 2;   // drafts and certificates saved before the Dates step number their steps one lower from Premises on
 let _previewTimer = null;
 
 const CERT_TYPES = [
@@ -200,18 +203,22 @@ function todayStr() {
   return d.getDate().toString().padStart(2,'0')+'/'+(d.getMonth()+1).toString().padStart(2,'0')+'/'+d.getFullYear();
 }
 
-function _toIso(ddmmyyyy) {
-  var p = (ddmmyyyy||'').split('/');
-  return p.length === 3 && p[2].length === 4 ? p[2]+'-'+p[1]+'-'+p[0] : '';
+// The usual next-due date, as DD/MM/YYYY (same day, that many months on, less a day)
+function _addMonths(dateStr, months) {
+  var iso = ukToIso(dateStr);
+  return iso ? isoToUk(dueIso(iso, months)) : '';
 }
 
-function _addMonths(dateStr, months) {
-  var p = (dateStr||'').split('/');
-  if (p.length !== 3) return '';
-  var d = new Date(parseInt(p[2]), parseInt(p[1])-1, parseInt(p[0]));
-  d.setMonth(d.getMonth() + months);
-  d.setDate(d.getDate()-1);
-  return d.getDate().toString().padStart(2,'0')+'/'+(d.getMonth()+1).toString().padStart(2,'0')+'/'+d.getFullYear();
+// Saved before the Dates step was added: the step it was on, and the steps already seen, are numbered one lower from Premises on
+function _fireUpgradeOld(d) {
+  if (d && d._stepsV !== STEPS_VERSION) {
+    var up = function(i) { return i >= 1 ? i + 1 : i; };
+    if (typeof d.step === 'number') d.step = up(d.step);
+    var seen = {};
+    Object.keys(d._visited || {}).forEach(function(k) { seen[up(+k)] = true; });
+    d._visited = seen; d._stepsV = STEPS_VERSION;
+  }
+  return d;
 }
 
 export function startNewFire() {
@@ -222,7 +229,7 @@ export function startNewFire() {
     if (_ps) { _prevSaved = JSON.parse(_ps); if (!_prevSaved || !_prevSaved.certType) _prevSaved = null; }
   } catch(e) {}
   _w = {
-    step: 0, _savedDraft: _prevSaved || null,
+    step: 0, _savedDraft: _prevSaved || null, _stepsV: STEPS_VERSION,
     certType: '',
     premisesName: '',
     premAddr1: '', premAddr2: '', premAddr3: '', premPostcode: '',
@@ -312,7 +319,10 @@ export function startNewFire() {
 }
 
 export function startNewFireWithType(certType) {
-  startNewFire(); _w.certType = certType; _w.step = 1; navigate('fire-new');
+  startNewFire(); _w.certType = certType; _w.step = 1;
+  // The type was chosen before this step, so the next due date gets its usual starting value here
+  if (!_w.nextInspDate && _w.testDate) _w.nextInspDate = _addMonths(_w.testDate, (certType === 'FA.3' || certType === 'FA.4') ? 6 : 12);
+  navigate('fire-new');
 }
 
 export function fireUpdateSubtitle() {
@@ -368,15 +378,6 @@ export function fireRenderStep() {
     });
     html += `</div>`;
     if (_w.certType) {
-      html += `<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border)">`;
-      html += `<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:10px"><i class="fa-solid fa-calendar-days" style="margin-right:5px"></i>Certificate Dates</div>`;
-      var _calBtn = (key) => `<label style="position:relative;cursor:pointer;display:inline-flex;flex-shrink:0"><span class="chip" style="pointer-events:none"><i class="fa-solid fa-calendar-days"></i></span><input type="date" value="${esc(_toIso(_w[key]))}" onchange="fireFromDateInput('${key}',this.value)" style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%"></label>`;
-      html += `<div class="wiz-field"><label>Test / Visit Date</label><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px"><button class="chip" onclick="fireAdjTestDate(-1)"><i class="fa-solid fa-chevron-left"></i> Prev</button><button class="chip${_w.testDate===todayStr()?' on':''}" onclick="fireAdjTestDate(0)">Today</button><button class="chip" onclick="fireAdjTestDate(1)">Next <i class="fa-solid fa-chevron-right"></i></button>${_calBtn('testDate')}<input value="${esc(_w.testDate)}" oninput="fireSet('testDate',this.value)" placeholder="DD/MM/YYYY" style="max-width:120px"></div></div>`;
-      var _nextLbl0 = _w.certType === 'FA.1' ? 'Next service due <span class="lbl-opt">(optional)</span>' : 'Next inspection due';
-      html += `<div class="wiz-field"><label>${_nextLbl0}</label><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px"><button class="chip${_w.nextInspDate===_addMonths(_w.testDate,6)?' on':''}" onclick="fireSetNextInsp(6)">6 months</button><button class="chip${_w.nextInspDate===_addMonths(_w.testDate,12)?' on':''}" onclick="fireSetNextInsp(12)">12 months</button>${_calBtn('nextInspDate')}<input value="${esc(_w.nextInspDate)}" oninput="fireSet('nextInspDate',this.value)" placeholder="DD/MM/YYYY" style="max-width:130px"></div></div>`;
-      html += `</div>`;
-    }
-    if (_w.certType) {
       var _visitTypes = _isComm()
         ? ['Quarterly Service','6-Monthly Service','Annual Service','Emergency Call-out','Commissioning','Handover Inspection','Other']
         : ['Annual Service','Emergency Call-out','Commissioning','Handover Inspection','Other'];
@@ -390,8 +391,15 @@ export function fireRenderStep() {
     }
     html += `<div class="wiz-nav"><button onclick="fireNext()" class="btn-primary" ${!_w.certType?'disabled':''}>Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
-  // ── Step 1: Premises ──────────────────────────────────────────────────────
+  // ── Step 1: Dates ─────────────────────────────────────────────────────────
   } else if (s === 1) {
+    html += `<h2 class="wiz-title">Dates</h2>`;
+    html += `<p style="color:var(--muted);font-size:13px;margin-bottom:12px">When was the test or visit, and when is the next inspection due?</p>`;
+    html += `<div id="fire-dates-mount"></div>`;
+    html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue to address <i class="fa-solid fa-arrow-right"></i></button></div>`;
+
+  // ── Step 2: Premises ──────────────────────────────────────────────────────
+  } else if (s === 2) {
     html += `<h2 class="wiz-title">Premises Details</h2>`;
     html += `<div class="wiz-field"><label>Premises Name <span class="lbl-opt">(optional)</span></label><input value="${esc(_w.premisesName)}" oninput="fireSet('premisesName',this.value)" placeholder="e.g. Flat 3, Crown House"></div>`;
     html += `<div class="wiz-field"><label>Address Line 1 *</label><input id="fa-addr1" value="${esc(_w.premAddr1)}" oninput="fireSet('premAddr1',this.value);fireUpdateSubtitle()" placeholder="House no. & street"></div>`;
@@ -410,8 +418,8 @@ export function fireRenderStep() {
     html += `<div style="margin-bottom:8px"><button onclick="firePickFromDirectory()" class="btn-sm"><i class="fa-solid fa-address-book"></i> Pick from directory</button></div>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
-  // ── Step 2: Client ────────────────────────────────────────────────────────
-  } else if (s === 2) {
+  // ── Step 3: Client ────────────────────────────────────────────────────────
+  } else if (s === 3) {
     // Auto-prefill client address from premises on first visit to this step
     if (_w._clientAddrPrefilled !== false && !_w.clientAddr1 && !_w.clientAddr2 && !_w.clientAddr3 && !_w.clientPostcode && (_w.premAddr1 || _w.premPostcode)) {
       _w.clientAddr1 = _w.premAddr1; _w.clientAddr2 = _w.premAddr2;
@@ -439,8 +447,8 @@ export function fireRenderStep() {
     html += `<div class="wiz-field"><label>Person in control at time of work <span class="lbl-opt">(optional)</span></label><input value="${esc(_w.personInControl||'')}" oninput="fireSet('personInControl',this.value)" placeholder="Name and role of person present, e.g. Site Manager John Smith" style="max-width:320px"></div>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
-  // ── Step 3: System details ────────────────────────────────────────────────
-  } else if (s === 3) {
+  // ── Step 4: System details ────────────────────────────────────────────────
+  } else if (s === 4) {
     html += `<h2 class="wiz-title">System Details</h2>`;
     if (_w._sysPrefillNote) {
       html += `<div style="display:flex;gap:8px;align-items:flex-start;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:10px 13px;margin-bottom:12px"><i class="fa-solid fa-rotate" style="color:#16a34a;font-size:13px;margin-top:2px;flex-shrink:0"></i><span style="font-size:12px;color:#166534;line-height:1.5">${esc(_w._sysPrefillNote)}</span></div>`;
@@ -556,8 +564,8 @@ export function fireRenderStep() {
     html += `<div class="wiz-field" style="margin-top:8px"><label>${_deptLabel}</label><textarea rows="2" oninput="fireSet('departuresNotes',this.value)" placeholder="${_deptPlaceholder}" style="width:100%;font-size:13px;resize:vertical">${esc(_w.departuresNotes||'')}</textarea></div>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
-  // ── Step 4: Schedule of Items Inspected ──────────────────────────────────
-  } else if (s === 4) {
+  // ── Step 5: Schedule of Items Inspected ──────────────────────────────────
+  } else if (s === 5) {
     // Silent pre-select from Annex G if already filled there
     if (_isComm() && _w.annexGChecks && Object.keys(_w.annexGChecks).length) {
       if (!_w.scheduleItems) _w.scheduleItems = {};
@@ -594,8 +602,8 @@ export function fireRenderStep() {
     html += `<div class="wiz-field" style="margin-top:14px"><label>Schedule notes <span class="lbl-opt">(optional)</span></label><textarea rows="2" oninput="fireSetSchedNote(this.value)" placeholder="e.g. Zone 3 door holder not tested — awaiting replacement part. Items in Section D checked on rotation basis." style="width:100%;font-size:13px">${esc((_w.scheduleNotes&&_w.scheduleNotes['_general'])||'')}</textarea></div>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
-  // ── Step 5: Detectors ─────────────────────────────────────────────────────
-  } else if (s === 5) {
+  // ── Step 6: Detectors ─────────────────────────────────────────────────────
+  } else if (s === 6) {
     var _dets4 = _w.detectors || [];
     var _hasDetList = _dets4.length > 0;
     var _autoTotal4 = _hasDetList ? String(_dets4.length) : '';
@@ -627,8 +635,8 @@ export function fireRenderStep() {
     html += `<button onclick="fireAddDetector()" class="fire-det-add-btn"><i class="fa-solid fa-plus"></i> Add device</button>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
-  // ── Step 6: Testing results ───────────────────────────────────────────────
-  } else if (s === 6) {
+  // ── Step 7: Testing results ───────────────────────────────────────────────
+  } else if (s === 7) {
     if (!_w.annexFa2Checks) _w.annexFa2Checks = {};
     if (_w.sysInterlinkMethod === 'Not interlinked') { _w.tInterlinked = 'N/A'; _w.annexFa2Checks.s03 = 'N/A'; }
     if (_w.coAlarmsPresent === 'No' || _w.coAlarmsPresent === 'N/A') _w.tCO = 'N/A';
@@ -727,8 +735,8 @@ export function fireRenderStep() {
     html += `<div class="wiz-field" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)"><label style="display:flex;align-items:center;justify-content:space-between">Limitations of inspection <span class="lbl-opt">(optional)</span><button id="fire-lim-ai-btn" onclick="fireRewriteLimitations()" title="Rewrite with AI" style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface);cursor:pointer;display:flex;align-items:center;gap:5px;color:var(--fg);letter-spacing:.02em"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/></svg> AI Rewrite</button></label><div style="position:relative"><textarea rows="2" oninput="fireInspLimInput(this.value)" onblur="fireLimBlur(this.value)" placeholder="e.g. Concealed cables not accessible for inspection. Loft hatch locked — detectors in loft space not tested." style="width:100%;font-size:13px;resize:vertical">${esc(_w.inspLimitations||'')}</textarea><div id="fire-lim-sugg" style="position:absolute;top:100%;left:0;right:0;background:var(--surface);border:1px solid var(--border);border-radius:6px;z-index:100;display:none;max-height:160px;overflow-y:auto;box-shadow:0 4px 12px rgba(0,0,0,.18)"></div></div></div>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
-  // ── Step 7: Interfaces (commercial only) ─────────────────────────────────
-  } else if (s === 7) {
+  // ── Step 8: Interfaces (commercial only) ─────────────────────────────────
+  } else if (s === 8) {
     html += `<h2 class="wiz-title">Interfaces &amp; Ancillary Functions</h2>`;
     html += `<p style="font-size:12px;color:var(--muted);margin:0 0 14px;line-height:1.5">Record the status of each connected system. Mark as <em>Not Installed</em> if the building has no such interface.</p>`;
     html += _bulkBar('ifaces', 'Tap Tested OK on the systems that are fitted, then mark the rest as not installed.', { na: 'Set the rest Not installed' });
@@ -756,8 +764,8 @@ export function fireRenderStep() {
     html += `<div class="wiz-field" style="margin-top:12px"><label>Other interfaces / notes <span class="lbl-opt">(optional)</span></label><textarea rows="2" oninput="fireSet('interfacesNotes',this.value)" placeholder="Any other connected systems or further observations…" style="width:100%;font-size:13px">${esc(_w.interfacesNotes||'')}</textarea></div>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
-  // ── Step 8: Defects ───────────────────────────────────────────────────────
-  } else if (s === 8) {
+  // ── Step 9: Defects ───────────────────────────────────────────────────────
+  } else if (s === 9) {
     var _isCommDef = _isComm();
     var _defTitle = _isCommDef ? 'Details of Deviations from the Standards' : 'Defects & Recommendations';
     html += `<h2 class="wiz-title">${_defTitle}</h2>`;
@@ -830,8 +838,8 @@ export function fireRenderStep() {
     html += `<div class="wiz-field" style="margin-top:12px"><label>Additional notes <span class="lbl-opt">(optional)</span></label><textarea rows="3" oninput="fireSet('defectsNotes',this.value)" placeholder="Any further observations or notes…" style="width:100%">${esc(_w.defectsNotes)}</textarea></div>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
-  // ── Step 9: Outcome ───────────────────────────────────────────────────────
-  } else if (s === 9) {
+  // ── Step 10: Outcome ───────────────────────────────────────────────────────
+  } else if (s === 10) {
     html += `<h2 class="wiz-title">Outcome</h2>`;
     var _hasFailDev = (_w.detectors||[]).some(function(d){ return d.result === 'FAIL'; });
     var _hasFailTest = ['tFunctional','tInterlinked','tBattery','tMains','tBatResult','tSounder','tVisual','tCO','tFaultSim','tZoneIso','tKeySwitch'].some(function(k){ return _w[k] === 'FAIL'; });
@@ -905,8 +913,8 @@ export function fireRenderStep() {
     if (!_w.outcome) html += `<p style="color:#dc2626;font-size:12px;margin-top:8px;display:flex;align-items:center;gap:6px"><i class="fa-solid fa-circle-exclamation"></i> Select an outcome above to continue</p>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary" ${!_w.outcome?'disabled':''}>Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
-  // ── Step 10: Review ───────────────────────────────────────────────────────
-  } else if (s === 10) {
+  // ── Step 11: Review ───────────────────────────────────────────────────────
+  } else if (s === 11) {
     var addr = [_w.premAddr1, _w.premAddr2, _w.premAddr3, _w.premPostcode].filter(Boolean).join(', ');
     var typeLabel = (CERT_TYPES.find(t => t.id === _w.certType)||{}).label || _w.certType;
     html += `<h2 class="wiz-title">Review & Issue</h2>`;
@@ -940,7 +948,7 @@ export function fireRenderStep() {
     var autoTo = (_w.clientEmail||'').trim() || getSetting('email_fallback', '');
     if (!_w._editId && autoTo) {
       var autoNote = (_w.clientEmail||'').trim() ? '' : ' (your fallback email)';
-      html += `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:8px 11px;margin-bottom:12px;display:flex;gap:7px;align-items:center;flex-wrap:wrap"><i class="fa-solid fa-envelope" style="color:#2563eb;font-size:13px;flex-shrink:0"></i><span style="font-size:12px;color:#1e40af;flex:1;min-width:0">Auto-email will be sent to <strong>${esc(autoTo)}</strong>${autoNote} on issue — verify this is correct</span><button onclick="fireJumpStep(2)" style="font-size:11px;color:#1d4ed8;background:none;border:none;cursor:pointer;text-decoration:underline;white-space:nowrap;padding:0">Change</button></div>`;
+      html += `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:8px 11px;margin-bottom:12px;display:flex;gap:7px;align-items:center;flex-wrap:wrap"><i class="fa-solid fa-envelope" style="color:#2563eb;font-size:13px;flex-shrink:0"></i><span style="font-size:12px;color:#1e40af;flex:1;min-width:0">Auto-email will be sent to <strong>${esc(autoTo)}</strong>${autoNote} on issue — verify this is correct</span><button onclick="fireJumpStep(3)" style="font-size:11px;color:#1d4ed8;background:none;border:none;cursor:pointer;text-decoration:underline;white-space:nowrap;padding:0">Change</button></div>`;
     }
     html += `<div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">`;
     html += `<button onclick="firePreviewCurrent()" class="btn-sm"><i class="fa-solid fa-eye"></i> Preview certificate</button>`;
@@ -953,15 +961,15 @@ export function fireRenderStep() {
   try { localStorage.setItem('fire_autosave', JSON.stringify(_w)); } catch(e) {}
   _schedulePreview();
 
-  // Fire field autocomplete — panel make/model on step 3
-  if (s === 3) {
+  // Fire field autocomplete — panel make/model on step 4
+  if (s === 4) {
     const _fa = (id, field) => { const inp = document.getElementById(id); if (inp) attachFireFieldAC(inp, field, v => { inp.value = v; inp.dispatchEvent(new Event('input')); }); };
     _fa('fa-dom-pmake','panelMake'); _fa('fa-dom-pmodel','panelModel');
     _fa('fa-sys-mfr','panelMake');   _fa('fa-sys-model','panelModel');
     _fa('fa-com-pmake','panelMake'); _fa('fa-com-pmodel','panelModel');
   }
-  // Fire field autocomplete — detector location + make/model on step 5
-  if (s === 5) {
+  // Fire field autocomplete — detector location + make/model on step 6
+  if (s === 6) {
     (_w.detectors || []).forEach((_d, i) => {
       const lEl = document.getElementById('fa-det-loc-' + i);
       const mEl = document.getElementById('fa-det-mdl-' + i);
@@ -970,8 +978,10 @@ export function fireRenderStep() {
     });
   }
 
-  // Address autocomplete on step 1
-  if (s === 1) {
+  if (s === 1) _fireMountDates();
+
+  // Address autocomplete on step 2
+  if (s === 2) {
     if (!_dir.properties) {
       window.dirLoad?.('properties').then(data => { if (data) _dir.properties = data; });
     }
@@ -1007,14 +1017,14 @@ export function fireRenderStep() {
           }; });
       }
     });
-    // Trigger ref reservation on step 1 when address is filled
+    // Trigger ref reservation on step 2 when address is filled
     if (!_w.baseRef && _w.premAddr1 && _w.premPostcode && navigator.onLine) {
       buildCertRefSeq([_w.premAddr1, _w.premAddr2, _w.premAddr3].filter(Boolean).join(', '), _w.premPostcode, 'fire').then(r => {
         _w.baseRef = r.baseRef; _w.ref = r.ref; fireUpdateSubtitle(); fireRenderStep();
       }).catch(() => {});
     }
   }
-  if (s === 2) {
+  if (s === 3) {
     var _cn2 = document.getElementById('fa-client-name');
     if (_cn2) window.attachDirACLandlordAgent?.(_cn2, function(rec) {
       var name = rec._dirType === 'agents' ? (rec.agency_name || rec.contact_name || '') : (rec.landlord_name || rec.company_name || '');
@@ -1365,7 +1375,8 @@ export function fireDefectSet(i, key, val) {
 export async function fireNext() {
   var s = _w.step;
   if (s === 0 && !_w.certType) { toast('Please select a certificate type','error'); return; }
-  if (s === 1) {
+  if (s === 1 && !_fireDatesOk()) { toast('Please choose the test date and the next inspection date','error'); return; }
+  if (s === 2) {
     if (!(_w.premAddr1||'').trim()) { toast('Address Line 1 is required','error'); return; }
     if (!(_w.premPostcode||'').trim()) { toast('Postcode is required','error'); return; }
     var _isCommType = _w.certType === 'FA.3' || _w.certType === 'FA.4';
@@ -1373,17 +1384,17 @@ export async function fireNext() {
       if (!await confirm2('HMOs may require a Grade A system under BS 5839-1 depending on size and local authority licence conditions — confirm the correct standard applies with the client before continuing with this domestic certificate type. Continue?')) return;
     }
   }
-  if (s === 2) {
+  if (s === 3) {
     if (!(_w.clientAddr1||'').trim()) { toast('Client address line 1 is required','error'); return; }
     if (!(_w.clientPostcode||'').trim()) { toast('Client postcode is required','error'); return; }
   }
-  if (s === 5 && (_w.detectors||[]).some(function(d){ return !(d.location||'').trim(); })) {
+  if (s === 6 && (_w.detectors||[]).some(function(d){ return !(d.location||'').trim(); })) {
     if (!await confirm2('Some devices have no location recorded — location helps identify where each device is fitted. Continue without locations?')) return;
   }
-  if (s === 5 && (_w.detectors||[]).some(function(d){ return !d.result; })) {
+  if (s === 6 && (_w.detectors||[]).some(function(d){ return !d.result; })) {
     if (!await confirm2('Some devices have no test result selected (showing "— select —"). Continue without recording a result for them?')) return;
   }
-  if (s === 6) {
+  if (s === 7) {
     var _tdParts = (_w.testDate||'').trim().split('/');
     if (_tdParts.length !== 3 || isNaN(new Date(+_tdParts[2], +_tdParts[1]-1, +_tdParts[0]).getTime())) {
       toast('Test date is not valid — please enter DD/MM/YYYY', 'error'); return;
@@ -1402,7 +1413,7 @@ export async function fireNext() {
       if (!await confirm2('No test results have been recorded. Continue without any test results?')) return;
     }
   }
-  if (s === 6) {
+  if (s === 7) {
     // Auto-populate defects from any FAIL results (only if list is currently empty)
     if (!(_w.defects||[]).length) {
       var _autoD = [];
@@ -1415,7 +1426,7 @@ export async function fireNext() {
     }
   }
   // Carry-forward lookup for FA.4 when leaving Premises
-  if (s === 1 && _w.certType === 'FA.4' && (_w.premAddr1||'').trim() && !_w._prevCertLoaded) {
+  if (s === 2 && _w.certType === 'FA.4' && (_w.premAddr1||'').trim() && !_w._prevCertLoaded) {
     _w._prevCertLoaded = true;
     try {
       var _pc = await _findSameProperty(_w, { certType: 'FA.4' });
@@ -1431,7 +1442,7 @@ export async function fireNext() {
     } catch(e) {}
   }
   // Live check when leaving Premises: show previous cert info, days remaining, and offer auto-fill
-  if (s === 1 && (_w.premAddr1||'').trim() && !_w._prevAddrChecked) {
+  if (s === 2 && (_w.premAddr1||'').trim() && !_w._prevAddrChecked) {
     _w._prevAddrChecked = true;
     try {
       var _pl = await _findSameProperty(_w);
@@ -1470,11 +1481,11 @@ export async function fireNext() {
       }
     } catch(e) {}
   }
-  if (s === 8 && (_w.defects||[]).some(function(d){ return !(d.description||'').trim(); })) {
+  if (s === 9 && (_w.defects||[]).some(function(d){ return !(d.description||'').trim(); })) {
     toast('Some defect rows have no description — please fill them in or remove the blank rows', 'error'); return;
   }
-  if (s === 9 && !_w.outcome) { toast('Please select an outcome','error'); return; }
-  if (s === 9) {
+  if (s === 10 && !_w.outcome) { toast('Please select an outcome','error'); return; }
+  if (s === 10) {
     var _hasFails7 = (_w.detectors||[]).some(function(d){return d.result==='FAIL';}) || ['tFunctional','tInterlinked','tBattery','tMains','tBatResult','tSounder','tVisual','tCO','tFaultSim','tZoneIso','tKeySwitch'].some(function(k){return _w[k]==='FAIL';});
     if (_hasFails7 && (_w.outcome||'').toUpperCase() === 'SATISFACTORY' && (!_w.satJustification || _w.satJustification.trim().length < 20)) {
       toast('Enter a justification (minimum 20 characters) to override with a Satisfactory outcome', 'error'); return;
@@ -1482,7 +1493,7 @@ export async function fireNext() {
   }
   _w.step = s + 1;
   // Skip Interfaces step for domestic certs
-  if (_w.step === 7 && !_isComm()) _w.step = 8;
+  if (_w.step === 8 && !_isComm()) _w.step = 9;
   if (_w.step >= STEPS.length) { fireSave(); return; }
   fireRenderStep();
 }
@@ -1509,12 +1520,12 @@ export function fireBack() {
   if (_w.step <= 0) { navigate('fire-history'); return; }
   _w.step -= 1;
   // Skip Interfaces step for domestic certs
-  if (_w.step === 7 && !_isComm()) _w.step = 6;
+  if (_w.step === 8 && !_isComm()) _w.step = 7;
   fireRenderStep();
 }
 
 export function fireRestoreAutosave() {
-  if (_w._savedDraft) { var d = _w._savedDraft; Object.assign(_w, d); _w._savedDraft = null; }
+  if (_w._savedDraft) { var d = _fireUpgradeOld(_w._savedDraft); Object.assign(_w, d); _w._savedDraft = null; }
   _fireDirty = false; fireRenderStep();
 }
 export function fireDiscardAutosave() {
@@ -1525,16 +1536,20 @@ export function fireDiscardAutosave() {
 
 export async function fireSave() {
   var isEdit = !!_w._editId; var editId = _w._editId || null;
+  if (!_fireDatesOk()) {
+    toast('The test date or the next inspection date is missing or not a date — please choose them again', 'error');
+    _w.step = 1; fireRenderStep(); return;
+  }
   if (!(_w.engineerName||'').trim()) {
     toast('Engineer name is required — go back to the Engineer step', 'error');
-    _w.step = 10; fireRenderStep(); return;
+    _w.step = 11; fireRenderStep(); return;
   }
   var _hasFails = (_w.detectors||[]).some(function(d){ return d.result==='FAIL'; }) ||
     ['tFunctional','tInterlinked','tBattery','tMains','tBatResult','tSounder','tVisual','tCO','tFaultSim','tZoneIso','tKeySwitch'].some(function(k){ return _w[k]==='FAIL'; });
   if (_hasFails && (_w.outcome||'').toUpperCase() === 'SATISFACTORY') {
     if (!_w.satJustification || _w.satJustification.trim().length < 20) {
       toast('A justification (minimum 20 characters) is required to issue a Satisfactory certificate when failure results are recorded — go back to the Outcome step', 'error');
-      _w.step = 9; fireRenderStep(); return;
+      _w.step = 10; fireRenderStep(); return;
     }
   }
   if (!navigator.onLine) {
@@ -2060,7 +2075,7 @@ export function fireEmailCertIdx(idx) {
 export function fireEditCert(recStr) {
   var r;
   try { r = typeof recStr === 'string' ? JSON.parse(recStr) : recStr; } catch(e) { return; }
-  var d = r.data || r;
+  var d = _fireUpgradeOld(r.data || r);
   Object.assign(_w, d);
   _w._editId = r.id || d.id || null;
   _w.step = STEPS.length - 1;
@@ -2157,26 +2172,25 @@ export function fireClientAddrFocus() {
   }
 }
 
-export function fireFromDateInput(key, isoVal) {
-  if (!isoVal) return;
-  var p = isoVal.split('-');
-  if (p.length !== 3) return;
-  _w[key] = p[2]+'/'+p[1]+'/'+p[0];
-  _fireDirty = true;
-  fireRenderStep();
+// Whether the dates can be put on a certificate: a test date, and a next inspection date (FA.1 may leave that one out)
+function _fireDatesOk() {
+  if (!ukToIso(_w.testDate)) return false;
+  if (_w.certType === 'FA.1' && !(_w.nextInspDate || '').trim()) return true;
+  return !!ukToIso(_w.nextInspDate);
 }
 
-export function fireAdjTestDate(delta) {
-  var parts = (_w.testDate||'').split('/');
-  var d = (parts.length===3) ? new Date(parseInt(parts[2]),parseInt(parts[1])-1,parseInt(parts[0])) : new Date();
-  if (delta === 0) { d = new Date(); } else { d.setDate(d.getDate()+delta); }
-  _w.testDate = d.getDate().toString().padStart(2,'0')+'/'+(d.getMonth()+1).toString().padStart(2,'0')+'/'+d.getFullYear();
-  _fireDirty = true;
-  fireRenderStep();
-}
-
-export function fireSetNextInsp(months) {
-  _w.nextInspDate = _addMonths(_w.testDate, months);
-  _fireDirty = true;
-  fireRenderStep();
+// The two date cards on the Dates step. Fire keeps its dates as DD/MM/YYYY; the cards work in YYYY-MM-DD.
+var _fireDates = null;
+function _fireMountDates() {
+  var host = document.getElementById('fire-dates-mount'); if (!host) return;
+  if (_fireDates) _fireDates.destroy();
+  _fireDates = mountDateStep(host, {
+    kind: 'fire', intervals: [6, 12], months: _isComm() ? 6 : 12, optionalNext: _w.certType === 'FA.1',
+    date: ukToIso(_w.testDate), next: ukToIso(_w.nextInspDate),
+    onChange: function(v) {
+      _w.testDate = isoToUk(v.date); _w.nextInspDate = isoToUk(v.next);
+      _fireDirty = true; _schedulePreview();
+      try { localStorage.setItem('fire_autosave', JSON.stringify(_w)); } catch(e) {}
+    }
+  });
 }

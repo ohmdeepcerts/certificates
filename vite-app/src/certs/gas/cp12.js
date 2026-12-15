@@ -14,6 +14,7 @@ import { navigate } from '../../nav/navigation.js';
 import { gwRender, gwInitState, gwInitStateFromRecord, gwPreloadDir, _gwUpdateTitle, mgwSyncToDesktopForm, mgwActive } from './wizard.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { doGasPreview, _applyCP12Zoom } from './preview.js';
+import { openDateSheet, ukToIso, isoToUk } from '../../lib/date-step.js';
 import { emailGas } from './history.js';
 import { dupBeforeIssue, dupResetCheck } from '../_core/duplicates.js';
 import { hasSignIn } from '../../lib/device-data.js';
@@ -66,20 +67,22 @@ export function refreshChoiceGroups() {
 
 // ── CP12 fast date input ──────────────────────────────────
 
+// The two dates on the paper form are chosen on the calendar sheet (touch, mouse or keyboard), the same as in the wizard
 export function attachFastDateInput(el) {
-  el.addEventListener('input', function () {
-    let v = this.value.replace(/\D/g, '');
-    if (v.length >= 2) v = v.slice(0, 2) + '/' + v.slice(2);
-    if (v.length >= 5) v = v.slice(0, 5) + '/' + v.slice(5);
-    this.value = v.slice(0, 10);
-  });
-  el.addEventListener('click', function () {
-    if (typeof openDateDrum === 'function') openDateDrum(this); // still global
-  });
-  el.addEventListener('touchend', function (e) {
-    e.preventDefault();
-    if (typeof openDateDrum === 'function') openDateDrum(this);
-  }, { passive: false });
+  el.readOnly = true;
+  el.setAttribute('inputmode', 'none');
+  const open = () => {
+    if (document.getElementById('cp12Wrap')?.classList.contains('is-view')) return;   // a finished certificate is only being looked at
+    const certEl = document.getElementById('f_cert_date');
+    const nextEl = document.querySelector('[data-field="next_check_date"]');
+    openDateSheet({
+      kind: 'gas', which: el === nextEl ? 'next' : 'date', opener: el,
+      date: ukToIso(certEl && certEl.value), next: ukToIso(nextEl && nextEl.value),
+      onChange: v => { setCP12Field('cert_date', isoToUk(v.date)); setCP12Field('next_check_date', isoToUk(v.next)); }
+    });
+  };
+  el.addEventListener('click', open);
+  el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
 }
 
 export function oneYearMinusOneDayUK(val) {
@@ -693,11 +696,6 @@ export function initCP12Form() {
   // Signature pads — initCP12SigPad is in signatures.js (still global during migration)
   document.querySelectorAll('#cp12Wrap .sig-canvas').forEach(c => {
     if (typeof initCP12SigPad === 'function') initCP12SigPad(c);
-  });
-  const certEl = document.getElementById('f_cert_date');
-  if (certEl) certEl.addEventListener('input', () => {
-    const ne = document.querySelector('[data-field="next_check_date"]');
-    if (ne && certEl.value.length === 10) ne.value = oneYearMinusOneDayUK(certEl.value);
   });
   // Auto-save every 4 seconds
   setInterval(function () {
