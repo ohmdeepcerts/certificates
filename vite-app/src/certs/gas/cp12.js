@@ -11,7 +11,7 @@ import { buildCertRefSeq, NO_NUMBER, _refSettings, _pcScore, _refAddrPart, _extr
 import { navigate } from '../../nav/navigation.js';
 // Circular-safe: wizard.js imports { saveGas, completeGas, setCP12Field, toggleCP12AppRow } from here.
 // These imports are used only inside function bodies — never at module init time.
-import { gwRender, gwInitState, gwInitStateFromRecord, gwPreloadDir, _gwUpdateTitle, mgwSyncToDesktopForm, mgwActive } from './wizard.js';
+import { gwRender, gwInitState, gwInitStateFromRecord, gwPreloadDir, gwSyncToCP12, gwChangedSinceSync, _gwUpdateTitle, mgwActive } from './wizard.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { doGasPreview, _applyCP12Zoom } from './preview.js';
 import { openDateSheet, ukToIso, isoToUk } from '../../lib/date-step.js';
@@ -389,8 +389,8 @@ export function toggleGasView() {
   if (!wizard || !wrap) return;
   const isWizard = !wizard.hidden;
   if (isWizard) {
-    mgwSyncToDesktopForm();
     wizard.hidden = true; wrap.style.display = '';
+    if (gwChangedSinceSync()) gwSyncToCP12();   // with the A4 form showing, so its boxes can size themselves to the text
     if (btn) btn.textContent = '📱 Wizard';
     toast('Wizard data synced to A4 form', 'info', 3000);
     if (isAdmin()) {
@@ -569,7 +569,7 @@ export function cp12RequireAppliance() {
 // ── CP12 save / complete ──────────────────────────────────
 
 export async function saveGas(_fromMgw) {
-  if (!_fromMgw && mgwActive()) mgwSyncToDesktopForm();
+  if (!_fromMgw && mgwActive()) gwSyncToCP12();
   const d = getGasFormData();
   if (!d.install_address) { toast('Installation address required', 'error'); return false; }
   if (!navigator.onLine) {

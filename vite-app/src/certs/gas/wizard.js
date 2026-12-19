@@ -283,6 +283,11 @@ function _gwFillAppliance(i, rec) {
 
 // _gw is module-level, not exported (internal to wizard)
 var _gw = {};
+// What the wizard held when the A4 form last matched it (null: never). The A4 button uses it to leave the form alone
+// when the wizard has not changed, so answers that only the A4 form has (appliance checks, edits made there) survive.
+var _gwSynced = null;
+function _gwShot() { return JSON.stringify(_gw, function (k, v) { return k === 'step' || k.charAt(0) === '_' ? undefined : v; }); }
+export function gwChangedSinceSync() { return _gwShot() !== _gwSynced; }
 var _gwDir = { properties: null };
 var _GW_STEPS = ['Dates', 'Property', 'Landlord', 'Appliances', 'Work & Defects', 'Review'];
 var _GW_PIPE_LABELS = ['Gas Tightness Test', 'Standing / Working Pressure', 'Visual Inspection of Installation', 'Meter / Governor Condition', 'Emergency Control Valve Accessible'];
@@ -314,6 +319,7 @@ export function gwInitState() {
     workDetails: 'Annual gas safety inspection and landlord gas safety record (CP12) completed.',
     remedialAction: 'N/A'
   };
+  _gwSynced = null;
 }
 
 export function gwInitStateFromRecord(r) {
@@ -360,6 +366,7 @@ export function gwInitStateFromRecord(r) {
     workDetails: r.work_details || 'Annual gas safety inspection and landlord gas safety record (CP12) completed.',
     remedialAction: r.remedial_action || 'N/A'
   };
+  _gwSynced = _gwShot();   // the A4 form was filled from the same record
 }
 
 // The two date cards. Gas keeps its dates as DD/MM/YYYY; the cards work in YYYY-MM-DD.
@@ -841,6 +848,7 @@ export function gwSyncToCP12() {
     setCP12Field('defect_' + di, di <= defs.length ? (defs[di - 1].text || 'N/A') : 'N/A');
     setCP12Field('defect_warn_' + di, di <= defs.length ? (defs[di - 1].warn || 'N/A') : 'N/A');
   }
+  _gwSynced = _gwShot();
 }
 
 export async function gwIssue() {

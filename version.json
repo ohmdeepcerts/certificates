@@ -1,8 +1,11 @@
 {
-  "v": "2.4.80",
-  "build": 262,
-  "new": 8,
+  "v": "2.4.81",
+  "build": 263,
+  "new": 3,
   "changes": [
+    "Fixed: On a gas certificate, the A4 Form button now shows what you entered (dates, addresses, email, appliances, defects) instead of an empty form.",
+    "Fixed: On a new gas certificate, the Save button at the top now saves what is on the step-by-step screen instead of saying the address is missing.",
+    "Fixed: Going to the step-by-step screen and back no longer resets the appliance answers on the A4 form (such as Safe to use), unless you changed something there.",
     "New: After you choose a certificate, you now set the date and the next due date first, before the address. This is the same on PAT, Gas, Emergency Lighting and Fire Alarm certificates.",
     "New: One calendar for every date, easy to tap on a phone, with Today and Yesterday buttons and bank holidays marked. Quick buttons set the next due date to 6 months, 12 months or 2 years.",
     "New: On gas certificates, a check done up to 2 months early can keep last year's deadline.",
