@@ -1,8 +1,10 @@
 {
-  "v": "2.4.81",
-  "build": 263,
-  "new": 3,
+  "v": "2.4.82",
+  "build": 264,
+  "new": 2,
   "changes": [
+    "Fixed: With no signal, certificates now show your company details, logos and signatures, the same as with signal. Open the app once with signal after this update so it can save them.",
+    "Changed: The app now keeps a copy of your company details, logos and signatures on this device so certificates look the same with no signal. The copy is removed when you sign out.",
     "Fixed: On a gas certificate, the A4 Form button now shows what you entered (dates, addresses, email, appliances, defects) instead of an empty form.",
     "Fixed: On a new gas certificate, the Save button at the top now saves what is on the step-by-step screen instead of saying the address is missing.",
     "Fixed: Going to the step-by-step screen and back no longer resets the appliance answers on the A4 form (such as Safe to use), unless you changed something there.",

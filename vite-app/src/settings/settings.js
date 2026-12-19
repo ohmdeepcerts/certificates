@@ -1,7 +1,7 @@
 import { sb } from '../lib/supabase.js';
 import { state } from '../lib/state.js';
 import { toast, showOverlay, hideOverlay } from '../lib/utils.js';
-import { getSetting, upsertSetting, loadAppSettings } from '../lib/settings.js';
+import { getSetting, upsertSetting, loadAppSettings, keepSetting } from '../lib/settings.js';
 import { sendBrevoEmail } from '../lib/brevo.js';
 import { logAppEvent } from '../audit/audit.js';
 
@@ -283,9 +283,10 @@ export function loadSettingsUI() {
 }
 
 // ── Save Settings ──────────────────────────────────────────────────────────
+const NOT_LOADED = 'Settings have not loaded, so nothing was saved. Check your signal and open Settings again.';
 export async function saveSettings() {
   if (!_filled) {
-    toast('Settings have not loaded, so nothing was saved. Check your signal and open Settings again.', 'error');
+    toast(NOT_LOADED, 'error');
     return;
   }
   showOverlay('Saving…');
@@ -378,7 +379,7 @@ export async function saveSettings() {
   const _now = new Date().toISOString();
   const { error: _settErr } = await sb.from('app_config').upsert(pairs.map(([key, val]) => ({ key, value: val, updated_at: _now })), { onConflict: 'key' });
   if (!_settErr) {
-    pairs.forEach(([k, v]) => { state.appSettings[k] = v; });
+    pairs.forEach(([k, v]) => { state.appSettings[k] = v; keepSetting(k); });
   } else {
     for (const [k, v] of pairs) await upsertSetting(k, v);
   }
@@ -534,6 +535,7 @@ export async function runSerialGapCheck() {
 }
 
 export async function saveSubAccountDefaults() {
+  if (!_filled) { toast(NOT_LOADED, 'error'); return; }
   const role = (document.getElementById('s-default-role')        || { value: 'engineer' }).value || 'engineer';
   const perm = (document.getElementById('s-default-permissions') || { value: '' }).value        || '';
   await Promise.all([upsertSetting('default_new_role', role), upsertSetting('default_new_permissions', perm)]);

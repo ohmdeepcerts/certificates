@@ -1,7 +1,7 @@
 import { sb } from '../lib/supabase.js';
 import { state } from '../lib/state.js';
 import { showOverlay, hideOverlay, toast, confirm2, applyStoredTheme, _restoreDesktopSidebar, _refreshSyncBadge } from '../lib/utils.js';
-import { loadAppSettings, getSetting } from '../lib/settings.js';
+import { loadAppSettings, applySavedSettings, getSetting } from '../lib/settings.js';
 import { signOutHere, removeCopiesIfSignedOut, hasSignIn, keepAccount, savedAccount } from '../lib/device-data.js';
 import { queueCount } from '../lib/offline.js';
 import { navigate } from '../nav/navigation.js';
@@ -162,6 +162,7 @@ export async function onLogin(user, answer) {
 
   _showWho();
   if (answer) await loadAppSettings();   // otherwise read when the server answers
+  else applySavedSettings();             // meanwhile certificates use the copy saved on this device
   applyStoredTheme();
   updateSidebarAppName();
 

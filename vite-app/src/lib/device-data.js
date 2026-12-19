@@ -1,10 +1,10 @@
 // What this browser keeps once you sign out.
 //
-// The lists saved for use without a signal, and the account record of whoever is signed in (keys starting
-// _cache_), are copies of server records. They stay while this browser holds a sign-in, including one that
-// has expired where there is no signal, and go once it holds none. Certificates waiting to upload
-// (offline.js) and unfinished forms (pat_autosave, el_autosave, fire_autosave) can be the only copy of
-// that work, so nothing here removes them.
+// The lists saved for use without a signal, the company settings certificates use (settings.js) and the
+// account record of whoever is signed in (keys starting _cache_) are copies of server records. They stay
+// while this browser holds a sign-in, including one that has expired where there is no signal, and go once
+// it holds none. Certificates waiting to upload (offline.js) and unfinished forms (pat_autosave,
+// el_autosave, fire_autosave) can be the only copy of that work, so nothing here removes them.
 import { sb, hasSignIn } from './supabase.js';
 
 export { hasSignIn };
@@ -13,6 +13,15 @@ export { hasSignIn };
 export function keepCopy(key, value) {
   if (!hasSignIn()) return;
   try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
+
+// Frees space for a copy that matters more than the saved lists, which are saved again when next opened
+export function removeListCopies() {
+  try {
+    Object.keys(localStorage)
+      .filter(k => /^_cache_(dashboard|dir_|[a-z]+_history)/.test(k))
+      .forEach(k => localStorage.removeItem(k));
+  } catch {}
 }
 
 // Who this browser is signed in as, whether or not the sign-in can be renewed right now

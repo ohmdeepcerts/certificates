@@ -181,11 +181,13 @@ export function assistantOpenSettings() {
 // ───────────────────────── The admin card in Settings ─────────────────────────
 const MODEL_RE = /^[a-z0-9][a-z0-9.-]{2,60}$/;
 let _testStop = false;
+let _filled = false;   // whether the card was filled from the server's settings; if not, saving would reset them
 
 export async function loadAssistantAdmin() {
   const box = $('asst-admin'); if (!box) return;
   if (!isAdminUser()) { box.hidden = true; return; }
   box.hidden = false;
+  _filled = state.settingsLoaded;
   const set = (id, v) => { const e = $(id); if (e) e.value = v; };
   $('asst-paid').checked = getSetting('assistant_paid_confirmed', 'no') === 'yes';
   $('asst-on').checked = getSetting('assistant_enabled', 'off') === 'on';
@@ -234,6 +236,7 @@ export async function assistantSaveKey() {
 }
 
 export async function assistantSaveSettings() {
+  if (!_filled) { toast('Settings have not loaded, so nothing was saved. Check your signal and open Settings again.', 'error'); return; }
   const num = (id, min, max, def) => { const v = parseFloat($(id)?.value); return Number.isFinite(v) ? String(Math.min(Math.max(v, min), max)) : String(def); };
   const models = { router: $('asst-m-router').value.trim(), writer: $('asst-m-writer').value.trim(), backup: $('asst-m-backup').value.trim() };
   for (const k of Object.keys(models)) if (!MODEL_RE.test(models[k])) { toast('Check the ' + k + ' model name. It should look like gemini-3.5-flash-lite', 'warn', 6000); return; }
