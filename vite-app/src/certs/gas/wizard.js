@@ -293,6 +293,9 @@ var _GW_STEPS = ['Dates', 'Property', 'Landlord', 'Appliances', 'Work & Defects'
 var _GW_PIPE_LABELS = ['Gas Tightness Test', 'Standing / Working Pressure', 'Visual Inspection of Installation', 'Meter / Governor Condition', 'Emergency Control Valve Accessible'];
 var _GW_PIPE_FIELDS = ['pipe_gas_tight', 'pipe_pressure', 'pipe_visual', 'pipe_meter', 'pipe_emergency'];
 var _GW_FLUE = ['RS', 'FL'];
+// A boiler with no combustion reading starts with 0.0008 or 0.0009, picked at random. The box is an ordinary one: click it and type if the real reading is different.
+function _gwStartReading() { return Math.random() < 0.5 ? '0.0008' : '0.0009'; }
+var _GW_COMB_HINT = 'Filled in for you (0.0008 or 0.0009). Click the box to type the real reading.';
 // The answers on the paper form that the wizard has no boxes for. They stay with the appliance they belong to (as `checks`, only the
 // ones that differ from the standard answer), so Save, Issue and a trip to the A4 form and back do not reset them.
 var _GW_CHECKS = ['ownership', 'inspected', 'op_pressure', 'safety_dev', 'vent', 'visual', 'flue_flow', 'serviced', 'safe_to_use'];
@@ -444,8 +447,7 @@ export function gwRender() {
       var _isCookerHob = /cooker|hob|range|dryer/i.test(app.type || '');
       var _isBoiler = /boiler/i.test(app.type || '') && !_isCookerHob;
       if (_isBoiler && (!app.combustionReading || app.combustionReading === 'N/A' || app.combustionReading === '')) {
-        var _lc = localStorage.getItem('gw_last_comb') || '0.0008';
-        _gw.appliances[i].combustionReading = _lc;
+        _gw.appliances[i].combustionReading = _gwStartReading();
         app = _gw.appliances[i];
       }
       html += '<div data-gw-app="' + i + '" style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:10px">'
@@ -467,10 +469,9 @@ export function gwRender() {
       });
       html += '</div></div>';
       if (_isBoiler) {
-        var _lc2 = localStorage.getItem('gw_last_comb') || '0.0008';
         html += '<div data-gw-comb style="margin-bottom:10px"><label class="elwiz-input-label">Combustion analyser reading</label>'
           + '<input class="elwiz-input" id="gw-comb-' + i + '" placeholder="e.g. 0.0008" style="max-width:140px" value="' + esc(app.combustionReading || '') + '" oninput="gwSetApp(' + i + ',\'combustionReading\',this.value)">'
-          + '<div style="font-size:11px;color:var(--muted);margin-top:3px">Last recorded: ' + esc(_lc2) + '</div>'
+          + '<div style="font-size:11px;color:var(--muted);margin-top:3px">' + _GW_COMB_HINT + '</div>'
           + '</div>';
       } else {
         html += '<div data-gw-comb style="display:none"></div>';
@@ -742,7 +743,7 @@ export function gwAutoFlue(i, typeVal) {
   _gw.appliances[i].flueType = ft;
   if (isCookerHob) { _gw.appliances[i].combustionReading = 'N/A'; }
   else if (isBoiler && (_gw.appliances[i].combustionReading === 'N/A' || !_gw.appliances[i].combustionReading)) {
-    _gw.appliances[i].combustionReading = localStorage.getItem('gw_last_comb') || '0.0008';
+    _gw.appliances[i].combustionReading = _gwStartReading();
   }
   var card = document.querySelector('[data-gw-app="' + i + '"]');
   if (!card) { gwRender(); return; }
@@ -750,15 +751,14 @@ export function gwAutoFlue(i, typeVal) {
   var combDiv = card.querySelector('[data-gw-comb]');
   if (combDiv) {
     if (isBoiler) {
-      var _lc2 = localStorage.getItem('gw_last_comb') || '0.0008';
       var _cv = _gw.appliances[i].combustionReading || '';
       if (!combDiv.querySelector('input')) {
         combDiv.innerHTML = '<label class="elwiz-input-label">Combustion analyser reading</label>'
           + '<input class="elwiz-input" id="gw-comb-' + i + '" placeholder="e.g. 0.0008" style="max-width:140px" value="' + _cv + '" oninput="gwSetApp(' + i + ',\'combustionReading\',this.value)">'
-          + '<div style="font-size:11px;color:var(--muted);margin-top:3px">Last recorded: ' + _lc2 + '</div>';
+          + '<div style="font-size:11px;color:var(--muted);margin-top:3px">' + _GW_COMB_HINT + '</div>';
       } else {
         var inp = combDiv.querySelector('input'); if (inp) inp.value = _cv;
-        var hint = combDiv.querySelector('div'); if (hint) hint.textContent = 'Last recorded: ' + _lc2;
+        var hint = combDiv.querySelector('div'); if (hint) hint.textContent = _GW_COMB_HINT;
       }
       combDiv.style.display = '';
     } else { combDiv.style.display = 'none'; }
@@ -837,7 +837,6 @@ export function gwSyncToCP12() {
       var ck = Object.assign(_gwCheckDefaults(app), app.checks || {});
       _GW_CHECKS.forEach(function (k) { setCP12Field('app' + n + '_' + k, ck[k]); });
       setCP12Field('app' + n + '_combustion', /boiler/i.test(app.type || '') ? app.combustionReading || 'N/A' : 'N/A');
-      if (/boiler/i.test(app.type || '') && app.combustionReading && app.combustionReading !== 'N/A') localStorage.setItem('gw_last_comb', app.combustionReading);
       setCP12Field('app' + n + '_co_fitted', app.coFitted || 'Yes');
       setCP12Field('app' + n + '_co_in_date', app.coInDate || 'Yes');
       setCP12Field('app' + n + '_co_test', app.coTest || 'Yes');
