@@ -308,6 +308,34 @@ export function getPATFormData() {
   };
 }
 
+// ─── Lending the form ────────────────────────────────
+// A PDF or email made from the list draws its certificate through the form. snapshotPATForm keeps whatever the form
+// holds (a new certificate part filled in, or one being edited) so restorePATForm can put every field back as it was,
+// and with it the id of the certificate being edited. Left on the one that was lent, "New PAT" would show it and Save
+// would overwrite it.
+export function snapshotPATForm() {
+  const controls = {};
+  document.querySelectorAll('#view-pat-new input[id], #view-pat-new select[id], #view-pat-new textarea[id]').forEach(el => {
+    if (!el.closest('#pat-app-body')) controls[el.id] = el.value;   // the appliance rows are rebuilt from patApps
+  });
+  return {
+    controls, manual: patGe('pat-ref')?.dataset.manual, apps: JSON.parse(JSON.stringify(patApps)),
+    baseRef: patCurrentBaseRef, editingId: state.editingPATId, serial: state._cachedNextPATSerial,
+  };
+}
+export function restorePATForm(s) {
+  Object.entries(s.controls).forEach(([id, value]) => { const el = patGe(id); if (el) el.value = value; });
+  const ref = patGe('pat-ref');
+  if (ref) { if (s.manual === undefined) delete ref.dataset.manual; else ref.dataset.manual = s.manual; }
+  patApps.splice(0, patApps.length, ...s.apps);
+  patCurrentBaseRef = s.baseRef;
+  state.editingPATId = s.editingId;
+  state._cachedNextPATSerial = s.serial;
+  renderPATRows();
+  doPatPreview();
+  window.pwRender?.();   // the date cards show the dates again
+}
+
 export function restorePATAutosave() {
   try {
     const saved = localStorage.getItem('pat_autosave');

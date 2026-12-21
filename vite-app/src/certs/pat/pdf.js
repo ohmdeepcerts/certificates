@@ -11,7 +11,7 @@ import { tryPremiumPdf, saveOrSharePdf, blobToBase64, addAppStyles, styleTheCopy
 import {
   patGe, patGv, patEsc, patFd, patWrapTxt,
   patApps, patCurrentBaseRef,
-  updatePatSidePanel, getPATFormData, populatePATForm
+  updatePatSidePanel, getPATFormData, populatePATForm, snapshotPATForm, restorePATForm
 } from './form.js';
 
 // ─── Debounce state ───────────────────────────────────
@@ -165,13 +165,15 @@ export async function generatePATPDF() {
 }
 
 // reload: the form is filled from r even when it already holds this certificate, so the PDF is r and not whatever
-// an earlier PDF (possibly from an older copy) left on the form
+// an earlier PDF (possibly from an older copy) left on the form.
+// The form is only lent to r: what it held, and which certificate it was editing, is put back at the end.
 export async function generatePATPDFFromData(r, { returnB64 = false, reload = false } = {}) {
   showOverlay(returnB64 ? 'Generating PDF for email…' : 'Generating PDF…');
-  if (r.id && (reload || r.id !== state.editingPATId)) { state.editingPATId = r.id; populatePATForm(r); }
-  doPatPreviewImmediate();
-  await new Promise(res => setTimeout(res, 400));
+  let lent = null;
   try {
+    if (r.id && (reload || r.id !== state.editingPATId)) { lent = snapshotPATForm(); state.editingPATId = r.id; populatePATForm(r); }
+    doPatPreviewImmediate();
+    await new Promise(res => setTimeout(res, 400));
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     const pages = document.querySelectorAll('#pat-cert-pages .a4');
@@ -243,7 +245,10 @@ export async function generatePATPDFFromData(r, { returnB64 = false, reload = fa
     } else { doc.save(_patPdfName); toast('PDF downloaded ✓', 'success'); }
     await logAppEvent('PDF_DOWNLOADED', 'pat', state.editingPATId, r.ref_number || '');
   } catch (e) { toast('PDF error: ' + e.message, 'error'); }
-  finally { hideOverlay(); }
+  finally {
+    hideOverlay();
+    if (lent) { try { restorePATForm(lent); } catch (e) { console.warn('The PAT form could not be put back:', e); } }
+  }
 }
 
 export function printPATCertificate() {
