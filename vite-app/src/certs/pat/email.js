@@ -51,6 +51,9 @@ export async function emailPATFromList(id, autoTriggered = false, { useForm = fa
   try {
     if (!autoTriggered) showEmailProgress(_emailSteps, 1);
     const b64     = await generatePATPDFFromData(r, { returnB64: true, reload: !useForm });
+    // That function shows its own error and returns nothing when the PDF cannot be made: without this check the
+    // email would go out with no certificate attached and still say it was sent
+    if (!b64) { toast('The PDF could not be made, so nothing was sent.', 'error'); return; }
     const pdfName = `PAT_${(r.ref_number || r.id).replace(/[^\w-]/g, '_')}.pdf`;
     if (!autoTriggered) showEmailProgress(_emailSteps, 2);
 
