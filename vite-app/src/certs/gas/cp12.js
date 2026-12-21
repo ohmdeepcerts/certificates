@@ -18,6 +18,7 @@ import { openDateSheet, ukToIso, isoToUk } from '../../lib/date-step.js';
 import { emailGas } from './history.js';
 import { dupBeforeIssue, dupResetCheck } from '../_core/duplicates.js';
 import { hasSignIn } from '../../lib/device-data.js';
+import { copyNote } from '../../lib/saved-copy.js';
 
 // ── Directory cache for inline suggest ───────────────────
 let _cpDir = { properties: null };
@@ -472,11 +473,17 @@ export function newGasCert() {
   if (_ginNewEl) _ginNewEl.value = '';
 }
 
-// Returns false when the certificate cannot be read: the form then still holds whatever was there before
-export async function loadGasForm(id, failed = 'Could not load the certificate. Check your signal and try again.') {
+// Returns false when the certificate cannot be read: the form then still holds whatever was there before.
+// fromList is for the PDF: when the read fails (or there is no signal) this certificate's row on the list, read
+// earlier or the copy saved on this device, fills the form instead, and the screen says so.
+export async function loadGasForm(id, failed = 'Could not load the certificate. Check your signal and try again.', fromList = false) {
   showOverlay('Loading…');
-  const { data: r, error } = await sb.from('gas_certs').select('*').eq('id', id).single();
-  hideOverlay(); if (error) { toast(failed, 'error'); return false; }
+  let r = null;
+  if (navigator.onLine) r = (await sb.from('gas_certs').select('*').eq('id', id).single()).data;
+  const copy = !r && fromList ? state.gasReports.find(x => x.id === id) : null;
+  hideOverlay();
+  if (!r && !copy) { toast(failed, 'error'); return false; }
+  if (copy) { r = copy; toast(copyNote(), 'warn', 8000); }
   state.gasDirty = false;
   state.editingGasId = id;
   dupResetCheck('gas');
@@ -701,25 +708,27 @@ export function initCP12Form() {
   setInterval(function () {
     try { if (hasSignIn()) localStorage.setItem('cp12_autosave_v1', JSON.stringify(collectCP12FormData())); } catch (e) {}
   }, 4000);
-  // Live reference number preview
+  // Live reference number preview, for a new certificate only. Like PAT, the boxes stay empty until the next free number
+  // has been read: never a guess. A certificate that is already saved keeps the number it has.
+  let _gasSerialLookup = null;
   function _refreshGasRef() {
+    if (state.editingGasId) return;
     const addr = cp12Field('install_address');
     const pc = cp12Field('install_postcode');
     if (!addr) return;
-    const { prefix, startN } = _refSettings('gas');
+    const { prefix } = _refSettings('gas');
     const yy = String(new Date().getFullYear()).slice(-2);
     const score = _pcScore(pc || _extractPC(addr));
     const addrPart = _refAddrPart(addr);
-    const serial = state.cachedNextGasSerial || startN;
-    const ref = `${prefix}${serial}${yy}${score} / ${addrPart}`;
+    const serial = state.cachedNextGasSerial;
+    const ref = serial ? `${prefix}${serial}${yy}${score} / ${addrPart}` : '';
     setCP12Field('cert_ref', ref);
     setCP12Field('cert_ref_p2', ref);
-    if (!state.cachedNextGasSerial && !state.editingGasId && navigator.onLine) {
-      buildCertRefSeq(addr, pc, 'gas').then(({ baseRef }) => {
-        const n = parseInt((baseRef || '').replace(/[^0-9]/g, '')) || startN;
-        state.cachedNextGasSerial = n;
-        _refreshGasRef();
-      }).catch(() => {});
+    if (!serial && navigator.onLine && !_gasSerialLookup) {
+      _gasSerialLookup = buildCertRefSeq(addr, pc, 'gas').then(({ baseRef }) => {
+        const m = (baseRef || '').match(/(\d+)$/);
+        if (m) { state.cachedNextGasSerial = parseInt(m[1]); _refreshGasRef(); }
+      }).catch(() => {}).finally(() => { _gasSerialLookup = null; });
     }
   }
   const _addrEl = document.querySelector('[data-field="install_address"]');

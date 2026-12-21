@@ -6,6 +6,7 @@ import { getSetting } from '../../lib/settings.js';
 import { toast, showOverlay, hideOverlay } from '../../lib/utils.js';
 import { state } from '../../lib/state.js';
 import { logAppEvent } from '../../audit/audit.js';
+import { copyNote } from '../../lib/saved-copy.js';
 import { tryPremiumPdf, saveOrSharePdf, blobToBase64, addAppStyles, styleTheCopy } from '../_core/premiumPdf.js';
 import {
   patGe, patGv, patEsc, patFd, patWrapTxt,
@@ -147,10 +148,14 @@ function _patMeasure(html, tdFont) {
 // ─── PDF generation ───────────────────────────────────
 export async function openPATPDF(id) {
   showOverlay('Loading…');
-  const { data: r } = await sb.from('pat_reports').select('*').eq('id', id).single();
+  let r = null;
+  if (navigator.onLine) r = (await sb.from('pat_reports').select('*').eq('id', id).single()).data;
+  // With no signal (or a failed read) the PDF is made from this certificate's row on the list, as EL and Fire do
+  const copy = !r ? state.patReports.find(x => x.id === id) : null;
   hideOverlay();
-  if (!r) { toast('Could not load the certificate, so no PDF was made. Check your signal and try again.', 'error'); return; }
-  generatePATPDFFromData(r);
+  if (!r && !copy) { toast('Could not load the certificate, so no PDF was made. Check your signal and try again.', 'error'); return; }
+  if (copy) { r = copy; toast(copyNote(), 'warn', 8000); }
+  await generatePATPDFFromData(r, { reload: true });
 }
 
 export async function generatePATPDF() {
@@ -159,9 +164,11 @@ export async function generatePATPDF() {
   generatePATPDFFromData(d);
 }
 
-export async function generatePATPDFFromData(r, { returnB64 = false } = {}) {
+// reload: the form is filled from r even when it already holds this certificate, so the PDF is r and not whatever
+// an earlier PDF (possibly from an older copy) left on the form
+export async function generatePATPDFFromData(r, { returnB64 = false, reload = false } = {}) {
   showOverlay(returnB64 ? 'Generating PDF for email…' : 'Generating PDF…');
-  if (r.id && r.id !== state.editingPATId) { state.editingPATId = r.id; populatePATForm(r); }
+  if (r.id && (reload || r.id !== state.editingPATId)) { state.editingPATId = r.id; populatePATForm(r); }
   doPatPreviewImmediate();
   await new Promise(res => setTimeout(res, 400));
   try {

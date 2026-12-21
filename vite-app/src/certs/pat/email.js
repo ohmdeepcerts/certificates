@@ -14,10 +14,14 @@ export async function emailPAT(autoTriggered = false) {
     if (!autoTriggered) toast('No report loaded', 'warn');
     return;
   }
-  await emailPATFromList(state.editingPATId, autoTriggered);
+  await emailPATFromList(state.editingPATId, autoTriggered, { useForm: true });
 }
 
-export async function emailPATFromList(id, autoTriggered = false) {
+// useForm: the form is already showing this certificate (its own Email button, or just after issuing), so the PDF
+// is made from the form as before. From the list it is made from the certificate just read, never from a form
+// that an earlier PDF left behind.
+export async function emailPATFromList(id, autoTriggered = false, { useForm = false } = {}) {
+  if (!autoTriggered && !navigator.onLine) { toast('No signal, so nothing was sent. Try again when you have a signal.', 'warn'); return; }
   const _emailSteps = [
     { label: 'Loading certificate' },
     { label: 'Rendering PDF' },
@@ -29,7 +33,7 @@ export async function emailPATFromList(id, autoTriggered = false) {
   let r;
   try {
     const { data, error } = await sb.from('pat_reports').select('*').eq('id', id).single();
-    if (error || !data) { toast('Could not load certificate', 'error'); hideOverlay(); return; }
+    if (error || !data) { toast('Could not load the certificate, so nothing was sent. Check your signal and try again.', 'error'); hideOverlay(); return; }
     r = data;
   } catch (e) { toast('Error: ' + e.message, 'error'); hideOverlay(); return; }
 
@@ -46,7 +50,7 @@ export async function emailPATFromList(id, autoTriggered = false) {
 
   try {
     if (!autoTriggered) showEmailProgress(_emailSteps, 1);
-    const b64     = await generatePATPDFFromData(r, { returnB64: true });
+    const b64     = await generatePATPDFFromData(r, { returnB64: true, reload: !useForm });
     const pdfName = `PAT_${(r.ref_number || r.id).replace(/[^\w-]/g, '_')}.pdf`;
     if (!autoTriggered) showEmailProgress(_emailSteps, 2);
 

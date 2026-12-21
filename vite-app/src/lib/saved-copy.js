@@ -64,6 +64,12 @@ export function savedNote(list, savedAt, retry) {
   note.replaceChildren(why + ' Showing the copy saved ' + savedWhen(savedAt) + '.', _tryAgain(retry));
 }
 
+// Said when a PDF is made from the certificate's row on the list because the latest version could not be read
+export function copyNote() {
+  return (navigator.onLine ? 'Could not get the latest version of this certificate' : 'No signal')
+    + ', so this PDF is made from the copy saved on this device. It may not show changes made elsewhere.';
+}
+
 // In place of a list that could not be read and has no saved copy
 export function notLoaded(list, retry) {
   if (!list) return;

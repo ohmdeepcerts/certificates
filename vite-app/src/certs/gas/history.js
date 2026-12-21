@@ -176,12 +176,13 @@ export async function copyGas(id) {
 }
 
 export async function emailCP12FromList(id) {
+  if (!navigator.onLine) { toast('No signal, so nothing was sent. Try again when you have a signal.', 'warn'); return; }
   const _steps = [{ label: 'Loading certificate' }, { label: 'Rendering PDF' }, { label: 'Sending email' }];
   showEmailProgress(_steps, 0);
   let r;
   try {
     const { data, error } = await sb.from('gas_certs').select('*').eq('id', id).single();
-    if (error || !data) { toast('Could not load certificate', 'error'); hideOverlay(); return; }
+    if (error || !data) { toast('Could not load the certificate, so nothing was sent. Check your signal and try again.', 'error'); hideOverlay(); return; }
     r = data;
   } catch (e) { toast('Error: ' + e.message, 'error'); hideOverlay(); return; }
   const toEmail = (r.recipient_email || '').trim() || r.business_email || getSetting('email_fallback', '');
@@ -216,7 +217,8 @@ export async function emailCP12FromList(id) {
 }
 
 export async function openGasPDF(id) {
-  if (!await loadGasForm(id, 'Could not load the certificate, so no PDF was made. Check your signal and try again.')) return;
+  // With no signal the PDF is made from this certificate's row on the list, as EL and Fire do. An email never is.
+  if (!await loadGasForm(id, 'Could not load the certificate, so no PDF was made. Check your signal and try again.', true)) return;
   await downloadCP12PDF(null);
 }
 

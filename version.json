@@ -1,8 +1,13 @@
 {
-  "v": "2.4.82",
-  "build": 264,
-  "new": 2,
+  "v": "2.4.83",
+  "build": 265,
+  "new": 5,
   "changes": [
+    "Fixed: With no signal or a weak one, the PDF button on a PAT or Gas certificate in the list now makes the PDF from the copy saved on your device and tells you so, the same as Emergency Lighting and Fire Alarm.",
+    "Fixed: A second PDF or email of the same PAT certificate in one visit could show the old details after the certificate had been changed. It now always shows the latest.",
+    "Changed: Emailing a PAT or Gas certificate from the list with no signal now tells you at once that nothing was sent.",
+    "Fixed: With no signal, or a weak one, a new gas certificate no longer shows a made-up certificate number on the A4 form or on its PDF. The number appears once the app has been able to check it.",
+    "Fixed: Changing the address on a gas certificate you have opened no longer changes the certificate number shown on its A4 form, PDF and email.",
     "Fixed: With no signal, certificates now show your company details, logos and signatures, the same as with signal. Open the app once with signal after this update so it can save them.",
     "Changed: The app now keeps a copy of your company details, logos and signatures on this device so certificates look the same with no signal. The copy is removed when you sign out.",
     "Fixed: On a gas certificate, the A4 Form button now shows what you entered (dates, addresses, email, appliances, defects) instead of an empty form.",
