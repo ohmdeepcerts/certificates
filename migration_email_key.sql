@@ -59,5 +59,5 @@ create or replace trigger keep_secrets_out_of_settings
   before insert or update on public.app_config
   for each row execute function public.keep_secrets_out_of_settings();
 
--- The old, dead copy of the key. NOT RUN YET (the delete needs confirming):
+-- The old, dead copy of the key. Applied 21 December 2026 as the Supabase migration email_key_remove_old_copy.
 delete from public.app_config where key = 'brevo_api_key';
