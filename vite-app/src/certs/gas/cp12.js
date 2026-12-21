@@ -11,7 +11,7 @@ import { buildCertRefSeq, NO_NUMBER, _refSettings, _pcScore, _refAddrPart, _extr
 import { navigate } from '../../nav/navigation.js';
 // Circular-safe: wizard.js imports { saveGas, completeGas, setCP12Field, toggleCP12AppRow } from here.
 // These imports are used only inside function bodies — never at module init time.
-import { gwRender, gwInitState, gwInitStateFromRecord, gwPreloadDir, gwSyncToCP12, gwChangedSinceSync, _gwUpdateTitle, mgwActive } from './wizard.js';
+import { gwRender, gwInitState, gwInitStateFromRecord, gwPreloadDir, gwSyncToCP12, gwSyncFromCP12, gwChangedSinceSync, _gwUpdateTitle, mgwActive } from './wizard.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { doGasPreview, _applyCP12Zoom } from './preview.js';
 import { openDateSheet, ukToIso, isoToUk } from '../../lib/date-step.js';
@@ -401,9 +401,8 @@ export function toggleGasView() {
       if (btnS) btnS.hidden = false;
     }
   } else {
-    if (state.gasDirty) {
-      toast('⚠ A4 form changes are NOT automatically reflected in the wizard — save first to avoid data loss', 'warn', 7000);
-    }
+    gwSyncFromCP12();   // the wizard takes what is on the A4 form, edits included
+    if (state.gasDirty) toast('A4 form changes copied to the wizard', 'info', 3000);
     wrap.style.display = 'none'; wizard.hidden = false; gwRender();
     if (btn) btn.textContent = '📄 A4 Form';
     const btnC = document.getElementById('btn-gas-complete');

@@ -1,8 +1,10 @@
 {
-  "v": "2.4.84",
-  "build": 266,
-  "new": 1,
+  "v": "2.4.85",
+  "build": 267,
+  "new": 2,
   "changes": [
+    "Fixed: On a gas certificate, changes you make on the A4 form are now kept when you go back to the step-by-step screen, and are not lost when you save or issue from there.",
+    "Fixed: Saving or issuing a gas certificate from the step-by-step screen no longer resets appliance answers such as Safety devices, Ventilation and Safe to use that were set on the A4 form or recorded on an opened certificate.",
     "Fixed: If the PDF for a PAT certificate cannot be made, the email is no longer sent without it. You are told that nothing was sent and can try again.",
     "Fixed: With no signal or a weak one, the PDF button on a PAT or Gas certificate in the list now makes the PDF from the copy saved on your device and tells you so, the same as Emergency Lighting and Fire Alarm.",
     "Fixed: A second PDF or email of the same PAT certificate in one visit could show the old details after the certificate had been changed. It now always shows the latest.",

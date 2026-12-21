@@ -6,7 +6,7 @@ import { toast } from '../../lib/utils.js';
 import { state, isAdmin } from '../../lib/state.js';
 import { _refSettings, _pcScore, _refAddrPart } from '../_core/refgen.js';
 // Circular-safe: cp12.js imports { gwRender, gwInitState, _gwUpdateTitle, mgwSyncToDesktopForm, mgwActive } from here.
-import { setCP12Field, toggleCP12AppRow, oneYearMinusOneDayUK, saveGas, completeGas, loadGasForm } from './cp12.js';
+import { setCP12Field, cp12Field, toggleCP12AppRow, oneYearMinusOneDayUK, saveGas, completeGas, loadGasForm } from './cp12.js';
 import { dupAtPropertyStep, dupBeforeIssue } from '../_core/duplicates.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { mountDateStep, ukToIso, isoToUk } from '../../lib/date-step.js';
@@ -293,6 +293,14 @@ var _GW_STEPS = ['Dates', 'Property', 'Landlord', 'Appliances', 'Work & Defects'
 var _GW_PIPE_LABELS = ['Gas Tightness Test', 'Standing / Working Pressure', 'Visual Inspection of Installation', 'Meter / Governor Condition', 'Emergency Control Valve Accessible'];
 var _GW_PIPE_FIELDS = ['pipe_gas_tight', 'pipe_pressure', 'pipe_visual', 'pipe_meter', 'pipe_emergency'];
 var _GW_FLUE = ['RS', 'FL'];
+// The answers on the paper form that the wizard has no boxes for. They stay with the appliance they belong to (as `checks`, only the
+// ones that differ from the standard answer), so Save, Issue and a trip to the A4 form and back do not reset them.
+var _GW_CHECKS = ['ownership', 'inspected', 'op_pressure', 'safety_dev', 'vent', 'visual', 'flue_flow', 'serviced', 'safe_to_use'];
+function _gwCheckDefaults(app) {
+  var ch = /cooker|hob|range|dryer/i.test(app.type || '');
+  return { ownership: 'Yes', inspected: 'Yes', op_pressure: '20 mbar', safety_dev: 'Pass', vent: 'Pass',
+    visual: ch ? 'N/A' : 'Pass', flue_flow: ch ? 'N/A' : 'Pass', serviced: 'No', safe_to_use: 'Yes' };
+}
 
 export function gwPreloadDir() {
   if (!_gwDir.properties) {
@@ -826,18 +834,10 @@ export function gwSyncToCP12() {
       setCP12Field('app' + n + '_make', app.make || '');
       setCP12Field('app' + n + '_model', app.model || '');
       setCP12Field('app' + n + '_flue_type', app.flueType || 'RS');
-      setCP12Field('app' + n + '_op_pressure', '20 mbar');
-      setCP12Field('app' + n + '_ownership', 'Yes');
-      setCP12Field('app' + n + '_inspected', 'Yes');
-      setCP12Field('app' + n + '_safety_dev', 'Pass');
-      setCP12Field('app' + n + '_vent', 'Pass');
-      var _appIsCH = /cooker|hob|range|dryer/i.test(app.type || '');
-      setCP12Field('app' + n + '_visual', _appIsCH ? 'N/A' : 'Pass');
-      setCP12Field('app' + n + '_flue_flow', _appIsCH ? 'N/A' : 'Pass');
-      setCP12Field('app' + n + '_serviced', 'No');
+      var ck = Object.assign(_gwCheckDefaults(app), app.checks || {});
+      _GW_CHECKS.forEach(function (k) { setCP12Field('app' + n + '_' + k, ck[k]); });
       setCP12Field('app' + n + '_combustion', /boiler/i.test(app.type || '') ? app.combustionReading || 'N/A' : 'N/A');
       if (/boiler/i.test(app.type || '') && app.combustionReading && app.combustionReading !== 'N/A') localStorage.setItem('gw_last_comb', app.combustionReading);
-      setCP12Field('app' + n + '_safe_to_use', 'Yes');
       setCP12Field('app' + n + '_co_fitted', app.coFitted || 'Yes');
       setCP12Field('app' + n + '_co_in_date', app.coInDate || 'Yes');
       setCP12Field('app' + n + '_co_test', app.coTest || 'Yes');
@@ -849,6 +849,43 @@ export function gwSyncToCP12() {
     setCP12Field('defect_warn_' + di, di <= defs.length ? (defs[di - 1].warn || 'N/A') : 'N/A');
   }
   _gwSynced = _gwShot();
+}
+
+// The other way round: the wizard takes what is on the A4 form, so edits made there are not lost when the wizard saves or copies back.
+// The engineer, Gas Safe and licence numbers stay as the wizard has them (an opened certificate shows today's Settings ones on the form).
+export function gwSyncFromCP12() {
+  var lines = function (s) { return String(s || '').split('\n').filter(function (x) { return x.trim(); }); };
+  var three = function (s) { var l = lines(s); return [l[0] || '', l[1] || '', l.slice(2).join(', ')]; };   // a fourth line joins the third
+  var ia = three(cp12Field('install_address'));
+  var ll = document.querySelector('[data-field="landlord_address"]'), llName = '', llText = '';
+  if (ll && ll.dataset.composite === 'll') { llName = (ll.querySelector('#cp12-ll-name') || {}).value || ''; llText = (ll.querySelector('textarea') || {}).value || ''; }
+  else llText = cp12Field('landlord_address');
+  var la = three(llText);
+  var apps = [];
+  for (var n = 1; n <= 5; n++) {
+    var card = document.getElementById('cp12App' + n);
+    if (!card || card.classList.contains('is-disabled')) continue;
+    var loc = cp12Field('app' + n + '_location'), type = cp12Field('app' + n + '_type');
+    if (!loc && !type) continue;
+    var app = { location: loc, type: type, make: cp12Field('app' + n + '_make'), model: cp12Field('app' + n + '_model'),
+      flueType: cp12Field('app' + n + '_flue_type') || 'RS', combustionReading: cp12Field('app' + n + '_combustion') || 'N/A',
+      coFitted: cp12Field('app' + n + '_co_fitted') || 'Yes', coInDate: cp12Field('app' + n + '_co_in_date') || 'Yes', coTest: cp12Field('app' + n + '_co_test') || 'Yes' };
+    var std = _gwCheckDefaults(app), checks = {};
+    _GW_CHECKS.forEach(function (k) { var v = cp12Field('app' + n + '_' + k); if (v && v !== std[k]) checks[k] = v; });
+    if (Object.keys(checks).length) app.checks = checks;
+    apps.push(app);
+  }
+  if (!apps.length) apps.push({ location: '', type: '', make: '', model: '', flueType: 'RS', combustionReading: 'N/A', coFitted: 'Yes', coInDate: 'Yes', coTest: 'Yes' });
+  var defects = [];
+  for (var i = 1; i <= 5; i++) { var d = cp12Field('defect_' + i); if (d && d !== 'N/A') defects.push({ text: d, warn: cp12Field('defect_warn_' + i) || 'N/A' }); }
+  _gw.certDate = cp12Field('cert_date'); _gw.nextCheckDate = cp12Field('next_check_date');
+  _gw.installAddr1 = ia[0]; _gw.installAddr2 = ia[1]; _gw.installAddr3 = ia[2]; _gw.installPostcode = cp12Field('install_postcode');
+  _gw.landlordName = llName; _gw.landlordAddr1 = la[0]; _gw.landlordAddr2 = la[1]; _gw.landlordAddr3 = la[2]; _gw.landlordPostcode = cp12Field('landlord_postcode');
+  _gw.recipientEmail = cp12Field('recipient_email');
+  _gw.workDetails = cp12Field('work_details'); _gw.remedialAction = cp12Field('remedial_action');
+  _gw.appliances = apps; _gw.defects = defects;
+  _gwSynced = _gwShot();
+  _gwUpdateTitle();
 }
 
 export async function gwIssue() {
