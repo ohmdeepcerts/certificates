@@ -15,7 +15,7 @@ import { tryPremiumPdf, saveOrSharePdf, blobToBase64 } from '../_core/premiumPdf
 
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
 import { idbEnqueue, refreshSyncBadge, mustKeepOnDevice } from '../../lib/offline.js';
-import { latestOrSaved, savedNote, notLoaded } from '../../lib/saved-copy.js';
+import { loadList } from '../../lib/saved-copy.js';
 
 let _w = {};
 let _dir = { properties: null };
@@ -2056,23 +2056,46 @@ export async function fireShowPreview(idx) {
 
 // ── History ───────────────────────────────────────────────────────────────────
 let _fireLoad = 0;
+let _fireTouched = false;   // search, filter or page changed since the list was drawn
 
-export async function loadFireHistory() {
+// Drawn from the copy saved on this device at once; the server is asked what has changed (lib/saved-copy.js)
+export function loadFireHistory() {
   if (!state.currentUser) return;
-  const _fl = document.getElementById('fire-history-list');
-  const load = ++_fireLoad;
-  savedNote(_fl, null);
-  if (_fl) _fl.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><p>Loading…</p></div>';
-  const { rows, savedAt } = await latestOrSaved('_cache_fire_history', () => sb.from('fire_certs').select('*').is('deleted_at', null).order('created_at', { ascending:false }));
-  if (load !== _fireLoad) return;   // opened again while this one waited: the newer read shows the list
-  savedNote(_fl, savedAt, loadFireHistory);
-  if (!rows) return notLoaded(_fl, loadFireHistory);
+  const load = ++_fireLoad;   // opened again while this one waits: only the newer one draws
+  return loadList({
+    key: '_cache_fire_history', table: 'fire_certs', cols: 'ref_number,cert_type,premises_address,test_date,outcome',
+    list: document.getElementById('fire-history-list'), isCurrent: () => load === _fireLoad,
+    retry: loadFireHistory, show: _fireShow,
+  });
+}
+
+// late: the list is already on screen and the server sent changes. What was typed, chosen and paged to stays.
+function _fireShow(rows, late) {
   _fireAllCerts = rows;
-  _fireFiltered = _fireAllCerts; _firePage = 1; _fireCurrentQ = '';
-  renderFireList(_fireAllCerts, 1, '');
+  if (late && _fireTouched) {
+    const page = _firePage;
+    filterFireList();
+    if (page > 1) { _firePage = Math.min(page, Math.max(1, Math.ceil(_fireFiltered.length / PAGE_SIZE))); renderFireList(_fireFiltered, _firePage, _fireCurrentQ); }
+  } else {
+    _fireFiltered = rows; _firePage = 1; _fireCurrentQ = ''; _fireTouched = false;
+    renderFireList(rows, 1, '');
+  }
+  if (late) _fireKeepPreview();
+}
+
+// The certificate being previewed stays marked, and is shown again if it was changed elsewhere
+function _fireKeepPreview() {
+  try {
+    const cur = window._fireHistRec; if (!cur) return;
+    const i = _fireFiltered.findIndex(r => r.id === cur.id); if (i < 0) return;
+    if (_fireFiltered[i] !== cur) { fireShowPreview(i).catch(() => {}); return; }
+    const card = document.querySelector('[data-fire-idx="' + i + '"]');
+    if (card) { card.style.outline = '2px solid var(--primary,#0e4d33)'; card.style.background = 'rgba(14,77,51,.06)'; }
+  } catch {}
 }
 
 export function filterFireList() {
+  _fireTouched = true;
   _fireCurrentQ = (document.getElementById('fire-search')?.value||'').trim().toLowerCase();
   var typeF = document.getElementById('fire-filter-type')?.value||'';
   var outF  = document.getElementById('fire-filter-outcome')?.value||'';
@@ -2185,8 +2208,8 @@ function renderFireList(certs, page, q) {
   container.innerHTML = html;
 }
 
-export function firePrevPage() { if (_firePage > 1) { _firePage--; renderFireList(_fireFiltered, _firePage, _fireCurrentQ); document.getElementById('fire-history-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
-export function fireNextPage() { if (_firePage < Math.ceil(_fireFiltered.length / PAGE_SIZE)) { _firePage++; renderFireList(_fireFiltered, _firePage, _fireCurrentQ); document.getElementById('fire-history-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
+export function firePrevPage() { if (_firePage > 1) { _firePage--; _fireTouched = true; renderFireList(_fireFiltered, _firePage, _fireCurrentQ); document.getElementById('fire-history-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
+export function fireNextPage() { if (_firePage < Math.ceil(_fireFiltered.length / PAGE_SIZE)) { _firePage++; _fireTouched = true; renderFireList(_fireFiltered, _firePage, _fireCurrentQ); document.getElementById('fire-history-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
 
 export function fireOpenCertIdx(idx) {
   var r = _fireFiltered[idx]; if (!r) return;

@@ -1,4 +1,5 @@
 import { sb } from './supabase.js';
+import { forgetSavedRow } from './saved-copy.js';
 import { state, isAdmin } from './state.js';
 
 // ── Overlay ────────────────────────────────────────────────────────────────
@@ -135,6 +136,7 @@ function _softDeleteSilent(tbl, id, afterFn) {
         return;
       }
       toast('Certificate deleted', 'success');
+      forgetSavedRow(tbl, id);
       if (afterFn) afterFn();
     });
 }
@@ -168,6 +170,7 @@ function _showAdminDeleteModal(tbl, id, afterFn) {
     const error = await _saved(sb.from(tbl).update({ deleted_at: ts, updated_at: ts, deleted_by: state.currentUser?.id ?? null }).eq('id', id));
     if (error) { toast('Failed: ' + error.message, 'error'); return; }
     toast('Moved to Recycle Bin', 'warn');
+    forgetSavedRow(tbl, id);
     if (afterFn) afterFn();
   };
   document.getElementById('adm-del-perm').onclick = () => {
@@ -176,6 +179,7 @@ function _showAdminDeleteModal(tbl, id, afterFn) {
       const error = await _saved(sb.from(tbl).delete().eq('id', id));
       if (error) { toast('Delete failed: ' + error.message, 'error'); return; }
       toast('Permanently deleted', 'warn');
+      forgetSavedRow(tbl, id);
       if (afterFn) afterFn();
     });
   };

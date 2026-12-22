@@ -14,7 +14,7 @@ import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { mountDateStep, ukToIso, isoToUk } from '../../lib/date-step.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
-import { latestOrSaved, savedNote, notLoaded } from '../../lib/saved-copy.js';
+import { loadList } from '../../lib/saved-copy.js';
 
 let _w = {};
 let _elDirty = false;
@@ -1068,6 +1068,7 @@ export function elShowPreview(id) {
   if (!rec) return;
   var full = Object.assign({}, rec.data || {}, {id: rec.id, ref: rec.ref_number});
   window._elCertRec = full;
+  window._elHistRec = rec;
   var panel = document.getElementById('el-preview-panel');
   if (!panel) { elOpenCert(full); return; }
   var empty = document.getElementById('el-preview-empty');
@@ -1611,24 +1612,47 @@ body{background:#e7e4dc;font-family:'Inter',system-ui,sans-serif;padding:32px 24
 }
 
 let _elLoad = 0;
+let _elTouched = false;   // search, filter or page changed since the list was drawn
 
-export async function loadELHistory() {
+// Drawn from the copy saved on this device at once; the server is asked what has changed (lib/saved-copy.js)
+export function loadELHistory() {
   if (!state.currentUser) return;
-  const _el = document.getElementById('el-list');
-  const load = ++_elLoad;
-  savedNote(_el, null);
-  if (_el) _el.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><p>Loading…</p></div>';
-  const { rows, savedAt } = await latestOrSaved('_cache_el_history', () => sb.from('el_certs').select('*').is('deleted_at', null).order('created_at', {ascending:false}));
-  if (load !== _elLoad) return;   // opened again while this one waited: the newer read shows the list
-  savedNote(_el, savedAt, loadELHistory);
-  if (!rows) return notLoaded(_el, loadELHistory);
+  const load = ++_elLoad;   // opened again while this one waits: only the newer one draws
+  return loadList({
+    key: '_cache_el_history', table: 'el_certs', cols: 'ref_number,cert_type,premises_name,test_date,outcome',
+    list: document.getElementById('el-list'), isCurrent: () => load === _elLoad,
+    retry: loadELHistory, show: _elShow,
+  });
+}
+
+// late: the list is already on screen and the server sent changes. What was typed, chosen and paged to stays.
+function _elShow(rows, late) {
   _elAllCerts = rows;
   window._elAllCerts = _elAllCerts;
-  _elFiltered = _elAllCerts; _elPage = 1; _elCurrentQ = '';
-  renderELList(_elAllCerts, 1, '');
+  if (late && _elTouched) {
+    const page = _elPage;
+    filterELList((document.getElementById('el-search') || {}).value || '');
+    if (page > 1) { _elPage = Math.min(page, Math.max(1, Math.ceil(_elFiltered.length / PAGE_SIZE))); renderELList(_elFiltered, _elPage, _elCurrentQ); }
+  } else {
+    _elFiltered = rows; _elPage = 1; _elCurrentQ = ''; _elTouched = false;
+    renderELList(rows, 1, '');
+  }
+  if (late) _elKeepPreview();
+}
+
+// The certificate being previewed stays marked, and is shown again if it was changed elsewhere
+function _elKeepPreview() {
+  try {
+    const cur = window._elHistRec; if (!cur) return;
+    const now = _elAllCerts.find(r => r.id === cur.id); if (!now) return;
+    if (now !== cur) { elShowPreview(cur.id); return; }
+    const card = document.querySelector('.pat-card[data-el-id="' + cur.id + '"]');
+    if (card) { card.style.outline = '2px solid var(--primary,#0e4d33)'; card.style.background = 'rgba(14,77,51,.06)'; }
+  } catch {}
 }
 
 export function filterELList(q) {
+  _elTouched = true;
   _elCurrentQ = (q||'').trim().toLowerCase();
   var typeFilter = (document.getElementById('el-filter-type')||{}).value || '';
   var outcomeFilter = (document.getElementById('el-filter-outcome')||{}).value || '';
@@ -1767,8 +1791,8 @@ export function renderELList(certs, page, q) {
   el.innerHTML = html;
 }
 
-export function elPrevPage() { if (_elPage > 1) { _elPage--; renderELList(_elFiltered, _elPage, _elCurrentQ); document.getElementById('el-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
-export function elNextPage() { if (_elPage < Math.ceil(_elFiltered.length / PAGE_SIZE)) { _elPage++; renderELList(_elFiltered, _elPage, _elCurrentQ); document.getElementById('el-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
+export function elPrevPage() { if (_elPage > 1) { _elPage--; _elTouched = true; renderELList(_elFiltered, _elPage, _elCurrentQ); document.getElementById('el-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
+export function elNextPage() { if (_elPage < Math.ceil(_elFiltered.length / PAGE_SIZE)) { _elPage++; _elTouched = true; renderELList(_elFiltered, _elPage, _elCurrentQ); document.getElementById('el-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
 
 async function elGeneratePDF(rec, returnBlob) {
   var certHtml = elBuildCertHTML(rec);

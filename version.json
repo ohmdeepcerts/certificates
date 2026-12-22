@@ -1,8 +1,14 @@
 {
-  "v": "2.4.89",
-  "build": 271,
+  "v": "2.4.90",
+  "build": 272,
   "new": 6,
   "changes": [
+    "Improved: The PAT, Gas, EL and Fire Alarm lists now open straight away from the copy saved on your device, then check for changes in the background.",
+    "Improved: Opening a list now downloads only the certificates that are new or changed, not every certificate each time. On a weak signal this is much quicker.",
+    "Fixed: The copy of each list saved on your device was often too big to keep, so a list could be empty with no signal. The saved copies are now about three times smaller.",
+    "Changed: When a list updates in the background, your search, filter, sort, page and the certificate you are previewing stay where they are.",
+    "Changed: After you save, delete or restore a certificate, the list waits for the latest from the server, so old information is not shown.",
+    "Changed: On a weak signal, a list that is still checking for changes says so, and shows when its copy was saved.",
     "New: A new FA.3 fire alarm certificate for a new commercial system is now four separate certificates in one document: Design, Installation, Commissioning and Acceptance, each with its own signer, followed by a commissioning checklist. FA.3 certificates already issued keep their old layout.",
     "New: On a new FA.3 the first service is counted from the date the client accepts the system. The form, the certificate and the email now say First service due.",
     "New: Fire alarm certificates now offer more building types, including Block of flats - communal areas. A new FA.3 also asks which parts of the building the system covers and prints the answer, and can record the battery size and load, the number of sounders, and where the sound level was measured.",

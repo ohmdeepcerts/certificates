@@ -10,7 +10,7 @@ import { loadPATForm } from './form.js';
 import { getSetting } from '../../lib/settings.js';
 import { certFontCss } from '../../lib/cert-fonts.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
-import { latestOrSaved, savedNote, notLoaded } from '../../lib/saved-copy.js';
+import { loadList } from '../../lib/saved-copy.js';
 
 function _buildPATCertHTML(r) {
   const esc = s => (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -173,23 +173,41 @@ export function _patEarliestExp(r) { const d = (r.appliances || []).map(a => a.n
 
 // ─── Load PAT history ─────────────────────────────────
 let _patLoad = 0;
+let _patTouched = false;   // search, filter, sort or page changed since the list was drawn
 
-export async function loadPATHistory() {
-  const _pl = document.getElementById('pat-list');
-  const load = ++_patLoad;
-  savedNote(_pl, null);
-  if (_pl) _pl.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><p>Loading…</p></div>';
-  const { rows, savedAt } = await latestOrSaved('_cache_pat_history', async () => {
-    const res = await sb.from('pat_reports').select('*').is('deleted_at', null).order('created_at', { ascending: false });
-    if (!(res.error?.message || '').includes('deleted_at')) return res;
-    return sb.from('pat_reports').select('*').order('created_at', { ascending: false });
+// Drawn from the copy saved on this device at once; the server is asked what has changed (lib/saved-copy.js)
+export function loadPATHistory() {
+  const load = ++_patLoad;   // opened again while this one waits: only the newer one draws
+  return loadList({
+    key: '_cache_pat_history', table: 'pat_reports', cols: 'status,ref_number',
+    list: document.getElementById('pat-list'), isCurrent: () => load === _patLoad,
+    retry: loadPATHistory, show: _patShow,
   });
-  if (load !== _patLoad) return;   // opened again while this one waited: the newer read shows the list
-  savedNote(_pl, savedAt, loadPATHistory);
-  if (!rows) return notLoaded(_pl, loadPATHistory);
+}
+
+// late: the list is already on screen and the server sent changes. What was typed, chosen and paged to stays.
+function _patShow(rows, late) {
   state.patReports = rows;
-  _patFiltered = state.patReports; _patPage = 1; _patCurrentQ = '';
-  renderPATList(state.patReports, 1, '');
+  if (late && _patTouched) {
+    const page = _patPage;
+    filterPATList();
+    if (page > 1) { _patPage = Math.min(page, Math.max(1, Math.ceil(_patFiltered.length / PAGE_SIZE))); renderPATList(_patFiltered, _patPage, _patCurrentQ); }
+  } else {
+    _patFiltered = rows; _patPage = 1; _patCurrentQ = ''; _patTouched = false;
+    renderPATList(rows, 1, '');
+  }
+  if (late) _patKeepPreview();
+}
+
+// The certificate being previewed stays marked, and is shown again if it was changed elsewhere
+function _patKeepPreview() {
+  try {
+    const cur = window._patHistRec; if (!cur) return;
+    const i = _patFiltered.findIndex(r => r.id === cur.id); if (i < 0) return;
+    if (_patFiltered[i] !== cur) { patShowPreview(i); return; }
+    const card = document.querySelector('[data-pat-idx="' + i + '"]');
+    if (card) { card.style.outline = '2px solid var(--primary,#0e4d33)'; card.style.background = 'rgba(14,77,51,.06)'; }
+  } catch {}
 }
 
 export function renderPATList(reports, page, q) {
@@ -260,8 +278,8 @@ export function renderPATList(reports, page, q) {
   el.innerHTML = html;
 }
 
-export function patPrevPage() { if (_patPage > 1) { _patPage--; renderPATList(_patFiltered, _patPage, _patCurrentQ); document.getElementById('pat-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
-export function patNextPage() { if (_patPage < Math.ceil(_patFiltered.length / PAGE_SIZE)) { _patPage++; renderPATList(_patFiltered, _patPage, _patCurrentQ); document.getElementById('pat-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
+export function patPrevPage() { if (_patPage > 1) { _patPage--; _patTouched = true; renderPATList(_patFiltered, _patPage, _patCurrentQ); document.getElementById('pat-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
+export function patNextPage() { if (_patPage < Math.ceil(_patFiltered.length / PAGE_SIZE)) { _patPage++; _patTouched = true; renderPATList(_patFiltered, _patPage, _patCurrentQ); document.getElementById('pat-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
 
 export function togglePatAppSort() {
   _patSortApps = _patSortApps === 1 ? -1 : _patSortApps === -1 ? 0 : 1; _patSortExp = 0;
@@ -280,6 +298,7 @@ export function togglePatExpSort() {
   filterPATList();
 }
 export function filterPATList() {
+  _patTouched = true;
   const q = (document.getElementById('pat-search')?.value || '');
   _patCurrentQ = q.trim().toLowerCase();
   const s = document.getElementById('pat-filter').value;

@@ -13,30 +13,48 @@ import { sendBrevoEmail, buildEmailSubject, getGlobalCC } from '../../lib/brevo.
 import { parseGasDate, _fmtGasDate } from './helpers.js';
 import { loadGasForm } from './cp12.js';
 import { buildCP12PdfBase64, downloadCP12PDF } from './pdf.js';
-import { latestOrSaved, savedNote, notLoaded } from '../../lib/saved-copy.js';
+import { loadList } from '../../lib/saved-copy.js';
 
 // ── Module-level pagination/search state ──────────────────
 let _gasPage = 1, _gasFiltered = [], _gasCurrentQ = '';
 let _gasLoad = 0;
+let _gasTouched = false;   // search, filter or page changed since the list was drawn
 
 // ── Load & render ─────────────────────────────────────────
 
-export async function loadGasHistory() {
-  const _gl = document.getElementById('gas-list');
-  const load = ++_gasLoad;
-  savedNote(_gl, null);
-  if (_gl) _gl.innerHTML = '<div class="empty-state"><div class="empty-icon">⏳</div><p>Loading…</p></div>';
-  const { rows, savedAt } = await latestOrSaved('_cache_gas_history', async () => {
-    const res = await sb.from('gas_certs').select('*').is('deleted_at', null).order('created_at', { ascending: false });
-    if (!(res.error?.message || '').includes('deleted_at')) return res;
-    return sb.from('gas_certs').select('*').order('created_at', { ascending: false });
+// Drawn from the copy saved on this device at once; the server is asked what has changed (lib/saved-copy.js)
+export function loadGasHistory() {
+  const load = ++_gasLoad;   // opened again while this one waits: only the newer one draws
+  return loadList({
+    key: '_cache_gas_history', table: 'gas_certs', cols: 'status,ref_number',
+    list: document.getElementById('gas-list'), isCurrent: () => load === _gasLoad,
+    retry: loadGasHistory, show: _gasShow,
   });
-  if (load !== _gasLoad) return;   // opened again while this one waited: the newer read shows the list
-  savedNote(_gl, savedAt, loadGasHistory);
-  if (!rows) return notLoaded(_gl, loadGasHistory);
+}
+
+// late: the list is already on screen and the server sent changes. What was typed, chosen and paged to stays.
+function _gasShow(rows, late) {
   state.gasReports = rows;
-  _gasFiltered = state.gasReports; _gasPage = 1; _gasCurrentQ = '';
-  renderGasList(state.gasReports, 1, '');
+  if (late && _gasTouched) {
+    const page = _gasPage;
+    filterGasList();
+    if (page > 1) { _gasPage = Math.min(page, Math.max(1, Math.ceil(_gasFiltered.length / PAGE_SIZE))); renderGasList(_gasFiltered, _gasPage, _gasCurrentQ); }
+  } else {
+    _gasFiltered = rows; _gasPage = 1; _gasCurrentQ = ''; _gasTouched = false;
+    renderGasList(rows, 1, '');
+  }
+  if (late) _gasKeepPreview();
+}
+
+// The certificate being previewed stays marked, and is shown again if it was changed elsewhere
+function _gasKeepPreview() {
+  try {
+    const cur = window._gasHistRec; if (!cur) return;
+    const i = _gasFiltered.findIndex(r => r.id === cur.id); if (i < 0) return;
+    if (_gasFiltered[i] !== cur) { gasShowPreview(i); return; }
+    const card = document.querySelector('[data-gas-idx="' + i + '"]');
+    if (card) { card.style.outline = '2px solid var(--primary,#0e4d33)'; card.style.background = 'rgba(14,77,51,.06)'; }
+  } catch {}
 }
 
 export function renderGasList(reports, page, q) {
@@ -110,8 +128,8 @@ export function renderGasList(reports, page, q) {
   el.innerHTML = html;
 }
 
-export function gasPrevPage() { if (_gasPage > 1) { _gasPage--; renderGasList(_gasFiltered, _gasPage, _gasCurrentQ); document.getElementById('gas-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
-export function gasNextPage() { if (_gasPage < Math.ceil(_gasFiltered.length / PAGE_SIZE)) { _gasPage++; renderGasList(_gasFiltered, _gasPage, _gasCurrentQ); document.getElementById('gas-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
+export function gasPrevPage() { if (_gasPage > 1) { _gasPage--; _gasTouched = true; renderGasList(_gasFiltered, _gasPage, _gasCurrentQ); document.getElementById('gas-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
+export function gasNextPage() { if (_gasPage < Math.ceil(_gasFiltered.length / PAGE_SIZE)) { _gasPage++; _gasTouched = true; renderGasList(_gasFiltered, _gasPage, _gasCurrentQ); document.getElementById('gas-list')?.scrollIntoView({behavior:'smooth',block:'start'}); } }
 
 let _gasSortExp = 0;
 
@@ -124,6 +142,7 @@ export function toggleGasExpSort() {
 }
 
 export function filterGasList() {
+  _gasTouched = true;
   const q = (document.getElementById('gas-search')?.value || '');
   _gasCurrentQ = q.trim().toLowerCase();
   const s = document.getElementById('gas-filter').value;

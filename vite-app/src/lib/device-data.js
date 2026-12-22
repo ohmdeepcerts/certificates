@@ -12,7 +12,15 @@ export { hasSignIn };
 // Every copy is written through here: a list still loading at sign-out must not put it back
 export function keepCopy(key, value) {
   if (!hasSignIn()) return;
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+  let text;
+  try { text = JSON.stringify(value); } catch { return; }
+  keepText(key, text);
+}
+
+// The same for a copy that is already text (the lists, which saved-copy.js packs itself)
+export function keepText(key, text) {
+  if (!hasSignIn()) return;
+  try { localStorage.setItem(key, text); } catch {}
 }
 
 // Frees space for a copy that matters more than the saved lists, which are saved again when next opened
