@@ -1,8 +1,14 @@
 {
-  "v": "2.4.88",
-  "build": 270,
-  "new": 4,
+  "v": "2.4.89",
+  "build": 271,
+  "new": 6,
   "changes": [
+    "New: A new FA.3 fire alarm certificate for a new commercial system is now four separate certificates in one document: Design, Installation, Commissioning and Acceptance, each with its own signer, followed by a commissioning checklist. FA.3 certificates already issued keep their old layout.",
+    "New: On a new FA.3 the first service is counted from the date the client accepts the system. The form, the certificate and the email now say First service due.",
+    "New: Fire alarm certificates now offer more building types, including Block of flats - communal areas. A new FA.3 also asks which parts of the building the system covers and prints the answer, and can record the battery size and load, the number of sounders, and where the sound level was measured.",
+    "Changed: On a new FA.3, Satisfactory can still be chosen when an interface was not tested or has a fault, but you now have to write the reason, and it is printed on the certificate.",
+    "Changed: Fire alarm wording corrected on all four types. Grades B and E are no longer offered, the D1, D2, F1 and F2 descriptions are right, clause numbers that could not be checked are removed, each outcome uses the same wording everywhere, and the sentence above the occupier's or responsible person's signature now follows the outcome. A note about relying on the certificate is added, and the next service reads due about this date, a month either side.",
+    "Fixed: The subject line of a fire alarm email no longer says Certificate twice.",
     "Fixed: Saving or issuing a certificate while your sign-in has not renewed yet (for example just after your computer wakes up) no longer shows \"Save failed\". The certificate is kept on your device and uploads by itself when the sign-in works again. This covers PAT, Gas, Emergency Lighting and Fire Alarm certificates.",
     "Fixed: A gas certificate saved twice while it waits to upload no longer uploads as two certificates.",
     "Changed: A list that is showing the copy saved on your device now reloads by itself when your connection or sign-in comes back, or when you return to the page, so you no longer have to press Try again.",

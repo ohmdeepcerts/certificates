@@ -41,7 +41,7 @@ async function _sendFireEmail(rec, toEmail, auto) {
     var rawRef = rec.ref || rec.refNumber || rec.ref_number || '';
     var pdfName = 'Fire_Alarm_' + (rawRef || 'cert').replace(/[^\w-]/g, '_') + '.pdf';
     var client  = rec.clientName || 'Client';
-    var subj    = buildEmailSubject('Fire Alarm Certificate', rawRef, rec.premAddr1 || '');
+    var subj    = buildEmailSubject('Fire Alarm', rawRef, rec.premAddr1 || '');
     var bcc     = getSetting('email_bcc', '');
     var cc      = getGlobalCC();
     var html    = _buildFireEmailHTML(rec);
@@ -74,6 +74,7 @@ function _buildFireEmailHTML(rec) {
   var addrParts = [rec.premisesName, rec.premAddr1, rec.premAddr2, rec.premAddr3, rec.premPostcode].filter(Boolean);
   var addrHtml  = addrParts.map(e).join('<br>');
   var sat       = (rec.outcome || '').toUpperCase() === 'SATISFACTORY' || (rec.outcome || '').toUpperCase() === 'PASS';
+  var firstSvc  = rec.certType === 'FA.3' && Number(rec.formV) === 2;   // new installation: servicing is counted from acceptance
   var contactParts = [];
   if (coPhone)   contactParts.push(e(coPhone));
   if (coWebsite) contactParts.push('<a href="' + e(coWebsite) + '" style="color:#d97706;text-decoration:none">' + e(coWebsite.replace(/^https?:\/\//, '')) + '</a>');
@@ -85,15 +86,15 @@ function _buildFireEmailHTML(rec) {
     var _d = new Date(+parts[2], +parts[1] - 1, +parts[0] + 1);
     var nextDay = '' + _d.getFullYear() + String(_d.getMonth() + 1).padStart(2, '0') + String(_d.getDate()).padStart(2, '0');
     return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='
-      + encodeURIComponent('Fire Alarm Inspection Due — ' + (addrParts[1] || addrParts[0] || ''))
+      + encodeURIComponent((firstSvc ? 'Fire Alarm First Service Due — ' : 'Fire Alarm Inspection Due — ') + (addrParts[1] || addrParts[0] || ''))
       + '&dates=' + yyyymmdd + '/' + nextDay
-      + '&details=' + encodeURIComponent('Fire alarm system inspection due.\nCertificate ref: ' + (rec.ref || ''))
+      + '&details=' + encodeURIComponent((firstSvc ? 'Fire alarm system first service due.' : 'Fire alarm system inspection due.') + '\nCertificate ref: ' + (rec.ref || ''))
       + '&location=' + encodeURIComponent(addrParts.join(', '));
   })() : '';
   var calBtn = calUrl
     ? '<table cellpadding="0" cellspacing="0" style="margin:0 0 24px">'
       + '<tr><td style="background:linear-gradient(90deg,#7f1d1d,#991b1b);border:1px solid #d97706;border-radius:5px;padding:0">'
-      + '<a href="' + calUrl + '" style="display:inline-block;padding:11px 22px;color:#fef3e2;font-size:13px;font-weight:700;text-decoration:none;letter-spacing:.02em;font-family:Arial,sans-serif">&#128197;&ensp;Add Next Inspection to Calendar</a>'
+      + '<a href="' + calUrl + '" style="display:inline-block;padding:11px 22px;color:#fef3e2;font-size:13px;font-weight:700;text-decoration:none;letter-spacing:.02em;font-family:Arial,sans-serif">&#128197;&ensp;Add ' + (firstSvc ? 'First Service' : 'Next Inspection') + ' to Calendar</a>'
       + '</td></tr></table>'
     : '';
   var lbl = function(t) { return '<td style="padding:9px 16px;background:#f8f0ee;font-size:10px;font-weight:700;color:#6b3030;width:36%;border-bottom:1px solid #e8d5d0;text-transform:uppercase;letter-spacing:.5px;vertical-align:top">' + t + '</td>'; };
@@ -141,7 +142,7 @@ function _buildFireEmailHTML(rec) {
       : '<td style="padding:9px 16px;font-size:13px;font-weight:700;color:#991b1b;border-bottom:1px solid #e8d5d0;vertical-align:top">&#9888;&ensp;' + e(rec.outcome || 'SEE REPORT') + '</td>')
     + '</tr>'
     + (rec.nextInspDate
-      ? '<tr><td style="padding:9px 16px;background:#f8f0ee;font-size:10px;font-weight:700;color:#6b3030;width:36%;text-transform:uppercase;letter-spacing:.5px;vertical-align:top">Next Inspection</td>'
+      ? '<tr><td style="padding:9px 16px;background:#f8f0ee;font-size:10px;font-weight:700;color:#6b3030;width:36%;text-transform:uppercase;letter-spacing:.5px;vertical-align:top">' + (firstSvc ? 'First Service Due' : 'Next Inspection') + '</td>'
         + '<td style="padding:9px 16px;font-size:13px;font-weight:700;color:#182420;vertical-align:top">' + e(rec.nextInspDate) + '</td></tr>'
       : '')
     + '</table>'

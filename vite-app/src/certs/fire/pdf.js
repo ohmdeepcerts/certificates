@@ -100,6 +100,88 @@ var _COM_SCHED_PDF = [
   ]],
 ];
 
+// The checks for a new commercial system (FA.3, new layout). It is the servicing schedule without the servicing-only items
+// (weekly log, rotation, call-out arrangements); the handover papers are recorded on the Acceptance certificate instead.
+// The wizard asks the same list, so it is kept in one place.
+export var COM_COMMISSIONING_ITEMS = [
+  ['A — Control &amp; Indicating Equipment',[
+    ['cie_visual','CIE — all zone and status indicators operational'],
+    ['cie_fault','Fault warnings tested and shown correctly at the CIE'],
+    ['cie_ack','Acknowledge / silence / reset controls functional'],
+    ['cie_clock','CIE date and time set correctly'],
+    ['cie_printer','Printer / event log operational (if installed)'],
+    ['cie_remote','Remote indicators or repeater panels operational (if installed)'],
+    ['cie_cause_effect','Cause and effect tested against the specification'],
+  ]],
+  ['B — Power Supply',[
+    ['ps_mains','Mains supply confirmed operational — voltage measured'],
+    ['ps_bat_term','Battery terminals and connections inspected'],
+    ['ps_bat_volt','Battery voltage measured and recorded'],
+    ['ps_bat_dur','Standby battery test satisfactory'],
+    ['ps_bat_charge','Battery charging current confirmed correct'],
+  ]],
+  ['C — Manual Call Points',[
+    ['mcp_tested','Manual call points — all tested'],
+    ['mcp_glass','Break glass elements — all intact'],
+    ['mcp_map','Call point positions match the zone plan / as-fitted drawings'],
+  ]],
+  ['D — Automatic Detectors',[
+    ['det_smoke','Smoke detectors — all tested and responding (if installed)'],
+    ['det_heat','Heat detectors — all tested and responding'],
+    ['det_multi','Multi-sensor detectors — all tested and responding'],
+    ['det_beam','Beam detectors — aligned and tested (if installed)'],
+    ['det_aspirating','Aspirating detection system tested (if installed)'],
+    ['det_linear','Linear heat detection tested (if installed)'],
+  ]],
+  ['E — Warning Devices',[
+    ['snd_sounders','All sounders tested — audible throughout the premises'],
+    ['snd_spl','Sound levels measured and recorded'],
+    ['snd_vad','Visual alarm devices (VADs) tested and operational (if installed)'],
+    ['snd_voice','Voice alarm system tested (if installed)'],
+  ]],
+  ['F — Ancillary &amp; Interface Devices',[
+    ['anc_zone_iso','Zone isolation tested and correctly restored'],
+    ['anc_fault_sim','Fault simulation tested and panel cleared'],
+    ['anc_arc','ARC signal transmission confirmed (if monitored)'],
+    ['anc_aov','Smoke control / AOV interface tested (if installed)'],
+    ['anc_lift','Lift recall interface tested (if installed)'],
+    ['anc_door','Door holders / closers released and held on alarm (if installed)'],
+    ['anc_access','Access control interface tested (if installed)'],
+    ['anc_em_light','Emergency lighting interface tested (if installed)'],
+    ['anc_refuge','Disabled refuge alarm interface tested (if installed)'],
+    ['anc_hvac','HVAC / air handling shutdown tested (if installed)'],
+  ]],
+];
+
+// Handover papers listed on the Acceptance certificate (new FA.3 layout). The wizard asks the same list.
+export var ACCEPT_DOCS = [
+  ['certs',   'Design, installation and commissioning certificates'],
+  ['drawings','As-fitted drawings'],
+  ['zone',    'Zone plan / zone chart at the control panel'],
+  ['ce',      'Cause and effect chart'],
+  ['logbook', 'Fire alarm logbook, with the commissioning entry made'],
+  ['manuals', "Operating instructions and manufacturers' manuals"],
+  ['battery', 'Battery capacity calculation'],
+  ['training','Demonstration of the system and instruction of the responsible person'],
+];
+
+// The grade text printed on a certificate. Certificates saved earlier carry the labels that were on the screen then, and
+// some were wrong (D2 is not "battery only"; F1 and F2 differ by who may change the battery), so the description is looked
+// up again from the grade letter. Grades B and E keep what was saved: they were issued that way.
+export var GRADE_TEXT = {
+  D1: 'D1 — mains-powered, tamper-proof battery',
+  D2: 'D2 — mains-powered, user-replaceable battery',
+  F1: 'F1 — battery-only, tamper-proof battery',
+  F2: 'F2 — battery-only, user-replaceable battery',
+};
+function _gradeLabel(g) {
+  var code = String(g||'').split(' — ')[0].trim();
+  return GRADE_TEXT[code] || g || '';
+}
+
+// Printed under the declaration on every fire certificate (after any sentence typed in Settings).
+var _DEFAULT_NOTE = 'This certificate may be required by an authority responsible for enforcing fire safety legislation, such as a building control or housing authority, and may be relied on as evidence of compliance. Liability could arise for any organisation or person who issues a certificate without due care to make sure it is valid.';
+
 function _buildSchedulePdf(schedDefs, schedItems) {
   var items = schedItems || {};
 
@@ -134,15 +216,18 @@ function _buildSchedulePdf(schedDefs, schedItems) {
   });
 
   html += '</table>';
-  html += '<div style="font-size:9px;color:#9a7858;border-top:1px solid #e2d4d4;padding-top:6px;margin-top:8px;line-height:1.6">Items recorded as <strong>Fail</strong> must be listed as deviations in the Defects section. &nbsp;N/A = Not applicable or not installed.</div>';
+  html += '<div style="font-size:9px;color:#9a7858;border-top:1px solid #e2d4d4;padding-top:6px;margin-top:8px;line-height:1.6">Items recorded as <strong>Fail</strong> must be listed in the Defects section. &nbsp;N/A = Not applicable or not installed.</div>';
   return html;
 }
 
 export function fireBuildCertHTML(r, siteHistory) {
   var isComm = r.certType === 'FA.3' || r.certType === 'FA.4';
+  // New FA.3 certificates (formV 2) carry separate Design, Installation, Commissioning and Acceptance certificates.
+  // FA.3 certificates issued before that keep the layout they were issued with, so a reprint looks the same.
+  var isV2 = r.certType === 'FA.3' && Number(r.formV) === 2;
 
-  var typeKicker = { 'FA.1':'Form FA.1 · Installation Certificate', 'FA.2':'Form FA.2 · Inspection & Service Certificate', 'FA.3':'Form FA.3 · Installation / Commissioning Certificate', 'FA.4':'Form FA.4 · Inspection & Servicing Report' }[r.certType] || 'Fire Alarm Certificate';
-  var typeTitle  = { 'FA.1':'Fire Alarm Installation Certificate', 'FA.2':'Fire Alarm Inspection & Service Certificate', 'FA.3':'Fire Alarm Installation / Commissioning Certificate', 'FA.4':'Fire Detection & Alarm System Inspection and Servicing Report' }[r.certType] || 'Fire Alarm Certificate';
+  var typeKicker = { 'FA.1':'Form FA.1 · Installation Certificate', 'FA.2':'Form FA.2 · Inspection & Service Certificate', 'FA.3': isV2 ? 'Form FA.3 · Design, Installation, Commissioning & Acceptance' : 'Form FA.3 · Installation / Commissioning Certificate', 'FA.4':'Form FA.4 · Inspection & Servicing Report' }[r.certType] || 'Fire Alarm Certificate';
+  var typeTitle  = { 'FA.1':'Fire Alarm Installation Certificate', 'FA.2':'Fire Alarm Inspection & Service Certificate', 'FA.3': isV2 ? 'Fire Detection & Alarm System Certificates' : 'Fire Alarm Installation / Commissioning Certificate', 'FA.4':'Fire Detection & Alarm System Inspection and Servicing Report' }[r.certType] || 'Fire Alarm Certificate';
   var stdLabel   = isComm ? 'BS 5839-1:2025 · Fire Detection and Alarm Systems for Buildings' : 'BS 5839-6:2019+A1:2020 · Fire detection and alarm systems for dwellings';
 
   var company     = getSetting('fire_co_name') || getSetting('company_name') || 'OHM Electrical Engineering Ltd';
@@ -198,10 +283,19 @@ export function fireBuildCertHTML(r, siteHistory) {
   var sat    = (r.outcome||'').toUpperCase() === 'SATISFACTORY';
   var attn   = (r.outcome||'').toUpperCase() === 'REQUIRES ATTENTION';
   var satText = {'FA.1':'Installation &amp; commissioning complete','FA.2':'Annual service and inspection complete','FA.3':'Installation, commissioning &amp; testing complete','FA.4':'Inspection and servicing complete'}[r.certType] || 'Annual service complete';
+  // A Satisfactory outcome given with failed or untested items must not say the work is "complete": it points to the reason instead.
+  // On the new FA.3 layout the reason is only used while something is still failed or untested (an old reason left in the record is ignored).
+  var _failKeys = ['tFunctional','tInterlinked','tBattery','tMains','tBatResult','tSounder','tVisual','tCO','tFaultSim','tZoneIso','tKeySwitch'];
+  var _anyFail = (r.detectors||[]).some(function(d){ return d.result === 'FAIL'; }) || _failKeys.some(function(k){ return r[k] === 'FAIL'; });
+  var _openIface = Object.keys(r.interfaces||{}).some(function(k){ return !/_notes$/.test(k) && ((r.interfaces||{})[k] === 'Not Tested' || (r.interfaces||{})[k] === 'Fault Found'); });
+  var reasonShown = !!r.satJustification && (!isV2 || _anyFail || _openIface);
+  if (sat && reasonShown) satText = 'reason recorded, see Defects &amp; Recommendations';
   var obBg   = sat ? '#1a6b40' : (attn ? '#a16207' : '#7a1010');
+  // One word per outcome everywhere on the certificate (banner, summary box and declaration)
   var obText = sat
     ? '&#10003; &nbsp; SATISFACTORY &mdash; ' + satText
-    : (attn ? (isComm ? '&#9651; &nbsp; REQUIRES ATTENTION &mdash; Remedial work needed' : '&#9651; &nbsp; UNSATISFACTORY &mdash; Remedial works required') : '&#9888; &nbsp; UNSATISFACTORY &mdash; Action required');
+    : (attn ? '&#9651; &nbsp; REQUIRES ATTENTION &mdash; Remedial work needed' : '&#9888; &nbsp; UNSATISFACTORY &mdash; Action required');
+  var foundText = sat ? 'to be satisfactory' : (attn ? 'to require attention' : ((r.outcome||'').toUpperCase() === 'UNSATISFACTORY' ? 'to be unsatisfactory' : 'to be ' + (r.outcome||'—')));
 
   // ── Detector table ────────────────────────────────────────────────────────
   var hasDetModel  = (r.detectors||[]).some(function(d){return d.model;});
@@ -250,7 +344,11 @@ export function fireBuildCertHTML(r, siteHistory) {
     if (r.tBatLoadV)      testRows += '<tr><td>Battery load voltage</td><td>'+_esc(r.tBatLoadV)+' V</td></tr>';
     if (r.tBatVolts && !r.tBatStandbyV) testRows += '<tr><td>Battery voltage</td><td>'+_esc(r.tBatVolts)+' V</td></tr>';
     testRows += _tRow('Sounder / beacon test', r.tSounder);
-    if (r.tSounderDb)     testRows += '<tr><td>Sounder level</td><td>'+_esc(r.tSounderDb)+' dB</td></tr>';
+    if (r.tSounderDb || (isV2 && r.tSounderNote)) {   // the place it was measured goes under the label, so a page break never splits them
+      var _splWhere = isV2 && r.tSounderNote ? '<div style="font-size:9.5px;font-weight:400;color:#7a5a5a;margin-top:2px;white-space:normal">Where it was measured: '+_esc(r.tSounderNote)+'</div>' : '';
+      testRows += '<tr><td>'+(isV2?'Sound level measured':'Sounder level')+_splWhere+'</td><td>'+(r.tSounderDb ? _esc(r.tSounderDb)+(isV2?' dB(A)':' dB') : '')+'</td></tr>';
+    }
+    if (isV2 && r.sysSounders)  testRows += '<tr><td>Number of sounders / beacons fitted</td><td>'+_esc(r.sysSounders)+'</td></tr>';
     if (r.tEarthFaultV)   testRows += '<tr><td>Earth fault loop test voltage</td><td>'+_esc(r.tEarthFaultV)+' V</td></tr>';
     if (r.tPreAlarmThreshold) testRows += '<tr><td>Pre-alarm threshold</td><td>'+_esc(r.tPreAlarmThreshold)+'</td></tr>';
     if (r.tAlarmDelay)    testRows += '<tr><td>Alarm output delay</td><td>'+_esc(r.tAlarmDelay)+' sec</td></tr>';
@@ -289,7 +387,7 @@ export function fireBuildCertHTML(r, siteHistory) {
       return '<tr><td>'+_esc(c.label)+'</td><td>'+rHtml+'</td></tr>';
     }).join('');
     if (_checkRows) {
-      var _checkTitle = r.certType==='FA.2' ? 'Routine Inspection Checks (BS 5839-6 Clause 15)' : 'Commissioning Checks (BS 5839-6 Clause 14)';
+      var _checkTitle = r.certType==='FA.2' ? 'Routine Inspection Checks' : 'Commissioning Checks';
       faChecksHtml = '<div class="sec-head" style="margin-top:14px">'+_esc(_checkTitle)+'</div>'
         +'<table class="ltbl"><thead><tr><th>Check item</th><th>Result</th></tr></thead><tbody>'+_checkRows+'</tbody></table>';
     }
@@ -304,7 +402,7 @@ export function fireBuildCertHTML(r, siteHistory) {
     if (r.hmoLicenceRef) sysDetailCells += _field('HMO licence ref', r.hmoLicenceRef);
     if (r.personInControl) sysDetailCells += _field('Person in control', r.personInControl);
     if (r.sysCategory)   sysDetailCells += _field('Category', r.sysCategory);
-    if (r.sysGrade)      sysDetailCells += _field('Grade', r.sysGrade);
+    if (r.sysGrade)      sysDetailCells += _field('Grade', _gradeLabel(r.sysGrade));
     if (r.sysCoverage)   sysDetailCells += _field('Coverage', r.sysCoverage);
     if (r.sysPowerSupply)sysDetailCells += _field('Power supply', r.sysPowerSupply);
     if (r.sysInterlinkMethod) sysDetailCells += _field('Interlink method', r.sysInterlinkMethod);
@@ -349,26 +447,29 @@ export function fireBuildCertHTML(r, siteHistory) {
     if (r.batType)       sysDetailCells += _field('Battery type', r.batType);
     if (r.batInstallDate)sysDetailCells += _field('Battery installed', r.batInstallDate);
     if (r.batNextReplacement) sysDetailCells += _field('Battery replace by', r.batNextReplacement);
-    if (r.sysCategoryRiskAssessment) sysDetailCells += _field('Category vs. risk assessment', r.sysCategoryRiskAssessment);
+    if (r.batCapacityAh) sysDetailCells += _field('Battery capacity (Ah)', r.batCapacityAh);
+    if (r.batStandbyMa)  sysDetailCells += _field('Standby load (mA)', r.batStandbyMa);
+    if (r.batAlarmMa)    sysDetailCells += _field('Alarm load (mA)', r.batAlarmMa);
+    if (r.sysCategoryRiskAssessment) sysDetailCells += _field(isV2 ? 'Category decided by' : 'Category vs. risk assessment', r.sysCategoryRiskAssessment);
     if (r.monitoringContractRef) sysDetailCells += _field('Monitoring contract ref', r.monitoringContractRef);
     if (r.keyholdersConfirmed) sysDetailCells += _field('Keyholders confirmed with ARC', r.keyholdersConfirmed);
     if (r.logBookLocation) sysDetailCells += _field('Log book location', r.logBookLocation);
     if (r.fraRef)       sysDetailCells += _field('Fire risk assessment ref', r.fraRef);
     if (r.fraDate)      sysDetailCells += _field('Fire risk assessment date', r.fraDate);
-    if (r.prevInspDate) sysDetailCells += _field('Date of last full inspection', r.prevInspDate);
+    if (r.prevInspDate && !isV2) sysDetailCells += _field('Date of last full inspection', r.prevInspDate);
     if (r.cableType)    sysDetailCells += _field('Cable type', r.cableType);
     if (r.alarmSignalType) sysDetailCells += _field('Alarm signal type', r.alarmSignalType);
     if (r.panelAccessLevel) sysDetailCells += _field('Panel access level', r.panelAccessLevel);
-    if (r.sysAge)       sysDetailCells += _field('System age (years)', r.sysAge);
+    if (r.sysAge && !isV2) sysDetailCells += _field('System age (years)', r.sysAge);
     if (r.testMethod)   sysDetailCells += _field('Test method', r.testMethod);
     if (r.zonalVerification) sysDetailCells += _field('Zonal verification', r.zonalVerification);
-    if (r.prevVisitsCount) sysDetailCells += _field('Previous visits to site', r.prevVisitsCount);
+    if (r.prevVisitsCount && !isV2) sysDetailCells += _field('Previous visits to site', r.prevVisitsCount);
     if (r.freeholderNotified) sysDetailCells += _field('Freeholder / agent notified', r.freeholderNotified);
     if (r.fireBrigadeNotified) sysDetailCells += _field('Fire brigade notified', r.fireBrigadeNotified);
     if (r.sysOperational) sysDetailCells += _field('System operational at leaving', r.sysOperational);
-    if (r.partsReplaced) sysDetailCells += '<div class="f" style="grid-column:1/-1"><div class="fl">'+_esc('Parts replaced this visit')+'</div><div class="fv">'+_esc(r.partsReplaced)+'</div></div>';
-    if (r.partsOrdered)  sysDetailCells += '<div class="f" style="grid-column:1/-1"><div class="fl">'+_esc('Parts ordered / not yet fitted')+'</div><div class="fv">'+_esc(r.partsOrdered)+'</div></div>';
-    if (r.worksCarried) sysDetailCells += '<div class="f" style="grid-column:1/-1"><div class="fl">'+_esc('Works carried out')+'</div><div class="fv">'+_esc(r.worksCarried)+'</div></div>';
+    if (r.partsReplaced && !isV2) sysDetailCells += '<div class="f" style="grid-column:1/-1"><div class="fl">'+_esc('Parts replaced this visit')+'</div><div class="fv">'+_esc(r.partsReplaced)+'</div></div>';
+    if (r.partsOrdered && !isV2)  sysDetailCells += '<div class="f" style="grid-column:1/-1"><div class="fl">'+_esc('Parts ordered / not yet fitted')+'</div><div class="fv">'+_esc(r.partsOrdered)+'</div></div>';
+    if (r.worksCarried) sysDetailCells += '<div class="f" style="grid-column:1/-1"><div class="fl">'+_esc(isV2 ? 'Works carried out (scope of this installation)' : 'Works carried out')+'</div><div class="fv">'+_esc(r.worksCarried)+'</div></div>';
     if (r.worksRecommended) sysDetailCells += '<div class="f" style="grid-column:1/-1"><div class="fl">'+_esc('Works recommended')+'</div><div class="fv">'+_esc(r.worksRecommended)+'</div></div>';
   }
 
@@ -391,7 +492,7 @@ export function fireBuildCertHTML(r, siteHistory) {
       var st = (r.interfaces||{})[iface.key] || '';
       var nt = (r.interfaces||{})[iface.key+'_notes'] || '';
       if (!st) return '';
-      var stHtml = st==='Tested OK'?'<span class="ppill">Tested OK</span>':st==='Fault Found'?'<span class="fpill">Fault Found</span>':_esc(st);
+      var stHtml = st==='Tested OK'?'<span class="ppill">Tested OK</span>':st==='Fault Found'?'<span class="fpill">Fault Found</span>':(isV2 && st==='Not Tested')?'<span class="apill">Not Tested</span>':_esc(st);
       return '<tr><td>'+_esc(iface.label)+'</td><td>'+stHtml+'</td><td>'+_esc(nt)+'</td></tr>';
     }).filter(Boolean).join('');
     if (_ifaceRows) {
@@ -419,11 +520,16 @@ export function fireBuildCertHTML(r, siteHistory) {
     var _sevKeyHtml = isComm
       ? '<div style="font-size:10px;color:#666;margin-top:5px;padding:4px 8px;background:#fdf9f9;border:1px solid #f0e0e0;border-radius:3px"><b style="color:#7a1010">C1</b> — Immediate danger &nbsp;|&nbsp; <b style="color:#c01818">C2</b> — Potentially dangerous &nbsp;|&nbsp; <b style="color:#a16207">C3</b> — Improvement recommended &nbsp;|&nbsp; <b style="color:#1d4ed8">FI</b> — Further investigation</div>'
       : '<div style="font-size:10px;color:#666;margin-top:5px;padding:4px 8px;background:#fdf9f9;border:1px solid #f0e0e0;border-radius:3px"><b style="color:#7a1010">C1</b> — Immediate danger &nbsp;|&nbsp; <b style="color:#c01818">C2</b> — Potentially dangerous &nbsp;|&nbsp; <b style="color:#a16207">C3</b> — Improvement recommended</div>';
-    var _defSectionTitle = isComm ? 'Details of Deviations from the Standards' : 'Defects &amp; Recommendations';
+    var _defSectionTitle = 'Defects &amp; Recommendations';
     defectsHtml = '<div class="sec-head" style="margin-top:14px">'+_defSectionTitle+'</div>'
       +(r.defectsOverall?'<div class="obs-box" style="margin-bottom:10px"><b>Overall condition:</b> '+_esc(r.defectsOverall)+'</div>':'')
       +(defRows?'<table class="ltbl"><thead><tr><th>#</th><th>Description</th><th>Severity</th><th>Urgency</th><th>Recommendation</th><th>Responsible</th><th>Target date</th></tr></thead><tbody>'+defRows+'</tbody></table>'+_sevKeyHtml:'')
       +(defRows&&r.defectsNotes?'<div class="obs-box" style="margin-top:8px">'+_esc(r.defectsNotes)+'</div>':'');
+  }
+  // A new commercial system says so when nothing is outstanding, so a blank is never read as "not looked at"
+  if (!hasDefects && isV2) {
+    defectsHtml = '<div class="sec-head" style="margin-top:14px">Defects &amp; Recommendations</div>'
+      +'<div class="note-box" style="margin-bottom:10px">None recorded at the date of this certificate.</div>';
   }
 
   // ── Carry-forward defects (FA.4 only) ────────────────────────────────────
@@ -459,10 +565,14 @@ export function fireBuildCertHTML(r, siteHistory) {
   // ── Tenant sign-off ───────────────────────────────────────────────────────
   var tenantHtml = '';
   if (r.tenantName) {
-    tenantHtml = '<div class="sec-head" style="margin-top:14px">Tenant / Occupier Acknowledgment</div>'
-      +'<div class="note-box" style="margin-bottom:10px">I confirm the alarm system was tested in my presence and found to be in working order at the time of inspection.</div>'
+    // The sentence follows the outcome: a certificate that is not satisfactory must not say "in working order"
+    var _ackText = sat
+      ? 'I confirm the alarm system was tested in my presence and found to be in working order at the time of inspection.'
+      : 'I confirm the alarm system was tested in my presence and the results and recommendations in this certificate have been explained to me.';
+    tenantHtml = '<div class="sec-head" style="margin-top:14px">'+(isComm ? 'Responsible Person Acknowledgment' : 'Tenant / Occupier Acknowledgment')+'</div>'
+      +'<div class="note-box" style="margin-bottom:10px">'+_ackText+'</div>'
       +'<div class="sig-row">'
-      +'<div><div class="sig-line"></div><div class="sig-cap">Tenant / Occupier — '+_esc(r.tenantName)+(r.tenantAckDate?' · '+_esc(r.tenantAckDate):'')+'</div></div>'
+      +'<div><div class="sig-line"></div><div class="sig-cap">'+(isComm ? 'Responsible person' : 'Tenant / Occupier')+' — '+_esc(r.tenantName)+(r.tenantAckDate?' · '+_esc(r.tenantAckDate):'')+'</div></div>'
       +'<div></div>'
       +'</div>';
   }
@@ -485,20 +595,20 @@ export function fireBuildCertHTML(r, siteHistory) {
   var purposeMap = {
     'FA.1':'To certify the design, installation and commissioning of a new fire alarm system in accordance with BS 5839-6:2019',
     'FA.2':'To certify continued compliance — annual inspection and testing of an existing fire alarm system',
-    'FA.3':'To certify the installation, commissioning and testing of a new fire detection and alarm system in accordance with BS 5839-1:2025',
+    'FA.3': isV2 ? 'To certify the design, installation, commissioning and acceptance of a new fire detection and alarm system in accordance with BS 5839-1:2025. Each stage has its own certificate, signed by the person responsible for it.' : 'To certify the installation, commissioning and testing of a new fire detection and alarm system in accordance with BS 5839-1:2025',
     'FA.4':'To certify the periodic service, inspection and verification of an existing fire detection and alarm system'
   };
   var extentMap = {
     'FA.1':'Design, installation and commissioning — 100% of the new fire alarm system at the premises identified on this certificate.',
     'FA.2':'Annual inspection and testing — 100% of the fire detection and alarm system including all detectors, sounders, control panel, and interconnections at the premises.',
-    'FA.3':'Complete installation, commissioning and testing — 100% of the new fire detection and alarm system in accordance with BS 5839-1:2025.',
+    'FA.3': isV2 ? 'The new fire detection and alarm system at the premises identified on this certificate, and the devices in the schedule that follows.' : 'Complete installation, commissioning and testing — 100% of the new fire detection and alarm system in accordance with BS 5839-1:2025.',
     'FA.4':'Periodic service, inspection and verification — 100% of the existing fire detection and alarm system at the premises identified on this certificate.'
   };
   var purposeTxt = purposeMap[r.certType] || purposeMap['FA.2'];
   var extentTxt  = extentMap[r.certType]  || extentMap['FA.2'];
 
   // ── Page 1 ────────────────────────────────────────────────────────────────
-  var totalPages = isComm ? (r.changeOfOrg === 'yes' ? 5 : 4) : 4;
+  var totalPages = isV2 ? (r.changeOfOrg === 'yes' ? 7 : 6) : (isComm ? (r.changeOfOrg === 'yes' ? 5 : 4) : 4);
 
   var nextInspFormatted = '';
   if (r.nextInspDate) {
@@ -529,18 +639,24 @@ export function fireBuildCertHTML(r, siteHistory) {
     if (r.sysCategory)   p1Fields += _field('System Category', r.sysCategory);
     if (r.sysCommType)   p1Fields += _field('System Type', r.sysCommType);
     if (r.sysZones)      p1Fields += _field('Zones', r.sysZones);
-    if (r.falseAlarmAction) p1Fields += _field('False alarm action', r.falseAlarmAction);
+    if (r.falseAlarmAction && !isV2) p1Fields += _field('False alarm action', r.falseAlarmAction);
   }
 
   // If odd number of auto-placed fields, insert invisible spacer so the grid fills both columns
-  if (((p1Fields.match(/<div class="f">/g)||[]).length) % 2 !== 0) {
+  if (!isV2 && ((p1Fields.match(/<div class="f">/g)||[]).length) % 2 !== 0) {
     p1Fields += '<div class="f" style="border:none;padding:0;margin:0"></div>';
   }
-  p1Fields += sat
-    ? '<div class="f" style="grid-column:1/-1"><div class="fl">Outcome</div><div class="fv" style="color:#16a34a">&#10003; System Satisfactory</div></div>'
-    : '<div class="f" style="grid-column:1/-1"><div class="fl">Outcome</div><div class="fv" style="color:#c01818">&#9888; Unsatisfactory &mdash; '+devFail+' device'+(devFail===1?'':'s')+' recorded as failed</div></div>';
-  var noteBox = isComm && r.sysAge && parseInt(r.sysAge, 10) >= 10
-    ? '<div style="margin-top:12px;padding:9px 12px;background:#fff8e6;border-left:4px solid #d08a00;border-radius:0 4px 4px 0;font-size:11.5px"><span style="font-weight:700;color:#7a5000">System age notice:</span> <span style="color:#3d3d3d">This system has been installed for <b>'+_esc(r.sysAge)+'&thinsp;years</b>. Systems 10 or more years old may require an end-of-life review and consideration of upgrade under BS&thinsp;5839-1:2025 Clause 46.</span></div>'
+  if (isComm && r.areasProtected && !isV2) {   // the new layout prints the areas under "Extent of installation covered"
+    p1Fields += '<div class="f" style="grid-column:1/-1"><div class="fl">Areas protected</div><div class="fv" style="font-weight:500;line-height:1.5">'+_esc(r.areasProtected)+'</div></div>';
+  }
+  // The outcome line uses the same word as the banner. The failed-device count is only quoted when there is one.
+  var _p1OutCol = sat ? '#16a34a' : (attn ? '#a16207' : '#c01818');
+  var _p1OutTxt = sat ? '&#10003; System Satisfactory'
+    : (attn ? '&#9651; Requires attention' : '&#9888; Unsatisfactory')
+      + (devFail > 0 ? ' &mdash; '+devFail+' device'+(devFail===1?'':'s')+' failed' : ((r.defects||[]).length ? ' &mdash; see defects and recommendations' : ''));
+  if (!isV2) p1Fields += '<div class="f" style="grid-column:1/-1"><div class="fl">Outcome</div><div class="fv" style="color:'+_p1OutCol+'">'+_p1OutTxt+'</div></div>';   // the new layout leaves it out: the banner above says it
+  var noteBox = isComm && !isV2 && r.sysAge && parseInt(r.sysAge, 10) >= 10
+    ? '<div style="margin-top:12px;padding:9px 12px;background:#fff8e6;border-left:4px solid #d08a00;border-radius:0 4px 4px 0;font-size:11.5px"><span style="font-weight:700;color:#7a5000">System age notice:</span> <span style="color:#3d3d3d">This system has been installed for <b>'+_esc(r.sysAge)+'&thinsp;years</b>. Systems 10 or more years old may require an end-of-life review and consideration of upgrade.</span></div>'
     : '';
 
   var page1 = '<div class="cert-page">'
@@ -608,13 +724,14 @@ export function fireBuildCertHTML(r, siteHistory) {
       +'<div class="purp-col">'
         +(isComm
           ? '<div class="purp-label">Extent of Installation Covered</div><div class="purp-extent">'+_esc(extentTxt)+'</div>'
+            +(isV2 && r.areasProtected ? '<div class="purp-label" style="margin-top:10px">Areas Protected</div><div class="purp-extent">'+_esc(r.areasProtected)+'</div>' : '')
             +(r.agreedLimitations ? '<div class="purp-label" style="margin-top:10px">Agreed Limitations &amp; With Whom</div><div class="purp-extent">'+_esc(r.agreedLimitations)+'</div>' : '')
           : '<div class="purp-label">Extent of System Covered by this Certificate</div><div class="purp-extent">'+_esc(extentTxt)+'</div>'
         )
       +'</div>'
     +'</div>'
     // Commercial-only: Variations + Reference docs
-    +(isComm && r.departuresNotes ? '<div style="border-top:1px solid #e2d4d4;padding:9px 28px 10px"><div class="purp-label">Variations from BS 5839-1:2025 Clause 43</div><div class="purp-extent">'+_esc(r.departuresNotes)+'</div></div>' : '')
+    +(isComm && (r.departuresNotes || isV2) ? '<div style="border-top:1px solid #e2d4d4;padding:9px 28px 10px"><div class="purp-label">Variations from BS 5839-1:2025</div><div class="purp-extent">'+_esc(r.departuresNotes || 'None')+'</div></div>' : '')
     +(isComm && (r.prevReportRef||r.otherRefDocs) ? '<div style="border-top:1px solid #e2d4d4;padding:9px 28px 10px;display:grid;grid-template-columns:1fr 1fr;gap:0 20px"><div>'+(r.prevReportRef ? '<div class="purp-label">Previous Report Reference</div><div class="purp-extent">'+_esc(r.prevReportRef)+'</div>' : '')+'</div><div>'+(r.otherRefDocs ? '<div class="purp-label">Other Reference Documents</div><div class="purp-extent">'+_esc(r.otherRefDocs)+'</div>' : '')+'</div></div>' : '')
     // Outcome band
     +'<div class="outcome-band" style="background:'+obBg+';border-top:1px solid #e08830;border-bottom:1px solid #e08830">'+obText+'</div>'
@@ -628,7 +745,7 @@ export function fireBuildCertHTML(r, siteHistory) {
           +'<div class="stat-cell stat-pass"><span class="stat-num">'+devPass+'</span><span class="stat-lbl">Passed</span></div>'
           +'<div class="stat-cell stat-fail"><span class="stat-num">'+devFail+'</span><span class="stat-lbl">Failed</span></div>'
           +(devTotal > 0 ? '<div class="stat-cell"><span class="stat-num">'+devPct+'%</span><span class="stat-lbl">Tested</span></div>' : '')
-          +(isComm && r.falseAlarms12m !== '' && r.falseAlarms12m !== null && r.falseAlarms12m !== undefined
+          +(isComm && !isV2 && r.falseAlarms12m !== '' && r.falseAlarms12m !== null && r.falseAlarms12m !== undefined
             ? '<div class="stat-cell stat-warn"><span class="stat-num">'+_esc(String(r.falseAlarms12m))+'</span><span class="stat-lbl">False Alarms (12m)</span></div>'
             : '')
           +'</div>'
@@ -636,17 +753,16 @@ export function fireBuildCertHTML(r, siteHistory) {
       +(nextInspFormatted
         ?'<div style="display:flex;align-items:center;justify-content:space-between;background:#fff0ee;border:1.5px solid #c01818;border-radius:4px;padding:11px 16px;margin-bottom:14px">'
           +'<div>'
-            +'<div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#7a1010;margin-bottom:2px">Next Inspection Due</div>'
-            +'<div style="font-size:11px;color:#5a3a3a">'+(isComm?'Periodic service must be completed by this date to maintain BS 5839-1:2025 compliance.':'Annual inspection must be completed by this date to maintain BS 5839-6:2019 compliance.')+'</div>'
+            +'<div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#7a1010;margin-bottom:2px">'+(isV2?'First Service Due':'Next Inspection Due')+'</div>'
+            +'<div style="font-size:11px;color:#5a3a3a">'+(isComm?(isV2?'Servicing is counted from the date of acceptance. The first service is due about this date; a visit up to one month either side is acceptable.':'Next service due about this date. A visit up to one month either side is acceptable.'):'Next annual inspection due on or before this date.')+'</div>'
           +'</div>'
           +'<div style="text-align:right;flex-shrink:0;margin-left:20px">'
             +'<div style="font-size:18px;font-weight:800;color:#c01818;white-space:nowrap">'+nextInspFormatted+'</div>'
             +(r.nextInspInterval?'<div style="font-size:10px;color:#7a1010;font-weight:600;margin-top:2px">'+_esc(r.nextInspInterval)+' interval</div>':'')
-            +'<div style="font-size:9px;color:#e08830;font-weight:700;margin-top:2px">'+(isComm?'BS 5839-1:2025 \xb7 Cl. 25':'BS 5839-6:2019 \xb7 Cl. 15')+'</div>'
           +'</div>'
         +'</div>'
         :'')
-      +(p1Fields?'<div class="fg">'+p1Fields+'</div>':'')
+      +(p1Fields?'<div class="fg"'+(isV2?' style="grid-template-columns:1fr 1fr 1fr"':'')+'>'+p1Fields+'</div>':'')
       +noteBox
       +(r.sysOperational?'<div style="margin-top:10px;padding:8px 12px;border-radius:4px;font-size:11.5px;display:flex;align-items:center;gap:10px;'+(r.sysOperational==='Yes'?'background:#f0faf4;border:1.5px solid #4ade80;':'background:#fff0ee;border:1.5px solid #c01818;')+'"><span style="font-weight:700;color:'+(r.sysOperational==='Yes'?'#166534':'#7a1010')+';font-size:13px">'+(r.sysOperational==='Yes'?'&#10003;':'&#9888;')+' System operational at leaving:</span> <span style="color:#1c1010;font-weight:600">'+_esc(r.sysOperational)+'</span></div>':'')
     +'</div>'
@@ -661,7 +777,7 @@ export function fireBuildCertHTML(r, siteHistory) {
       +'<div class="sec-head" style="margin-top:14px">Test Results</div>'
       +'<table class="ltbl"><thead><tr><th>Test</th><th>Result</th></tr></thead><tbody>'+(testRows||'<tr><td colspan="2" style="color:#9a948e;font-style:italic">No test results recorded</td></tr>')+'</tbody></table>'
       +(r.tZoneResistances?function(){var lines=r.tZoneResistances.trim().split('\n').filter(function(l){return l.trim();});if(!lines.length)return '';return '<div class="sec-head" style="margin-top:14px">Zone Resistance Readings</div><table class="ltbl"><thead><tr><th>Zone</th><th>Resistance</th></tr></thead><tbody>'+lines.map(function(l){var m=l.match(/^(.+?)[:–\-]\s*(.+)$/);if(m)return '<tr><td>'+_esc(m[1].trim())+'</td><td>'+_esc(m[2].trim())+'</td></tr>';return '<tr><td colspan="2">'+_esc(l)+'</td></tr>';}).join('')+'</tbody></table>';}():'')
-      +(isComm?function(){if(!r.annexGChecks||!Object.keys(r.annexGChecks).length)return '';var chks=r.annexGChecks;var _AG=[['Control Equipment',[['ctrl_panel','Control panel — all indicators operational'],['fault_log','Fault log reviewed and entries noted'],['weekly_log','Weekly test log reviewed and up to date']]],['Power Supply',[['mains_supply','Mains supply confirmed operational'],['bat_inspect','Battery terminals and connections inspected'],['bat_voltage','Battery voltage measured and recorded'],['standby_dur','Standby battery duration test satisfactory']]],['Detection',[['call_pts','Manual call points tested (all or rotation)'],['det_rotation','Detectors tested on rotation basis per schedule'],['beam_det','Beam detectors aligned and tested (if installed)'],['aspirating','Aspirating detection system tested (if installed)']]],['Warning Devices',[['sounders','All sounders tested — dB levels adequate'],['visual_alarms','Visual alarm devices tested and operational']]],['Ancillary Functions',[['zone_iso','Zone isolation tested and restored'],['fault_sim','Fault simulation tested and cleared'],['remote_mon','Remote monitoring / receiving centre checked']]],['Documentation',[['drawings','As-installed drawings present and up to date'],['cause_effect','Cause and effect documentation available'],['log_book','Log book available with entries up to date'],['repair_arr','24-hour emergency callout arrangements confirmed']]]];var rows='';_AG.forEach(function(sec){var secRows=sec[1].filter(function(item){return chks[item[0]];}).map(function(item){var v=chks[item[0]];var pill=v==='PASS'?'<span class="ppill">Pass</span>':v==='FAIL'?'<span class="fpill">Fail</span>':v==='N/A'?'<span class="napill">N/A</span>':_esc(v);return '<tr><td>'+_esc(item[1])+'</td><td style="text-align:right">'+pill+'</td></tr>';});if(!secRows.length)return;rows+='<tr><td colspan="2" style="background:#f9eaea;font-weight:700;font-size:10.5px;padding:5px 10px;color:#7a1010;letter-spacing:.04em;text-transform:uppercase">'+_esc(sec[0])+'</td></tr>';rows+=secRows.join('');});if(!rows)return '';return '<div class="sec-head" style="margin-top:14px">Annex G Inspection Checklist</div><table class="ltbl"><thead><tr><th>Inspection item</th><th>Result</th></tr></thead><tbody>'+rows+'</tbody></table>';}():'')
+      +(isComm&&!isV2?function(){if(!r.annexGChecks||!Object.keys(r.annexGChecks).length)return '';var chks=r.annexGChecks;var _AG=[['Control Equipment',[['ctrl_panel','Control panel — all indicators operational'],['fault_log','Fault log reviewed and entries noted'],['weekly_log','Weekly test log reviewed and up to date']]],['Power Supply',[['mains_supply','Mains supply confirmed operational'],['bat_inspect','Battery terminals and connections inspected'],['bat_voltage','Battery voltage measured and recorded'],['standby_dur','Standby battery duration test satisfactory']]],['Detection',[['call_pts','Manual call points tested (all or rotation)'],['det_rotation','Detectors tested on rotation basis per schedule'],['beam_det','Beam detectors aligned and tested (if installed)'],['aspirating','Aspirating detection system tested (if installed)']]],['Warning Devices',[['sounders','All sounders tested — dB levels adequate'],['visual_alarms','Visual alarm devices tested and operational']]],['Ancillary Functions',[['zone_iso','Zone isolation tested and restored'],['fault_sim','Fault simulation tested and cleared'],['remote_mon','Remote monitoring / receiving centre checked']]],['Documentation',[['drawings','As-installed drawings present and up to date'],['cause_effect','Cause and effect documentation available'],['log_book','Log book available with entries up to date'],['repair_arr','24-hour emergency callout arrangements confirmed']]]];var rows='';_AG.forEach(function(sec){var secRows=sec[1].filter(function(item){return chks[item[0]];}).map(function(item){var v=chks[item[0]];var pill=v==='PASS'?'<span class="ppill">Pass</span>':v==='FAIL'?'<span class="fpill">Fail</span>':v==='N/A'?'<span class="napill">N/A</span>':_esc(v);return '<tr><td>'+_esc(item[1])+'</td><td style="text-align:right">'+pill+'</td></tr>';});if(!secRows.length)return;rows+='<tr><td colspan="2" style="background:#f9eaea;font-weight:700;font-size:10.5px;padding:5px 10px;color:#7a1010;letter-spacing:.04em;text-transform:uppercase">'+_esc(sec[0])+'</td></tr>';rows+=secRows.join('');});if(!rows)return '';return '<div class="sec-head" style="margin-top:14px">Annex G Inspection Checklist</div><table class="ltbl"><thead><tr><th>Inspection item</th><th>Result</th></tr></thead><tbody>'+rows+'</tbody></table>';}():'')
       +(r.inspLimitations?'<div style="margin-top:10px;padding:8px 10px;background:#f8f5ef;border-left:3px solid #c9b87a;border-radius:0 4px 4px 0"><div style="font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#7a6a3a;margin-bottom:3px">Limitations of inspection</div><div style="font-size:11px;line-height:1.5;color:#3d3d3d">'+_esc(r.inspLimitations)+'</div></div>':'')
       +faChecksHtml
     +'</div>'
@@ -670,12 +786,18 @@ export function fireBuildCertHTML(r, siteHistory) {
 
   // ── Page 3 ────────────────────────────────────────────────────────────────
   var declText = r.certType==='FA.1'||r.certType==='FA.3'
-    ? 'I, the undersigned, being the competent person responsible for the installation described in this certificate, declare that the fire alarm system has been installed, commissioned and tested in accordance with '+stdLabel.split(' ·')[0]+', and was found to be '+(r.outcome||'—')+' on the date of issue.'
-    : 'I, the undersigned, being the competent person who carried out the inspection and testing described in this certificate, declare that the fire alarm system has been inspected and tested in accordance with '+stdLabel.split(' ·')[0]+', and was found to be '+(r.outcome||'—')+' on the date of issue.';
+    ? 'I, the undersigned, being the competent person responsible for the installation described in this certificate, declare that the fire alarm system has been installed, commissioned and tested in accordance with '+stdLabel.split(' ·')[0]+', and was found '+foundText+' on the date of issue.'
+    : 'I, the undersigned, being the competent person who carried out the inspection and testing described in this certificate, declare that the fire alarm system has been inspected and tested in accordance with '+stdLabel.split(' ·')[0]+', and was found '+foundText+' on the date of issue.';
 
+  // Printed at the foot of the declaration, after any sentence typed in Settings
+  var _scopeNote = (r.certType === 'FA.1' || r.certType === 'FA.3') ? ' Each signatory is responsible only for the work stated on the certificate they sign.' : '';
+  var liabilityNoteHtml = '<div style="font-size:10px;color:#7a7a8a;border-top:1px solid #e2d4d4;padding:7px 10px;margin-top:4px;line-height:1.5;font-style:italic">'+(liabilityStatement ? _esc(liabilityStatement)+' ' : '')+_esc(_DEFAULT_NOTE + _scopeNote)+'</div>';
+  var satJustHtml = reasonShown
+    ? '<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:9px 11px;margin-bottom:10px;font-size:11px;line-height:1.6"><strong style="color:#7a1010">'+(isV2 ? 'Reason for a Satisfactory outcome with items recorded as failed or not tested:' : 'Override justification (Satisfactory with recorded failures):')+'</strong> '+_esc(r.satJustification)+'</div>'
+    : '';
   var _declPageNo = isComm ? 3 : 4;
   var page3 = '<div class="cert-page">'
-    +contHead('Declaration & Sign-off', _declPageNo, totalPages)
+    +contHead(isV2 ? 'System Details, Interfaces & Defects' : 'Declaration & Sign-off', _declPageNo, totalPages)
     +'<div class="cb">'
       +(sysDetailCells?'<div class="sec-head">System Details</div><div class="fg">'+sysDetailCells+'</div>':'')
       +ifacesHtml
@@ -683,6 +805,8 @@ export function fireBuildCertHTML(r, siteHistory) {
       +carriedDefHtml
       +(r.prevDefectsResolved?'<div style="margin:8px 0 10px;padding:7px 12px;background:#faf7f2;border-left:3px solid #c9b87a;border-radius:0 4px 4px 0;font-size:11.5px"><span style="font-weight:700;color:#5a4a2a">Previous defects status:</span> <span style="color:#1c1010">'+_esc(r.prevDefectsResolved)+'</span></div>':'')
       +defectsHtml
+      +(isV2 ? satJustHtml : '')
+      +(isV2 ? '' : (''
       +'<div class="sec-head" style="margin-top:14px">Competent Person Declaration</div>'
       +'<div style="border:1px solid #e2d4d4;border-radius:4px;overflow:hidden;font-size:11.5px;margin-bottom:14px">'
         +'<div style="display:flex;border-bottom:1px solid #e2d4d4">'
@@ -726,10 +850,11 @@ export function fireBuildCertHTML(r, siteHistory) {
         +(r.commEngRegNo?'<div style="display:flex"><div style="padding:7px 10px;background:#f8f0ee;font-weight:700;font-size:11.5px;width:38%;border-right:1px solid #e2d4d4;flex-shrink:0">Reg. / Ref. No.</div><div style="padding:7px 10px;flex:1">'+_esc(r.commEngRegNo)+'</div></div>':'')
         +(r.commEngRegNo?'':'<div style="padding:7px 10px;color:#9a7858;font-style:italic">If commissioning was carried out by the same engineer as above, no separate record is required.</div>')
       +'</div>':'')
-      +(r.satJustification?'<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:9px 11px;margin-bottom:10px;font-size:11px;line-height:1.6"><strong style="color:#7a1010">Override justification (Satisfactory with recorded failures):</strong> '+_esc(r.satJustification)+'</div>':'')
+      +satJustHtml
       +(r.certType==='FA.1'?'<div style="border:1px solid #e2d4d4;border-radius:4px;overflow:hidden;margin-bottom:14px;display:flex;font-size:11px"><div style="padding:7px 10px;background:#f8f0ee;font-weight:700;font-size:11.5px;width:38%;border-right:1px solid #e2d4d4;flex-shrink:0">Operating instructions<br>provided to occupier</div><div style="padding:7px 10px;flex:1;font-weight:600;color:'+(r.annexFa2Checks&&r.annexFa2Checks['c06']==='PASS'?'#1a6b40':r.annexFa2Checks&&r.annexFa2Checks['c06']==='FAIL'?'#7a1010':'#555')+'">'+(r.annexFa2Checks&&r.annexFa2Checks['c06']==='PASS'?'&#10003; Yes':(r.annexFa2Checks&&r.annexFa2Checks['c06']==='FAIL'?'&#10007; No':'Not recorded'))+'</div></div>':'')
       +tenantHtml
-      +(liabilityStatement?'<div style="font-size:10px;color:#7a7a8a;border-top:1px solid #e2d4d4;padding:7px 10px;margin-top:4px;line-height:1.5;font-style:italic">'+_esc(liabilityStatement)+'</div>':'')
+      ))
+      +(isV2 ? '' : liabilityNoteHtml)
     +'</div>'
     +footer(r.premisesName||premAddr[0]||company, _declPageNo, totalPages)
   +'</div>';
@@ -739,10 +864,10 @@ export function fireBuildCertHTML(r, siteHistory) {
   if (!isComm) {
     var _domSchedHtml = _buildSchedulePdf(_DOM_SCHED_PDF, r.scheduleItems);
     domSchedPage = '<div class="cert-page">'
-      +contHead('Schedule of Items Inspected (BS 5839-6:2019 Clause 15)', 3, totalPages)
+      +contHead('Schedule of Items Inspected', 3, totalPages)
       +'<div class="cb">'
         +'<div class="sec-head">Schedule of Items Inspected</div>'
-        +'<div style="font-size:10.5px;color:#5a3a3a;margin-bottom:10px;line-height:1.5">Inspection result for each item: P = Pass, F = Fail, N/A = Not applicable or not installed. This schedule satisfies the BS 5839-6:2019+A1:2020 Clause 15 inspection record requirement.</div>'
+        +'<div style="font-size:10.5px;color:#5a3a3a;margin-bottom:10px;line-height:1.5">Result for each item: P = Pass, F = Fail, N/A = Not applicable or not installed.</div>'
         +_domSchedHtml
         +(r.scheduleNotes && r.scheduleNotes['_general'] ? '<div class="obs-box" style="margin-top:8px"><b>Schedule notes:</b> '+_esc(r.scheduleNotes['_general'])+'</div>' : '')
       +'</div>'
@@ -753,18 +878,142 @@ export function fireBuildCertHTML(r, siteHistory) {
   // ── Page 4: Schedule of Items Inspected (commercial only) ───────────────────
   var page4 = '';
   if (isComm) {
-    var _comSchedHtml = _buildSchedulePdf(_COM_SCHED_PDF, r.scheduleItems);
+    var _comSchedHtml = _buildSchedulePdf(isV2 ? COM_COMMISSIONING_ITEMS : _COM_SCHED_PDF, r.scheduleItems);
     page4 = '<div class="cert-page">'
-      +contHead('Schedule of Items Inspected (BS 5839-1:2025 Clause 43)', 4, totalPages)
+      +contHead(isV2 ? 'Commissioning Checklist' : 'Schedule of Items Inspected', 4, totalPages)
       +'<div class="cb">'
-        +'<div class="sec-head">Schedule of Items Inspected</div>'
-        +'<div style="font-size:10.5px;color:#5a3a3a;margin-bottom:10px;line-height:1.5">Inspection result for each item: P = Pass, F = Fail, N/A = Not applicable or not installed. This schedule satisfies the BS 5839-1:2025 Clause 43 periodic service record requirement.</div>'
+        +'<div class="sec-head">'+(isV2 ? 'Commissioning Checklist' : 'Schedule of Items Inspected')+'</div>'
+        +'<div style="font-size:10.5px;color:#5a3a3a;margin-bottom:10px;line-height:1.5">Result for each item: P = Pass, F = Fail, N/A = Not applicable or not installed.</div>'
         +_comSchedHtml
         +(r.scheduleNotes && r.scheduleNotes['_general'] ? '<div class="obs-box" style="margin-top:8px"><b>Schedule notes:</b> '+_esc(r.scheduleNotes['_general'])+'</div>' : '')
       +'</div>'
       +footer(r.premisesName||premAddr[0]||company, 4, totalPages)
     +'</div>';
   }
+
+  // ── New FA.3 (formV 2): four separate certificates ───────────────────────
+  // Design, Installation, Commissioning and Acceptance. Each is one bordered block, so the page splitter keeps it whole.
+  // The sentences are written for this app. They should be checked against the model certificates in BS 5839-1:2025 Annex G.
+  var certPages = '';
+  if (isV2) {
+    var _dateRaw = r.testDate || issued;
+    var _cLbl = 'padding:6px 10px;background:#f8f0ee;font-weight:700;font-size:11px;width:38%;border-right:1px solid #e2d4d4;flex-shrink:0';
+    var _cVal = 'padding:6px 10px;flex:1;font-size:11px;color:#1c1010;line-height:1.45';
+    var _cRow = function(lbl, val) {
+      if (val === undefined || val === null || String(val).trim() === '') return '';
+      return '<div style="display:flex;border-bottom:1px solid #e2d4d4"><div style="'+_cLbl+'">'+_esc(lbl)+'</div><div style="'+_cVal+'">'+_esc(val)+'</div></div>';
+    };
+    var _cRowHtml = function(lbl, html) {
+      return '<div style="display:flex;border-bottom:1px solid #e2d4d4"><div style="'+_cLbl+'">'+_esc(lbl)+'</div><div style="'+_cVal+'">'+html+'</div></div>';
+    };
+    var _vars = r.departuresNotes ? r.departuresNotes : 'None';
+    var _ownRegs = [['NICEIC No.', niceicNo], ['BAFE No.', bafeRegNo], ['Reg. / Ref. No.', engineerRegNo]];
+    var _forCo = 'For ' + company + (niceicNo ? ' · NICEIC ' + niceicNo : '') + (bafeRegNo ? ' · BAFE ' + bafeRegNo : '');
+    var _sign = function(s) {
+      var regRows = (s.regs || []).map(function(x) { return _cRow(x[0], x[1]); }).join('');
+      return '<div style="display:flex">'
+        +'<div style="flex:1;border-right:1px solid #e2d4d4">'
+          +'<div style="display:flex;border-bottom:1px solid #e2d4d4"><div style="'+_cLbl+'">Name</div><div style="padding:8px 10px;flex:1;font-size:13px;font-weight:700;color:#1c1010;min-height:30px">'+_esc(s.name||'')+'</div></div>'
+          +'<div style="display:flex;border-bottom:1px solid #e2d4d4"><div style="'+_cLbl+'">'+_esc(s.postLabel||'Post')+'</div><div style="'+_cVal+';min-height:26px">'+_esc(s.post||'')+'</div></div>'
+          +regRows
+          +'<div style="display:flex"><div style="'+_cLbl+'">Date</div><div style="'+_cVal+';min-height:26px">'+_esc(s.date||'')+'</div></div>'
+        +'</div>'
+        +'<div style="flex:1;padding:10px;display:flex;flex-direction:column;justify-content:flex-end">'
+          +'<div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#9a7858;margin-bottom:4px">Signature</div>'
+          +(s.img ? sigImg : '')
+          +'<div style="border-bottom:1px solid #1c1010;margin-top:4px;min-height:30px"></div>'
+          +(s.forLine ? '<div style="font-size:9px;color:#9a7858;margin-top:3px">'+_esc(s.forLine)+'</div>' : '')
+        +'</div>'
+      +'</div>';
+    };
+    var _certBox = function(n, title, statement, rows, signHtml) {
+      return '<div style="border:1.5px solid #c9b0a8;border-radius:5px;overflow:hidden;margin-bottom:16px">'
+        +'<div style="background:linear-gradient(90deg,#7a1010,#c01818 60%,#e08830);color:#f8edcc;padding:8px 12px;font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase">Certificate '+n+' of 4 &mdash; '+_esc(title)+'</div>'
+        +'<div style="padding:9px 12px;border-bottom:1px solid #e2d4d4;color:#3a2a2a;line-height:1.6;font-size:11px;background:#fdfaf8">'+_esc(statement)+'</div>'
+        +rows+signHtml
+      +'</div>';
+    };
+
+    var _panelFull = [r.sysPanelMake, r.sysPanelModel].filter(Boolean).join(' ')
+      + (r.sysPanelSerial ? ' · serial ' + r.sysPanelSerial : '') + (r.sysPanelFirmware ? ' · firmware ' + r.sysPanelFirmware : '');
+    var _typeCounts = {};
+    (r.detectors || []).forEach(function(d) { var t = d.type || 'Device'; _typeCounts[t] = (_typeCounts[t] || 0) + 1; });
+    var _devSummary = Object.keys(_typeCounts).map(function(t) { return _typeCounts[t] + ' × ' + t; }).join(', ');
+    var _catBasis = [r.sysCategoryRiskAssessment, r.fraRef, r.fraDate ? '(' + r.fraDate + ')' : ''].filter(function(x) { return x && x !== 'N/A'; }).join(' ');
+
+    // 1. Design
+    var _designOwn = !r.designerName || r.designerName === r.engineerName;
+    var cert1 = r.designBy === 'others'
+      ? _certBox(1, 'Design', company + ' did not design this system and does not certify the design. The design was carried out by the organisation named below.',
+          '<div style="margin-bottom:-1px">'
+            + _cRow('Designed by', r.designOrgName) + _cRow('Designer', r.designerName)
+            + _cRow('Design certificate reference', r.designCertRef) + _cRow('Date of design certificate', r.designDate)
+            + _cRow('System category', r.sysCategory) + _cRow('Areas protected', r.areasProtected)
+          + '</div>', '')
+      : _certBox(1, 'Design', 'I, the undersigned, being the person responsible for the design of the fire detection and alarm system described in this certificate, certify that the design has been prepared in accordance with BS 5839-1:2025, except for the variations stated below.',
+          _cRow('Designed by', company) + _cRow('System category', r.sysCategory) + _cRow('Category decided by', _catBasis)
+            + _cRow('Areas protected', r.areasProtected) + _cRow('Design / drawing reference', r.designRef || r.sysDrawingRef)
+            + _cRow('Variations from BS 5839-1:2025', _vars),
+          _sign({ name: r.designerName || r.engineerName, post: r.designerQual || r.engineerQual || 'Fire Alarm Engineer',
+                  regs: _designOwn ? _ownRegs : [['Reg. / Ref. No.', r.designerRegNo]], date: _designOwn ? _dateRaw : '', img: _designOwn, forLine: _forCo }));
+
+    // 2. Installation
+    var _instOwn = !r.installerName || r.installerName === r.engineerName;
+    var cert2 = r.installBy === 'others'
+      ? _certBox(2, 'Installation', company + ' did not install this system and does not certify the installation. The installation was carried out by the organisation named below.',
+          '<div style="margin-bottom:-1px">'
+            + _cRow('Installed by', r.installOrgName) + _cRow('Installer', r.installerName)
+            + _cRow('Installation certificate reference', r.installCertRef) + _cRow('Date installation completed', r.installDate)
+          + '</div>', '')
+      : _certBox(2, 'Installation', 'I, the undersigned, being the person responsible for the installation of the fire detection and alarm system described in this certificate, certify that the installation work for which I am responsible has been carried out in accordance with BS 5839-1:2025, except for the variations stated below.',
+          _cRow('Installed by', company) + _cRow('Date installation completed', r.installDate) + _cRow('Control panel', _panelFull)
+            + _cRow('Devices installed', devTotal ? devTotal + ' (' + _devSummary + ')' : '') + _cRow('Cable type', r.cableType)
+            + _cRow('Variations from BS 5839-1:2025', _vars),
+          _sign({ name: r.installerName || r.engineerName, post: r.installerQual || r.engineerQual || 'Fire Alarm Engineer',
+                  regs: _instOwn ? _ownRegs : [['Reg. / Ref. No.', r.installerRegNo]], date: _instOwn ? _dateRaw : '', img: _instOwn, forLine: _forCo }));
+
+    // 3. Commissioning
+    var _ifLabels = { iface_door:'Door release holders / door closers', iface_aov:'Smoke ventilation / AOV', iface_hvac:'HVAC / air handling shutdown', iface_lift:'Lift recall interface', iface_access:'Access control system', iface_em_light:'Emergency lighting interface', iface_suppression:'Suppression / extinguishing system', iface_pa:'PA / voice alarm link', iface_refuge:'Disabled refuge alarm interface', iface_arc:'Remote monitoring / ARC' };
+    var _ifs = r.interfaces || {};
+    var _ifOk = Object.keys(_ifLabels).filter(function(k) { return _ifs[k] === 'Tested OK'; }).map(function(k) { return _ifLabels[k]; });
+    var _ifOpen = Object.keys(_ifLabels).filter(function(k) { return _ifs[k] === 'Not Tested' || _ifs[k] === 'Fault Found'; })
+      .map(function(k) { return _ifLabels[k] + ' — ' + _ifs[k].toLowerCase() + (_ifs[k + '_notes'] ? ' (' + _ifs[k + '_notes'] + ')' : ''); });
+    var _commOwn = !r.commEngName || r.commEngName === r.engineerName;
+    var _batText = [r.batType, r.batCapacityAh ? r.batCapacityAh + ' Ah' : '', r.batStandbyMa ? 'standby load ' + r.batStandbyMa + ' mA' : '', r.batAlarmMa ? 'alarm load ' + r.batAlarmMa + ' mA' : '', r.tBatDuration ? 'standby duration ' + r.tBatDuration : ''].filter(Boolean).join(' · ');
+    var cert3 = _certBox(3, 'Commissioning', 'I, the undersigned, being the person responsible for the commissioning of the fire detection and alarm system described in this certificate, certify that the system has been commissioned and tested in accordance with BS 5839-1:2025, except for the variations stated below. The results of the tests are recorded in this certificate.',
+      _cRow('Commissioned by', company) + _cRow('Date of commissioning', r.sysCommissionDate || _dateRaw) + _cRow('Control panel', _panelFull)
+        + _cRow('Devices tested', devTotal ? devTested + ' of ' + devTotal + ' tested — ' + devPass + ' passed, ' + devFail + ' failed' : '')
+        + _cRow('Interfaces tested', _ifOk.join(', '))
+        + (_ifOpen.length ? _cRowHtml('Interfaces not tested, or with a fault', _ifOpen.map(function(t) { return _esc(t); }).join('<br>')) : '')
+        + _cRow('Battery', _batText) + _cRow('Variations from BS 5839-1:2025', _vars),
+      _sign({ name: r.commEngName || r.engineerName, post: r.commEngQual || r.engineerQual || 'Fire Alarm Engineer',
+              regs: _commOwn ? _ownRegs : [['Reg. / Ref. No.', r.commEngRegNo]], date: _commOwn ? _dateRaw : '', img: _commOwn, forLine: _forCo }));
+
+    // 4. Acceptance (signed by the client or their representative, so there is no saved signature to print)
+    var _docStat = r.handDocs || {};
+    var _docRows = ACCEPT_DOCS.map(function(d) {
+      var v = _docStat[d[0]] || '';
+      var pill = v === 'Supplied' ? '<span class="ppill">Supplied</span>' : v === 'To follow' ? '<span class="apill">To follow</span>' : v === 'N/A' ? '<span class="napill">N/A</span>' : '<span style="color:#9a7858;font-size:10px">Not recorded</span>';
+      return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 10px;border-bottom:1px solid #ede0e0;font-size:11px"><span>'+_esc(d[1])+'</span>'+pill+'</div>';
+    }).join('');
+    var cert4 = _certBox(4, 'Acceptance', 'I, the undersigned, being the person authorised to accept the fire detection and alarm system on behalf of the client, confirm that the work described in this certificate has been completed and the system has been handed over to me, and I accept it on the date shown, subject to the notes below.',
+      _cRow('Accepted on behalf of', r.clientName) + _cRow('Premises', [r.premisesName, premAddr.join(', ')].filter(Boolean).join(' — '))
+        + '<div style="padding:6px 10px;font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#7a1010;border-bottom:1px solid #e2d4d4;background:#f8f0ee">Documents handed over</div>'
+        + _docRows + _cRow('Notes', r.acceptNotes),
+      _sign({ name: r.acceptName, post: r.acceptPosition, regs: [], date: r.acceptDate, img: false, forLine: 'For ' + (r.clientName || 'the client') }));
+
+    certPages = '<div class="cert-page">'
+        +contHead('Certificates 1 & 2 — Design and Installation', 5, totalPages)
+        +'<div class="cb">'+cert1+cert2+'</div>'
+        +footer(r.premisesName||premAddr[0]||company, 5, totalPages)
+      +'</div>'
+      +'<div class="cert-page">'
+        +contHead('Certificates 3 & 4 — Commissioning and Acceptance', 6, totalPages)
+        +'<div class="cb">'+cert3+cert4+liabilityNoteHtml+'</div>'
+        +footer(r.premisesName||premAddr[0]||company, 6, totalPages)
+      +'</div>';
+  }
+
 
   // ── Page 5: Change of Servicing Organisation (commercial + changeOfOrg) ───
   var page5 = '';
@@ -776,7 +1025,7 @@ export function fireBuildCertHTML(r, siteHistory) {
       : r.handoverCondition === 'Unsatisfactory' ? '#7a1010'
       : '#9a7858';
     page5 = '<div class="cert-page">'
-      +contHead('Change of Servicing Organisation', 5, totalPages)
+      +contHead('Change of Servicing Organisation', isV2 ? 7 : 5, totalPages)
       +'<div class="cb">'
         +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:14px">'
           +'<div class="ob-box">'
@@ -824,7 +1073,7 @@ export function fireBuildCertHTML(r, siteHistory) {
           +'</div>'
         +'</div>'
       +'</div>'
-      +footer(r.premisesName||premAddr[0]||company, 5, totalPages)
+      +footer(r.premisesName||premAddr[0]||company, isV2 ? 7 : 5, totalPages)
     +'</div>';
   }
 
@@ -944,5 +1193,5 @@ a{color:inherit;text-decoration:none}
 .ag-grp{background:#f8edcc;padding:6px 10px;font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#7a1010;border-top:1px solid #e08830}`;
 
   var fitScript = '<scr'+'ipt>(function(){function f(){document.querySelectorAll(\'.ch-cert-title\').forEach(function(el){var maxW=el.parentElement?el.parentElement.offsetWidth:0;if(!maxW)return;el.style.whiteSpace=\'nowrap\';el.style.display=\'inline-block\';var fs=12;el.style.fontSize=fs+\'px\';while(fs<42&&el.offsetWidth<maxW-2){fs+=0.25;el.style.fontSize=fs+\'px\';}if(el.offsetWidth>maxW){fs-=0.25;el.style.fontSize=fs+\'px\';}el.style.display=\'block\';});}(document.fonts?document.fonts.ready:Promise.resolve()).then(f);})()<\/scr'+'ipt>';
-  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>'+_esc(r.certType||'FA')+' Certificate — '+ref+'</title><style>'+css+'</style></head><body>'+page1+page2+domSchedPage+page3+page4+page5+fitScript+'</body></html>';
+  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>'+_esc(r.certType||'FA')+' Certificate — '+ref+'</title><style>'+css+'</style></head><body>'+page1+page2+domSchedPage+page3+page4+certPages+page5+fitScript+'</body></html>';
 }

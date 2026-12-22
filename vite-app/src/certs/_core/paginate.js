@@ -153,7 +153,10 @@ function splitElement(doc, page, el, limit, room) {
     if (!rest && h > room) el.style.zoom = (room / h).toFixed(3);
     return rest;
   }
-  if (h <= room) return null;
+  // the headings above it move with it, so they have to fit on the new page too (else the same block moves on page after page)
+  let carried = 0;
+  for (let s = el.previousElementSibling; s && isHeading(s); s = s.previousElementSibling) carried += s.getBoundingClientRect().height + marginBelow(s);
+  if (h + carried <= room) return null;
   if (!el.childElementCount) return splitText(page, el, limit);
   const cs = doc.defaultView.getComputedStyle(el);
   if (cs.display === 'block' || cs.flexDirection === 'column' || el.classList.contains('fg')) return splitChildren(doc, page, el, limit, room);

@@ -1,32 +1,32 @@
-const CACHE = 'ohm-certs-v257';
+const CACHE = 'ohm-certs-v258';
 const PAGE = '/certificates/index.html';
 
 // Every file of the build. deploy.ps1 writes this list, so do not edit it by hand.
 const FILES = [
   // build-files:start
-  // page 2409417EAA4C
-  'assets/assistant-api-cojm2Ev8.js',
-  'assets/assistant-BVIV--1W.js',
-  'assets/cert-el-SQ6C763x.js',
-  'assets/cert-gas-BiiYLGRg.js',
-  'assets/cert-pat-C5DC_3Qr.js',
+  // page 1050AD473E20
+  'assets/assistant-api-82TqbcTp.js',
+  'assets/assistant-MbfYPdZG.js',
+  'assets/cert-el-CH9KNnTu.js',
+  'assets/cert-gas-BiJaVg3f.js',
+  'assets/cert-pat-DaReHsLL.js',
   'assets/cormorant-garamond-600-CAWa_IDr.ttf',
   'assets/cormorant-garamond-700-HBwW-Pn8.ttf',
   'assets/cormorant-garamond-latin-CUoBjw-S.woff2',
   'assets/cormorant-garamond-latin-ext-ltf1AbuM.woff2',
-  'assets/csv-BjYEBddG.js',
-  'assets/dashboard-BvxaS04l.js',
-  'assets/directory-Bro_KdNG.js',
+  'assets/csv-DnDOnJMO.js',
+  'assets/dashboard-Px1dvDmt.js',
+  'assets/directory-B-1vCtyk.js',
   'assets/dm-sans-latin-ext-BOFOeGcA.woff2',
   'assets/dm-sans-latin-Xz1IZZA0.woff2',
   'assets/dompdf.min-Q8QwqLnC.js',
-  'assets/email-DnotmClN.js',
-  'assets/email-RZYxCB5L.js',
-  'assets/engineers-Bq6BkjJP.js',
+  'assets/email-Dq6P8n8w.js',
+  'assets/email-DyF_XShR.js',
+  'assets/engineers-DHFQmNx5.js',
   'assets/fa-regular-400-OOsPf1xj.woff2',
   'assets/fa-solid-900-DAI24fNt.woff2',
   'assets/html2canvas-1.4.1.min.js',
-  'assets/index-CM2_SOHj.js',
+  'assets/index-_IdoWIT_.js',
   'assets/index-o3Z4e7k4.css',
   'assets/inter-400-C0Y2HmUy.ttf',
   'assets/inter-600-BKSodWzs.ttf',
@@ -37,13 +37,13 @@ const FILES = [
   'assets/jetbrains-mono-latin-6fWv1k7M.woff2',
   'assets/jetbrains-mono-latin-ext-DIC32ArD.woff2',
   'assets/jspdf-2.5.1.umd.min.js',
-  'assets/pdf-B7pwkbOS.js',
-  'assets/scan-C0fjFzcV.js',
+  'assets/pdf-Dh15h3uR.js',
+  'assets/scan-DEgBEkdk.js',
   'assets/signatures-Cl5VPqRU.js',
-  'assets/staff-DN0NnrrK.js',
+  'assets/staff-ZJfbBNq7.js',
   'assets/supabase-7KcKRj6y.js',
-  'assets/wizard-3Qglv7bL.js',
-  'assets/wizard-CLMybXFF.js',
+  'assets/wizard-1_JwszUw.js',
+  'assets/wizard-UYbr_THY.js',
   // build-files:end
 ];
 

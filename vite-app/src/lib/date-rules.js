@@ -65,7 +65,7 @@ export const LABELS = {
 export class Model {
   constructor(o) {
     this.kind = o.kind;
-    this.labels = LABELS[o.kind];
+    this.labels = Object.assign({}, LABELS[o.kind], o.labels || {});   // a screen may reword its own labels
     this.intervals = o.intervals;
     this.optionalNext = !!o.optionalNext;
     this.onChange = o.onChange || null;
