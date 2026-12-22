@@ -1,8 +1,11 @@
 {
-  "v": "2.4.90",
-  "build": 272,
-  "new": 6,
+  "v": "2.4.91",
+  "build": 273,
+  "new": 3,
   "changes": [
+    "Improved: The suggestion lists on a fire alarm certificate (panel make, panel model, detector location and detector model) now appear much faster the first time you click in one of those boxes. The suggestions are the same.",
+    "Improved: The suggestion lists for appliance location, make and model on a gas certificate now appear faster the first time you click in one of those boxes. The suggestions are the same.",
+    "Improved: If an EL or Fire Alarm certificate is corrected behind the scenes by the office, the change now shows in everyone's lists straight away.",
     "Improved: The PAT, Gas, EL and Fire Alarm lists now open straight away from the copy saved on your device, then check for changes in the background.",
     "Improved: Opening a list now downloads only the certificates that are new or changed, not every certificate each time. On a weak signal this is much quicker.",
     "Fixed: The copy of each list saved on your device was often too big to keep, so a list could be empty with no signal. The saved copies are now about three times smaller.",

@@ -453,15 +453,39 @@ export function attachApplianceAC(inputEl, onSelect) {
 }
 
 // ── Appliance field history AC (location / make / model from past gas certs) ─
+
+// What the suggestions are made from: for each certificate, the list of its appliances. The whole `appliances` column is
+// about 700 characters per certificate, nearly all of it test readings and answers that are not used here, so only the
+// location, make and model of the first five appliances are asked for (the certificate form holds at most five). Each
+// unused slot still costs its three names in every row, so the names are kept very short: l0 b0 m0 l1 b1 m1 ...
+// A certificate with a sixth appliance shows up in `more`; then, like a server that refuses this request, the whole column
+// is read instead, as this always did.
+const _APP_SLOTS = 5;
+const _APP_KEYS = { location: 'l', make: 'b', model: 'm' };
+async function _gasApplianceLists() {
+  const cols = [];
+  for (let i = 0; i < _APP_SLOTS; i++) for (const f in _APP_KEYS) cols.push(`${_APP_KEYS[f]}${i}:appliances->${i}->>${f}`);
+  cols.push(`more:appliances->${_APP_SLOTS}`);
+  const r = await sb.from('gas_certs').select(cols.join(',')).is('deleted_at', null).not('appliances', 'is', null);
+  if (r.error && !r.error.code) return [];   // no answer at all (offline): nothing more to try
+  if (!r.error && !(r.data || []).some(c => c.more != null)) {
+    return (r.data || []).map(c => Array.from({ length: _APP_SLOTS }, (_, i) => ({ location: c['l' + i], make: c['b' + i], model: c['m' + i] })));
+  }
+  const w = await sb.from('gas_certs').select('appliances').is('deleted_at', null).not('appliances', 'is', null);
+  return (w.data || []).map(cert => {
+    let apps = cert.appliances;
+    if (typeof apps === 'string') { try { apps = JSON.parse(apps); } catch { apps = []; } }
+    return apps || [];
+  });
+}
+
 async function _loadAppFields() {
   if (_dir.appFields) return;
   _dir.appFields = { location: [], make: [], model: [] };
   try {
-    const { data } = await sb.from('gas_certs').select('appliances').is('deleted_at', null).not('appliances', 'is', null);
+    const lists = await _gasApplianceLists();
     const seen = { location: new Set(), make: new Set(), model: new Set() };
-    (data || []).forEach(cert => {
-      let apps = cert.appliances;
-      if (typeof apps === 'string') { try { apps = JSON.parse(apps); } catch { apps = []; } }
+    lists.forEach(apps => {
       (apps || []).forEach(app => {
         ['location', 'make', 'model'].forEach(f => {
           const v = (app[f] || '').trim();
@@ -501,15 +525,31 @@ export async function attachApplianceFieldAC(inputEl, field, onSelect) {
 
 // ── Fire cert field history AC ─────────────────────────────────────────────
 let _fireFields = null;
+
+// What the suggestions are made from, one entry per certificate: { sysMfr, sysDomPanelMake, sysPanelMake, sysModel,
+// sysDomPanelModel, sysPanelModel, detectors }. The whole record also carries the signature picture (about 15 kB each,
+// 1.6 MB for all of them) and none of that is used here, so only these pieces are asked for.
+const _FIRE_TEXT_KEYS = ['sysMfr', 'sysDomPanelMake', 'sysPanelMake', 'sysModel', 'sysDomPanelModel', 'sysPanelModel'];
+async function _fireFieldSources() {
+  const narrow = _FIRE_TEXT_KEYS.map(k => k + ':data->>' + k).join(',') + ',detectors:data->detectors';
+  const r = await sb.from('fire_certs').select(narrow).is('deleted_at', null).not('data', 'is', null);
+  if (!r.error || !r.error.code) return r.data || [];   // no error, or no answer at all (offline): nothing more to try
+  // The server refused the narrow request: read the whole records, as this always did.
+  const w = await sb.from('fire_certs').select('data').is('deleted_at', null).not('data', 'is', null);
+  return (w.data || []).map(cert => {
+    let d = cert.data;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch { d = {}; } }
+    return d;
+  });
+}
+
 async function _loadFireFields() {
   if (_fireFields) return;
   _fireFields = { panelMake: [], panelModel: [], detLocation: [], detModel: [] };
   try {
-    const { data } = await sb.from('fire_certs').select('data').is('deleted_at', null).not('data', 'is', null);
+    const sources = await _fireFieldSources();
     const seen = { panelMake: new Set(), panelModel: new Set(), detLocation: new Set(), detModel: new Set() };
-    (data || []).forEach(cert => {
-      let d = cert.data;
-      if (typeof d === 'string') { try { d = JSON.parse(d); } catch { d = {}; } }
+    sources.forEach(d => {
       if (!d) return;
       [d.sysMfr, d.sysDomPanelMake, d.sysPanelMake].forEach(v => {
         v = (v || '').trim(); if (v && !seen.panelMake.has(v.toLowerCase())) { seen.panelMake.add(v.toLowerCase()); _fireFields.panelMake.push(v); }
