@@ -18,6 +18,7 @@ try {
 import { sb }                  from './lib/supabase.js';
 import { state }               from './lib/state.js';
 import { setOfflinePills, syncQueue, resumeSync, refreshSyncBadge } from './lib/offline.js';
+import { retryShownLists } from './lib/saved-copy.js';
 import { loadAppSettings }     from './lib/settings.js';
 import { openUploads }         from './lib/uploads-panel.js';
 import { prepareCertFonts }    from './lib/cert-fonts.js';
@@ -134,7 +135,7 @@ async function init() {
       return;
     }
     // A renewed sign-in: finish whatever was waiting for one. Deferred, as the library is still busy here.
-    if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') setTimeout(() => { checkAccount(); resumeSync(); }, 0);
+    if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') setTimeout(() => { checkAccount(); resumeSync(); retryShownLists(); }, 0);
     if (event === 'SIGNED_IN' && session && !state.currentUser && !state.inPasswordRecovery
         && waitingFor() !== session.user.id) {
       await _loadCertGlobals();
@@ -228,7 +229,11 @@ async function init() {
     setOfflinePills(false);
     checkAccount();
     syncQueue();
+    retryShownLists();
   });
+  // Coming back to the app, or waking the computer: lists showing a saved copy try again at once
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') retryShownLists(); });
+  window.addEventListener('focus', retryShownLists);
   window.addEventListener('offline', () => {
     setOfflinePills(true);
     refreshSyncBadge();

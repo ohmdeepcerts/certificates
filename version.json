@@ -1,8 +1,12 @@
 {
-  "v": "2.4.87",
-  "build": 269,
-  "new": 1,
+  "v": "2.4.88",
+  "build": 270,
+  "new": 4,
   "changes": [
+    "Fixed: Saving or issuing a certificate while your sign-in has not renewed yet (for example just after your computer wakes up) no longer shows \"Save failed\". The certificate is kept on your device and uploads by itself when the sign-in works again. This covers PAT, Gas, Emergency Lighting and Fire Alarm certificates.",
+    "Fixed: A gas certificate saved twice while it waits to upload no longer uploads as two certificates.",
+    "Changed: A list that is showing the copy saved on your device now reloads by itself when your connection or sign-in comes back, or when you return to the page, so you no longer have to press Try again.",
+    "Fixed: On the gas A4 form, long text in the Location, Type, Manufacturer and Model boxes is no longer cut off. It gets smaller and goes onto a second line in the same box, and the row stays the same height.",
     "Changed: On a gas certificate, a boiler with no combustion reading now starts with 0.0008 or 0.0009, chosen at random, instead of the last reading used. Click the box and type to change it.",
     "Fixed: Making a PDF or email of a PAT certificate from the list no longer replaces what you were typing on a new or edited PAT certificate, and no longer makes New PAT open the wrong certificate.",
     "Fixed: On a gas certificate, changes you make on the A4 form are now kept when you go back to the step-by-step screen, and are not lost when you save or issue from there.",

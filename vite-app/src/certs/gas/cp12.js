@@ -6,7 +6,7 @@ import { sb } from '../../lib/supabase.js';
 import { getSetting } from '../../lib/settings.js';
 import { toast, showOverlay, hideOverlay, esc, confirm2 } from '../../lib/utils.js';
 import { state, isAdmin } from '../../lib/state.js';
-import { idbEnqueue, refreshSyncBadge } from '../../lib/offline.js';
+import { idbEnqueue, idbPatchById, refreshSyncBadge, mustKeepOnDevice } from '../../lib/offline.js';
 import { buildCertRefSeq, NO_NUMBER, _refSettings, _pcScore, _refAddrPart, _extractPC } from '../_core/refgen.js';
 import { navigate } from '../../nav/navigation.js';
 // Circular-safe: wizard.js imports { saveGas, completeGas, setCP12Field, toggleCP12AppRow } from here.
@@ -126,8 +126,64 @@ export function cp12Field(f) {
   return el.value || '';
 }
 
+// The four appliance text boxes (Location, Type, Manufacturer, Model) sit in cells that never change size.
+// Text that does not fit on one line goes onto a second or third line in the same cell and is made smaller,
+// down to the same smallest size the PDF uses (GAS_MIN_FONT in pdf.js). If it will not fit even then, what
+// is typed stops there, and a value that arrived whole stays reachable by scrolling the box.
+const APP_CELL_H = 32;         // px: the row height, never exceeded
+const APP_CELL_MIN_FONT = 8;   // px
+const APP_CELL_WRAP_FONT = 10; // px: the largest size for text that needs a second line
+
+function _cp12FitAppCell(el, fromUser) {
+  const cell = el.closest('.appliance-value-cell');
+  if (cell) cell.style.minHeight = '';
+  if (!el.offsetParent) return; // the form is hidden, so nothing can be measured: _cp12WatchAppCells fits it when it is shown
+  el.style.overflowY = 'hidden';
+  el.style.fontSize = '';
+  const fits = () => { el.style.height = 'auto'; return el.scrollHeight <= APP_CELL_H && el.scrollWidth <= el.clientWidth + 1; };
+  let size = parseFloat(getComputedStyle(el).fontSize);
+  while (!fits() && size > APP_CELL_MIN_FONT) { size = Math.max(APP_CELL_MIN_FONT, size - 0.5); el.style.fontSize = size + 'px'; }
+  if (fits()) {
+    // on two or more lines the text is smaller than a single line's, so it reads as a deliberate fit
+    if (size > APP_CELL_WRAP_FONT && el.scrollHeight >= 2 * parseFloat(getComputedStyle(el).lineHeight)) {
+      el.style.fontSize = APP_CELL_WRAP_FONT + 'px';
+      fits();
+    }
+    el.style.height = el.scrollHeight + 'px';
+    el._cp12Prev = el.value;
+    return;
+  }
+  if (fromUser) { // too long even at the smallest size: keep what fitted before
+    el.value = el._cp12Prev != null ? el._cp12Prev : '';
+    _cp12FitAppCell(el, false);
+    return;
+  }
+  el.style.height = APP_CELL_H + 'px';
+  el.style.overflowY = 'auto';
+}
+
+// The boxes are fitted when they are drawn, so they are fitted again whenever their cell changes width: a
+// menu opening or closing, the window or zoom changing, the form being shown after it was hidden.
+let _cp12AppObserver = null;
+function _cp12WatchAppCells(tas) {
+  if (typeof ResizeObserver === 'undefined') return;
+  if (!_cp12AppObserver) {
+    const pending = new Set();
+    _cp12AppObserver = new ResizeObserver(entries => {
+      const first = pending.size === 0;
+      entries.forEach(e => { const ta = e.target.querySelector('textarea'); if (ta) pending.add(ta); });
+      if (first) requestAnimationFrame(() => { const list = [...pending]; pending.clear(); list.forEach(ta => _cp12ResizeTA(ta)); });
+    });
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => document.querySelectorAll('#cp12Wrap .appliance-value-cell textarea').forEach(ta => _cp12ResizeTA(ta)));
+    }
+  }
+  tas.forEach(ta => { const c = ta.closest('.appliance-value-cell'); if (c) _cp12AppObserver.observe(c); });
+}
+
 export function _cp12ResizeTA(el, fromUser) {
   if (!el || el.tagName !== 'TEXTAREA') return;
+  if (el.closest('.appliance-value-cell')) return _cp12FitAppCell(el, fromUser);
   el.style.height = 'auto';
   const _cs = getComputedStyle(el);
   const _maxH = parseFloat(_cs.maxHeight) || 9999;
@@ -412,14 +468,16 @@ export function toggleGasView() {
   }
 }
 
+let _gasQueueId = null;   // the queued copy of the new certificate being filled in: saving it again updates that copy
+
 export function startNewGas() {
-  state.editingGasId = null;
+  state.editingGasId = null; _gasQueueId = null;
   state.gasDirty = false;
   navigate('gas-new');
 }
 
 export function newGasCert() {
-  state.editingGasId = null; state.gasDirty = false;
+  state.editingGasId = null; _gasQueueId = null; state.gasDirty = false;
   dupResetCheck('gas');
   state.cachedNextGasSerial = null;
   document.getElementById('gas-form-title').textContent = 'New Gas';
@@ -484,7 +542,7 @@ export async function loadGasForm(id, failed = 'Could not load the certificate. 
   if (!r && !copy) { toast(failed, 'error'); return false; }
   if (copy) { r = copy; toast(copyNote(), 'warn', 8000); }
   state.gasDirty = false;
-  state.editingGasId = id;
+  state.editingGasId = id; _gasQueueId = null;
   dupResetCheck('gas');
   document.getElementById('gas-form-title').textContent = r.ref_number ? `View — ${r.ref_number}` : 'View Gas';
   document.getElementById('gas-form-ref').textContent = r.ref_number || 'Draft';
@@ -578,9 +636,15 @@ export async function saveGas(_fromMgw) {
   if (!_fromMgw && mgwActive()) gwSyncToCP12();
   const d = getGasFormData();
   if (!d.install_address) { toast('Installation address required', 'error'); return false; }
-  if (!navigator.onLine) {
+  if (await mustKeepOnDevice()) {
     const _gasIntNotes = (document.getElementById('gas-internal-notes')?.value || '').trim();
-    await idbEnqueue({ type: 'gas_upsert', form: { ...d, internal_notes: _gasIntNotes, status: 'draft' }, supabaseId: state.editingGasId || null, userId: state.currentUser.id, ts: Date.now() });
+    const _gasForm = { ...d, internal_notes: _gasIntNotes, status: 'draft' };
+    // A new certificate saved again updates its queued copy: a second copy would upload as a second certificate
+    const _gasUpdated = !state.editingGasId && _gasQueueId != null && await idbPatchById(_gasQueueId, { form: _gasForm });
+    if (!_gasUpdated) {
+      const _gasLocal = await idbEnqueue({ type: 'gas_upsert', form: _gasForm, supabaseId: state.editingGasId || null, userId: state.currentUser.id, ts: Date.now() });
+      if (!state.editingGasId) _gasQueueId = _gasLocal;
+    }
     refreshSyncBadge();
     state.gasDirty = false;
     toast('Saved offline — will sync when back online', 'success');
@@ -607,7 +671,7 @@ export async function saveGas(_fromMgw) {
 }
 
 export async function completeGas() {
-  if (!navigator.onLine) {
+  if (await mustKeepOnDevice()) {
     const saved = await saveGas();
     if (saved) toast('Draft saved offline — come back online to issue the final certificate', 'info', 5000);
     return;
@@ -739,10 +803,12 @@ export function initCP12Form() {
     el.addEventListener('input', function () { if (typeof liveCapitalize === 'function') liveCapitalize(this); }); // still global
   });
   // Auto-resize appliance textareas
-  document.querySelectorAll('#cp12Wrap .appliance-value-cell textarea').forEach(function (el) {
+  const _appTextareas = document.querySelectorAll('#cp12Wrap .appliance-value-cell textarea');
+  _appTextareas.forEach(function (el) {
     el.addEventListener('input', function () { _cp12ResizeTA(this, true); });
     _cp12ResizeTA(el);
   });
+  _cp12WatchAppCells(_appTextareas);
   // Boiler autofill
   for (let n = 1; n <= 5; n++) {
     (function (row) {

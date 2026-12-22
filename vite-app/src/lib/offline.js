@@ -1,4 +1,4 @@
-import { sb } from './supabase.js';
+import { sb, hasSignIn } from './supabase.js';
 import { state } from './state.js';
 import { toast } from './utils.js';
 import { loadAppSettings } from './settings.js';
@@ -232,6 +232,25 @@ async function _upload(item) {
   }
 }
 
+let _keepUntil = 0;   // until when a sign-in that could not be renewed is not asked again
+
+// A save that cannot be sent right now is kept on this device and uploaded later. That is so with no signal, and also with
+// signal when the stored sign-in cannot be renewed: the app refuses to send anything without it (see _fetch in supabase.js),
+// so sending would only fail. Asking for the session renews an expired sign-in first, and waits a few seconds for it.
+export async function mustKeepOnDevice() {
+  if (!navigator.onLine) return true;
+  if (!hasSignIn()) return false;
+  if (Date.now() < _keepUntil) return true;   // it could not renew a moment ago: one save does not wait again and again
+  const session = await Promise.race([
+    sb.auth.getSession().then(r => r.data.session, () => null),
+    new Promise(r => setTimeout(r, 6000, null)),
+  ]);
+  if (session) { _keepUntil = 0; return false; }
+  _keepUntil = Date.now() + 15000;
+  syncQueue();   // finds no sign-in, so the uploads wait for it and start by themselves when it renews
+  return true;
+}
+
 export async function syncQueue() {
   if (_syncing || !state.currentUser) return;
   if (!navigator.onLine) return refreshSyncBadge();
@@ -284,5 +303,6 @@ export async function syncQueue() {
 
 // The sign-in has renewed: send what was held back for it
 export function resumeSync() {
+  _keepUntil = 0;   // the sign-in has renewed
   if (_heldForSignIn) syncQueue();
 }

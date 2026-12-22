@@ -1,7 +1,7 @@
 import { sb } from '../../lib/supabase.js';
 import { state, isAdmin } from '../../lib/state.js';
 import { toast, showOverlay, hideOverlay, confirm2, _softDelete, _deleteCert, esc, _addrColor, _addrInitials } from '../../lib/utils.js';
-import { idbEnqueue, refreshSyncBadge } from '../../lib/offline.js';
+import { idbEnqueue, refreshSyncBadge, mustKeepOnDevice } from '../../lib/offline.js';
 import { getSetting } from '../../lib/settings.js';
 import { certFontCss } from '../../lib/cert-fonts.js';
 import { navigate } from '../../nav/navigation.js';
@@ -723,7 +723,7 @@ export async function elSave() {
     // The number shown while filling in was only a preview. The real one is chosen now, from those
     // really used; offline it is chosen when the certificate uploads.
     _w.ref = ''; _w.baseRef = '';
-    if (navigator.onLine) {
+    if (!(await mustKeepOnDevice())) {
       showOverlay('Generating reference…');
       try {
         var _sa = [_w.premAddr1,_w.premAddr2,_w.premAddr3].filter(Boolean).join(', ');
@@ -744,7 +744,7 @@ export async function elSave() {
     ref_number: rec.ref||null, cert_type: rec.certType||null, premises_name: rec.premisesName||null,
     test_date: rec.testDate||null, outcome: rec.outcome||null, updated_at: new Date().toISOString(), data: rec
   };
-  if (!navigator.onLine) {
+  if (await mustKeepOnDevice()) {
     row.created_by = state.currentUser.id;
     await idbEnqueue({type:'el_upsert', form: row, supabaseId: editId||null, userId: state.currentUser.id, ts: Date.now()});
     refreshSyncBadge();

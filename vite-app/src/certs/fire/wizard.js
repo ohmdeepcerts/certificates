@@ -14,7 +14,7 @@ import { fitBadgesForPdf } from '../_core/badges.js';
 import { tryPremiumPdf, saveOrSharePdf, blobToBase64 } from '../_core/premiumPdf.js';
 
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
-import { idbEnqueue, refreshSyncBadge } from '../../lib/offline.js';
+import { idbEnqueue, refreshSyncBadge, mustKeepOnDevice } from '../../lib/offline.js';
 import { latestOrSaved, savedNote, notLoaded } from '../../lib/saved-copy.js';
 
 let _w = {};
@@ -1552,7 +1552,7 @@ export async function fireSave() {
       _w.step = 10; fireRenderStep(); return;
     }
   }
-  if (!navigator.onLine) {
+  if (await mustKeepOnDevice()) {
     var _ofRec = Object.assign({}, _w, { savedAt: new Date().toISOString() });
     delete _ofRec._editId; delete _ofRec.step;
     if (!isEdit) { _ofRec.ref = ''; _ofRec.baseRef = ''; }   // numbered when it uploads

@@ -1,33 +1,33 @@
-const CACHE = 'ohm-certs-v256';
+const CACHE = 'ohm-certs-v257';
 const PAGE = '/certificates/index.html';
 
 // Every file of the build. deploy.ps1 writes this list, so do not edit it by hand.
 const FILES = [
   // build-files:start
-  // page 67EE0E142DA6
-  'assets/assistant-api-CEhjFF68.js',
-  'assets/assistant-Dhhj_LdS.js',
-  'assets/cert-el-BSiq-_V7.js',
-  'assets/cert-gas-DeoKOI43.js',
-  'assets/cert-pat-DBITMNZI.js',
+  // page 2409417EAA4C
+  'assets/assistant-api-cojm2Ev8.js',
+  'assets/assistant-BVIV--1W.js',
+  'assets/cert-el-SQ6C763x.js',
+  'assets/cert-gas-BiiYLGRg.js',
+  'assets/cert-pat-C5DC_3Qr.js',
   'assets/cormorant-garamond-600-CAWa_IDr.ttf',
   'assets/cormorant-garamond-700-HBwW-Pn8.ttf',
   'assets/cormorant-garamond-latin-CUoBjw-S.woff2',
   'assets/cormorant-garamond-latin-ext-ltf1AbuM.woff2',
-  'assets/csv-Caf3bJ-S.js',
-  'assets/dashboard-DbiX855D.js',
-  'assets/directory-DaP4LwHl.js',
+  'assets/csv-BjYEBddG.js',
+  'assets/dashboard-BvxaS04l.js',
+  'assets/directory-Bro_KdNG.js',
   'assets/dm-sans-latin-ext-BOFOeGcA.woff2',
   'assets/dm-sans-latin-Xz1IZZA0.woff2',
   'assets/dompdf.min-Q8QwqLnC.js',
-  'assets/email-D82xsJGA.js',
-  'assets/email-DQSbKjVQ.js',
-  'assets/engineers-DN4_08gP.js',
+  'assets/email-DnotmClN.js',
+  'assets/email-RZYxCB5L.js',
+  'assets/engineers-Bq6BkjJP.js',
   'assets/fa-regular-400-OOsPf1xj.woff2',
   'assets/fa-solid-900-DAI24fNt.woff2',
   'assets/html2canvas-1.4.1.min.js',
-  'assets/index-CfnRkErF.js',
-  'assets/index-FEvc0mO0.css',
+  'assets/index-CM2_SOHj.js',
+  'assets/index-o3Z4e7k4.css',
   'assets/inter-400-C0Y2HmUy.ttf',
   'assets/inter-600-BKSodWzs.ttf',
   'assets/inter-700-DY8mplbi.ttf',
@@ -37,13 +37,13 @@ const FILES = [
   'assets/jetbrains-mono-latin-6fWv1k7M.woff2',
   'assets/jetbrains-mono-latin-ext-DIC32ArD.woff2',
   'assets/jspdf-2.5.1.umd.min.js',
-  'assets/pdf-Dk7LtyyV.js',
-  'assets/scan-Cw2e9FBc.js',
+  'assets/pdf-B7pwkbOS.js',
+  'assets/scan-C0fjFzcV.js',
   'assets/signatures-Cl5VPqRU.js',
-  'assets/staff-CP6WK09N.js',
+  'assets/staff-DN0NnrrK.js',
   'assets/supabase-7KcKRj6y.js',
-  'assets/wizard-3wu0QpM2.js',
-  'assets/wizard-CcxF6ump.js',
+  'assets/wizard-3Qglv7bL.js',
+  'assets/wizard-CLMybXFF.js',
   // build-files:end
 ];
 
@@ -121,7 +121,8 @@ self.addEventListener('fetch', e => {
       fetch(e.request)
         .then(response => {
           if (response.ok) {
-            caches.open(CACHE).then(c => c.put(e.request, response.clone()));
+            const copy = response.clone();   // taken now: once the page starts reading the response it cannot be cloned
+            caches.open(CACHE).then(c => c.put(e.request, copy));
           }
           return response;
         })

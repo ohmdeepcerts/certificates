@@ -38,12 +38,25 @@ export function savedWhen(ts) {
   return 'on ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year }) + ' at ' + time;
 }
 
+// A list that is showing a saved copy, or could not load, tries again by itself when the connection or the sign-in comes
+// back, so nobody has to press "Try again". The buttons are tracked here while they are on screen.
+const _tryAgainButtons = new Map();
+export function retryShownLists() {
+  for (const [btn, retry] of [..._tryAgainButtons]) {
+    if (!btn.isConnected) { _tryAgainButtons.delete(btn); continue; }
+    if (btn.offsetParent === null) continue;   // its page is not showing: it loads afresh when it is opened
+    _tryAgainButtons.delete(btn);              // the list draws a new note, with a new button, if this fails again
+    try { retry(); } catch { /* the button is still there to press */ }
+  }
+}
+
 function _tryAgain(retry) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'btn btn-secondary btn-sm';
   b.textContent = 'Try again';
   b.onclick = () => retry();
+  _tryAgainButtons.set(b, retry);
   return b;
 }
 

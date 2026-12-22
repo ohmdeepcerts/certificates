@@ -4,6 +4,7 @@
 //  Used by the Gas, PAT and EL wizards.
 // ============================================================
 import { sb } from '../../lib/supabase.js';
+import { mustKeepOnDevice } from '../../lib/offline.js';
 import { esc, showOverlay, hideOverlay } from '../../lib/utils.js';
 
 const WINDOW_DAYS = 14;
@@ -44,7 +45,7 @@ export function dupResetCheck(type) { delete _ok[type]; }
 async function _findRecent(type, parts, excludeId) {
   const t = TYPES[type];
   const key = propertyKey.apply(null, parts);
-  if (!t || !key || !navigator.onLine) return [];
+  if (!t || !key || await mustKeepOnDevice()) return [];
   const since = new Date(Date.now() - WINDOW_DAYS * 864e5).toISOString();
   try {
     let q = sb.from(t.table).select(t.cols).is('deleted_at', null);

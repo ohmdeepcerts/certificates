@@ -7,7 +7,7 @@ import { toast, showOverlay, hideOverlay, openModal, closeModal, _softDelete, co
 import { buildCertRefSeq, NO_NUMBER } from '../_core/refgen.js';
 import { dupBeforeIssue, dupResetCheck } from '../_core/duplicates.js';
 import { state } from '../../lib/state.js';
-import { idbEnqueue, idbPatchById, refreshSyncBadge } from '../../lib/offline.js';
+import { idbEnqueue, idbPatchById, refreshSyncBadge, mustKeepOnDevice } from '../../lib/offline.js';
 import { navigate } from '../../nav/navigation.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { dueIso, validIso, todayIso } from '../../lib/date-rules.js';
@@ -505,7 +505,7 @@ export async function savePAT() {
       }
     }
   }
-  if (!navigator.onLine) {
+  if (await mustKeepOnDevice()) {
     const existingId = state.editingPATId && state.editingPATId !== '__offline__' ? state.editingPATId : null;
     const manualRef = patGe('pat-ref').dataset.manual === 'true' && !!d.ref_number;
     // A new report saved again updates its queued copy — a second copy would upload as a duplicate report
@@ -555,7 +555,7 @@ export async function completePAT() {
   // The number is chosen now, from those really used; offline it is chosen when the report uploads
   if (!typed) {
     refEl.value = ''; patCurrentBaseRef = '';
-    if (navigator.onLine) {
+    if (!(await mustKeepOnDevice())) {
       showOverlay('Issuing certificate…');   // also stops a second tap issuing the report twice
       try {
         const { ref: r, baseRef: b } = await buildCertRefSeq(d.property_address, (patGv('pat-postcode') || '').trim(), 'pat');
@@ -582,7 +582,7 @@ export async function completePAT() {
     toast(typed ? `Certificate queued offline: ${refNum} — will sync when online` : 'Saved offline — the certificate gets its number when it uploads', 'success', 6000);
     return;
   }
-  if (!navigator.onLine) { toast('Saved offline as a draft. Press Complete again when you have signal.', 'info', 6000); return; }
+  if (await mustKeepOnDevice()) { toast('Saved offline as a draft. Press Complete again when you have signal.', 'info', 6000); return; }
   showOverlay('Issuing certificate…');
   const { error } = await sb.from('pat_reports').update({ status: 'completed', ref_number: refNum, base_ref: patCurrentBaseRef || refNum, completed_at: new Date().toISOString() }).eq('id', state.editingPATId);
   hideOverlay();
