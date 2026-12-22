@@ -12,6 +12,7 @@ import { fireBuildCertHTML, GRADE_TEXT, COM_COMMISSIONING_ITEMS, ACCEPT_DOCS } f
 import { paginateWhenReady } from '../_core/paginate.js';
 import { fitBadgesForPdf } from '../_core/badges.js';
 import { tryPremiumPdf, saveOrSharePdf, blobToBase64 } from '../_core/premiumPdf.js';
+import { askTemplateChoice } from '../_core/templateChoice.js';
 
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
 import { idbEnqueue, refreshSyncBadge, mustKeepOnDevice } from '../../lib/offline.js';
@@ -35,6 +36,18 @@ const CERT_TYPES = [
   { id:'FA.3', label:'FA.3 — Installation/Commissioning Certificate', sub:'New fire alarm in non-domestic premises — BS 5839-1. Design, installation, commissioning and acceptance certificates', domestic:false },
   { id:'FA.4', label:'FA.4 — Inspection & Servicing Report', sub:'Inspection and servicing of a fire alarm in non-domestic premises — BS 5839-1', domestic:false },
 ];
+
+// The newest layout of each fire type. Only FA.3 has a newer one so far: separate Design, Installation, Commissioning and Acceptance certificates.
+// A certificate keeps the layout it was issued with (formV; none means the first layout), so an old one still prints as it was issued.
+// Edit asks whether to move an older certificate to the newest layout or keep it as it is (clerical corrections only).
+// When a new layout is made: add it here, keep the old one in pdf.js, and stamp new certificates with its number.
+const NEWEST_LAYOUT = { 'FA.3': { formV: 2, what: 'it has separate Design, Installation, Commissioning and Acceptance certificates' } };
+// What can decide the category of a new FA.3 system (the old layout asked whether the category matched the risk assessment)
+const V2_CATEGORY_BASIS = ['Fire risk assessment','Fire strategy','Client or insurer requirement','Building control'];
+function _hasNewerLayout(d) {
+  var n = d && NEWEST_LAYOUT[d.certType];
+  return !!n && (Number(d.formV) || 1) < n.formV;
+}
 
 const PREMISES_TYPES = ['House','Flat / Apartment','HMO','Bedsit','Bungalow','Commercial Office','Retail / Shop','Care Home','School / College','Warehouse','Hotel','Restaurant / Café','Block of flats — communal areas','Factory / industrial','Hospital / healthcare','Place of worship / community hall','Mixed use','Sheltered / supported housing','Other'];
 const DETECTOR_TYPES = ['Smoke (optical)','Smoke (ionisation)','Heat','CO (carbon monoxide)','Multi-sensor','Sounder / base','Call point','Beam detector','Sprinkler flow switch','Other'];
@@ -221,7 +234,8 @@ function _fireUpgradeOld(d) {
   return d;
 }
 
-export function startNewFire() {
+// A blank certificate in the wizard (the type is chosen next)
+function _initFire() {
   _fireDirty = false;
   var _prevSaved = null;
   try {
@@ -315,6 +329,10 @@ export function startNewFire() {
     ref: '', baseRef: '',
     _visited: {}
   };
+}
+
+export function startNewFire() {
+  _initFire();
   navigate('fire-new');
 }
 
@@ -359,6 +377,9 @@ export function fireRenderStep() {
   }
   if (pbarEl) pbarEl.style.width = Math.round(s / (STEPS.length - 1) * 100) + '%';
   var html = '';
+  if (_w._moveToNew && s !== STEPS.length - 1) {
+    html += `<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:8px 11px;margin-bottom:12px;display:flex;gap:7px;align-items:flex-start"><i class="fa-solid fa-arrows-rotate" style="color:#ea580c;font-size:13px;margin-top:1px;flex-shrink:0"></i><span style="font-size:12px;color:#9a3412;line-height:1.5"><strong>Moving this certificate to the new template.</strong> Some questions are new, so go through each step, then press Issue Certificate. Nothing is saved until you do.</span></div>`;
+  }
 
   // ── Step 0: Certificate type ──────────────────────────────────────────────
   if (s === 0) {
@@ -545,7 +566,7 @@ export function fireRenderStep() {
       html += `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)"><div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Monitoring &amp; Site Records</div></div>`;
       if (_isV2()) {
         html += `<div class="wiz-field"><label>What decided the category?</label><div class="chip-row">`;
-        ['Fire risk assessment','Fire strategy','Client or insurer requirement','Building control'].forEach(function(v){ html += `<button class="chip${_w.sysCategoryRiskAssessment===v?' on':''}" onclick="firePick('sysCategoryRiskAssessment','${esc(v)}')">${esc(v)}</button>`; });
+        V2_CATEGORY_BASIS.forEach(function(v){ html += `<button class="chip${_w.sysCategoryRiskAssessment===v?' on':''}" onclick="firePick('sysCategoryRiskAssessment','${esc(v)}')">${esc(v)}</button>`; });
         html += `</div></div>`;
       } else {
         html += `<div class="wiz-field"><label>System category confirmed matches risk assessment?</label><div class="chip-row">`;
@@ -969,7 +990,7 @@ export function fireRenderStep() {
     html += `<div><span style="color:var(--muted);font-size:12px">${_isV2() ? 'First service due' : 'Next inspection'}</span><br>${esc(_w.nextInspDate||'—')}</div>`;
     html += `</div></div>`;
     if (_w._editId) {
-      html += `<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:8px 11px;margin-bottom:12px;display:flex;gap:7px;align-items:flex-start"><i class="fa-solid fa-pen-to-square" style="color:#ea580c;font-size:13px;margin-top:1px;flex-shrink:0"></i><span style="font-size:12px;color:#9a3412;line-height:1.5"><strong>You are editing an existing certificate.</strong> All details above will replace the original. Use Back to check each step before re-issuing.</span></div>`;
+      html += `<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:8px 11px;margin-bottom:12px;display:flex;gap:7px;align-items:flex-start"><i class="fa-solid fa-pen-to-square" style="color:#ea580c;font-size:13px;margin-top:1px;flex-shrink:0"></i><span style="font-size:12px;color:#9a3412;line-height:1.5"><strong>You are editing an existing certificate.</strong> All details above will replace the original.${_w._moveToNew ? ' It will be saved on the new template and print in the new layout.' : ''} Use Back to check each step before re-issuing.</span></div>`;
     }
     var autoTo = (_w.clientEmail||'').trim() || getSetting('email_fallback', '');
     if (!_w._editId && autoTo) {
@@ -1685,9 +1706,13 @@ export async function fireSave() {
       _w.step = 10; fireRenderStep(); return;
     }
   }
+  if (_isV2() && !(_w.areasProtected||'').trim()) {   // the new layout prints it, so a certificate moved to it must have it too
+    toast('Say which areas the system protects — go back to the System step', 'error');
+    _w.step = 4; fireRenderStep(); return;
+  }
   if (await mustKeepOnDevice()) {
     var _ofRec = Object.assign({}, _w, { savedAt: new Date().toISOString() });
-    delete _ofRec._editId; delete _ofRec.step;
+    delete _ofRec._editId; delete _ofRec.step; delete _ofRec._moveToNew;
     if (!isEdit) { _ofRec.ref = ''; _ofRec.baseRef = ''; }   // numbered when it uploads
     var _ofAddr = [_w.premAddr1, _w.premAddr2, _w.premAddr3, _w.premPostcode].filter(Boolean).join(', ');
     var _ofRow = { ref_number: null, base_ref: null, cert_type: _ofRec.certType || null, premises_address: _ofAddr || null, test_date: _ofRec.testDate || null, outcome: _ofRec.outcome || null, updated_at: new Date().toISOString(), data: _ofRec };
@@ -1724,7 +1749,7 @@ export async function fireSave() {
     finally { hideOverlay(); }
   }
   var rec = Object.assign({}, _w, { savedAt: new Date().toISOString() });
-  delete rec._editId; delete rec.step;
+  delete rec._editId; delete rec.step; delete rec._moveToNew;
   if (isEdit) {
     rec.updatedBy = (state.currentUser && state.currentUser.id) ? state.currentUser.id : null;
     rec.updatedAt = new Date().toISOString();
@@ -2231,13 +2256,48 @@ export function fireEmailCertIdx(idx) {
 export function fireEditCert(recStr) {
   var r;
   try { r = typeof recStr === 'string' ? JSON.parse(recStr) : recStr; } catch(e) { return; }
-  var d = _fireUpgradeOld(r.data || r);
-  Object.assign(_w, d);
-  if (d.formV === undefined) delete _w.formV;   // an older certificate keeps the layout it was issued with
+  if (!r) return;
+  var data = r.data || r;
+  if (!_hasNewerLayout(data)) { _fireOpenForEdit(r, false); return; }
+  // Issued on an older layout while a newer one exists: ask which one to edit it on
+  askTemplateChoice({ ref: r.ref_number || data.ref || '', newDetail: NEWEST_LAYOUT[data.certType].what })
+    .then(function(choice) { if (choice) _fireOpenForEdit(r, choice === 'new'); });
+}
+
+// Opens a saved certificate in the wizard: on the layout it was issued with, or (toNew) moved to the newest layout of its type
+function _fireOpenForEdit(r, toNew) {
+  var d = _fireUpgradeOld(JSON.parse(JSON.stringify(r.data || r)));   // a copy, so editing never changes the list on screen
+  if (toNew) {
+    _initFire();   // a fresh start: nothing left over from another certificate can come in
+    _w._savedDraft = null;
+    Object.assign(_w, d);
+    _moveToNewLayout();
+  } else {
+    Object.keys(_w).forEach(function(k) { delete _w[k]; });   // exactly this certificate: answers from one opened earlier must not be saved into it
+    Object.assign(_w, d);
+    if (d.formV === undefined) delete _w.formV;   // an older certificate keeps the layout it was issued with
+    _w.step = STEPS.length - 1;
+  }
   _w._editId = r.id || d.id || null;
-  _w.step = STEPS.length - 1;
   _fireDirty = false;
   navigate('fire-new');
+}
+
+// Moves the certificate in the wizard to the newest layout of its type. Answers that mean something different there are cleared, so an
+// old answer is never printed under a new question; everything else carries over. It opens on the System step, where the new questions start.
+function _moveToNewLayout() {
+  var n = NEWEST_LAYOUT[_w.certType]; if (!n) return;
+  _w.formV = n.formV;
+  _w._moveToNew = true;
+  if (V2_CATEGORY_BASIS.indexOf(_w.sysCategoryRiskAssessment) < 0) _w.sysCategoryRiskAssessment = '';
+  // The old schedule was a servicing list. An answer stays only where the item reads exactly the same on the new checklist.
+  var was = {}, same = {}, kept = {};
+  COM_SCHEDULE_ITEMS.forEach(function(sec) { sec[1].forEach(function(it) { was[it[0]] = it[1]; }); });
+  COM_COMMISSIONING_ITEMS.forEach(function(sec) { sec[1].forEach(function(it) { if (was[it[0]] === it[1]) same[it[0]] = true; }); });
+  Object.keys(_w.scheduleItems || {}).forEach(function(k) { if (same[k] && _w.scheduleItems[k]) kept[k] = _w.scheduleItems[k]; });
+  _w.scheduleItems = kept;
+  _w._visited = {};
+  _w.step = STEPS.indexOf('system');
 }
 
 export function fireDeleteCert(id) {

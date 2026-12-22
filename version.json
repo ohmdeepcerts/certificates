@@ -1,8 +1,10 @@
 {
-  "v": "2.4.91",
-  "build": 273,
-  "new": 3,
+  "v": "2.4.92",
+  "build": 274,
+  "new": 2,
   "changes": [
+    "New: When you press Edit on a fire alarm certificate that was issued on an earlier template, the app now asks how you want to edit it. Choose the new template to bring it up to date: it keeps its number, you answer the new questions, and it then prints in the new layout. Choose the same template for clerical corrections only: it keeps the layout it was issued with and prints exactly as before.",
+    "Fixed: Editing a fire alarm certificate could add answers from another certificate you had opened earlier. Each certificate now opens with only its own answers.",
     "Improved: The suggestion lists on a fire alarm certificate (panel make, panel model, detector location and detector model) now appear much faster the first time you click in one of those boxes. The suggestions are the same.",
     "Improved: The suggestion lists for appliance location, make and model on a gas certificate now appear faster the first time you click in one of those boxes. The suggestions are the same.",
     "Improved: If an EL or Fire Alarm certificate is corrected behind the scenes by the office, the change now shows in everyone's lists straight away.",
