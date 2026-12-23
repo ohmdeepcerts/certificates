@@ -1,8 +1,11 @@
 {
-  "v": "2.4.92",
-  "build": 274,
-  "new": 2,
+  "v": "2.4.93",
+  "build": 275,
+  "new": 3,
   "changes": [
+    "New: AOV Certificates for smoke ventilation systems. You can now issue an Installation, Commissioning and Acceptance certificate, an Inspection, Test and Service certificate, or a Condition Report, in the same design as the Fire Alarm and Emergency Lighting certificates. They have their own list with search, Edit, Delete and the Recycle Bin. The Dashboard search and the Compliance page include them, and an AOV certificate can be saved on the device when there is no signal.",
+    "New: A new AOV Panel tab in Settings holds your company name, engineer name and position, scheme badge and number, logo, signature, test instruments and a switch for the automatic email. Until you save your own details, it starts from your Fire Alarm and Emergency Lighting details.",
+    "New: An AOV certificate is emailed to the client as soon as it is issued, with your copy addresses added. You can switch this off in Settings, AOV Panel. The Email button on the list always works.",
     "New: When you press Edit on a fire alarm certificate that was issued on an earlier template, the app now asks how you want to edit it. Choose the new template to bring it up to date: it keeps its number, you answer the new questions, and it then prints in the new layout. Choose the same template for clerical corrections only: it keeps the layout it was issued with and prints exactly as before.",
     "Fixed: Editing a fire alarm certificate could add answers from another certificate you had opened earlier. Each certificate now opens with only its own answers.",
     "Improved: The suggestion lists on a fire alarm certificate (panel make, panel model, detector location and detector model) now appear much faster the first time you click in one of those boxes. The suggestions are the same.",

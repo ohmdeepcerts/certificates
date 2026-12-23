@@ -10,7 +10,7 @@ export function hasSignIn() {
 // The list of each kind of certificate is saved on the device (saved-copy.js). A save, a delete or a restore made
 // from this device changes what the server holds, so a list opened afterwards has to wait for the server instead
 // of showing the saved copy first. The time of the last such change is noted here, per saved list.
-export const SAVED_LISTS = { gas_certs: '_cache_gas_history', pat_reports: '_cache_pat_history', el_certs: '_cache_el_history', fire_certs: '_cache_fire_history' };
+export const SAVED_LISTS = { gas_certs: '_cache_gas_history', pat_reports: '_cache_pat_history', el_certs: '_cache_el_history', fire_certs: '_cache_fire_history', aov_certs: '_cache_aov_history' };
 const _written = {};
 
 function _noteWrite(key) {

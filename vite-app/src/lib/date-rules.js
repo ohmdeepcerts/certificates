@@ -58,6 +58,7 @@ export const LABELS = {
   pat: { date: 'TEST DATE', next: 'NEXT TEST DUE', dateTitle: 'Test date', nextTitle: 'Next test due', dateHint: 'The day the appliances were tested.' },
   el: { date: 'TEST DATE', next: 'NEXT TEST DUE', dateTitle: 'Test date', nextTitle: 'Next test due', dateHint: 'The day the system was tested.' },
   fire: { date: 'TEST / VISIT DATE', next: 'NEXT INSPECTION DUE', dateTitle: 'Test / visit date', nextTitle: 'Next inspection due', dateHint: 'The day of the test or visit.' },
+  aov: { date: 'VISIT DATE', next: 'NEXT SERVICE DUE', dateTitle: 'Visit date', nextTitle: 'Next service due', dateHint: 'The day of the commissioning, test or service visit.' },
 };
 
 // ── The rules ────────────────────────────────────────────────

@@ -61,7 +61,7 @@ export function switchAuditTab(tab) {
 }
 
 const _TH = 'text-align:left;padding:8px;color:var(--muted);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px';
-const _TYPE_LABEL = { pat: 'PAT', gas: 'Gas', el: 'EL', fire: 'Fire' };
+const _TYPE_LABEL = { pat: 'PAT', gas: 'Gas', el: 'EL', fire: 'Fire', aov: 'AOV' };
 
 function _auditTable(headings, rows) {
   return `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">

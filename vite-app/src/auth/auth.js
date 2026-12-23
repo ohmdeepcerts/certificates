@@ -301,12 +301,13 @@ function _askNewPassword() {
 }
 
 function _goHome() {
-  const { hasFull, hasPAT, hasGas, hasEL, hasFire } = _rolePerms(state.currentProfile.role ?? 'engineer');
+  const { hasFull, hasPAT, hasGas, hasEL, hasFire, hasAOV } = _rolePerms(state.currentProfile.role ?? 'engineer');
   if (!hasFull) {
     if (hasPAT) navigate('pat-history');
     else if (hasGas) navigate('gas-history');
     else if (hasEL) navigate('el-history');
     else if (hasFire) navigate('fire-history');
+    else if (hasAOV) navigate('aov-history');
     else navigate('settings');
   } else {
     navigate('dashboard');

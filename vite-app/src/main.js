@@ -57,16 +57,18 @@ function _initGasForm() {
 // Lazy-load cert modules so they register their own window globals
 async function _loadCertGlobals() {
   prepareCertFonts();
-  const [pat, gas, el, fire] = await Promise.all([
+  const [pat, gas, el, fire, aov] = await Promise.all([
     import('./certs/pat/form.js'),
     import('./certs/gas/cp12.js'),
     import('./certs/el/wizard.js'),
     import('./certs/fire/wizard.js'),
+    import('./certs/aov/wizard.js'),
   ]);
   Object.assign(window, pat);
   Object.assign(window, gas);
   Object.assign(window, el);
   Object.assign(window, fire);
+  Object.assign(window, aov);
   const [gasWiz, patWiz, gasPdf, gasPrev, gasHist, dir, eng, settings, patEmail, patPdf, patHist, patScan, gasSig, staff, audit, csv, dash] = await Promise.all([
     import('./certs/gas/wizard.js'),
     import('./certs/pat/wizard.js'),

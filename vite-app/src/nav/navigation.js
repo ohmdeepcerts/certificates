@@ -32,12 +32,13 @@ export function leaveWithoutSaving() {
 // ── Route guard ────────────────────────────────────────────────────────────
 export function canNavigate(view) {
   if (!state.currentProfile) return true;
-  const { hasFull, hasPAT, hasGas, hasEL, hasFire } = _rolePerms(state.currentProfile.role ?? 'engineer');
+  const { hasFull, hasPAT, hasGas, hasEL, hasFire, hasAOV } = _rolePerms(state.currentProfile.role ?? 'engineer');
   if (view === 'settings') return hasFull;
   if (['pat-new', 'pat-history'].includes(view)) return hasPAT;
   if (['gas-new', 'gas-history'].includes(view)) return hasGas;
   if (['el-new', 'el-history'].includes(view)) return hasEL;
   if (['fire-new', 'fire-history'].includes(view)) return hasFire;
+  if (['aov-new', 'aov-history'].includes(view)) return hasAOV;
   return hasFull;
 }
 
@@ -51,6 +52,7 @@ export function _rolePerms(role) {
     hasGas:  isFull || perm.includes('gas'),
     hasEL:   isFull || perm.includes('el'),
     hasFire: isFull || perm.includes('fire'),
+    hasAOV:  isFull || perm.includes('aov'),
   };
 }
 
@@ -74,6 +76,10 @@ export function navigate(view) {
   if (state.fireDirty && state.currentView === 'fire-new' && view !== 'fire-new') {
     if (!confirm('You have unsaved Fire cert changes. Leave without saving?')) return;
     state.fireDirty = false;
+  }
+  if (state.aovDirty && state.currentView === 'aov-new' && view !== 'aov-new') {
+    if (!confirm('You have unsaved AOV cert changes. Leave without saving?')) return;
+    state.aovDirty = false;
   }
   _doNavigate(view);
 }
@@ -116,6 +122,12 @@ export function _doNavigate(view) {
     import('../certs/fire/wizard.js').then(m => {
       if (view === 'fire-new') m.fireRenderStep();
       else if (view === 'fire-history') m.loadFireHistory();
+    });
+  }
+  if (view === 'aov-history' || view === 'aov-new') {
+    import('../certs/aov/wizard.js').then(m => {
+      if (view === 'aov-new') m.aovRenderStep();
+      else if (view === 'aov-history') m.loadAovHistory();
     });
   }
   if (view === 'settings')   loadSettingsUI();

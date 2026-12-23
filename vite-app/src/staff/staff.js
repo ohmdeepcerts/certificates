@@ -19,6 +19,7 @@ function _staffRolePerms(role, perm) {
     hasGas:  isFull || (perm || '').includes('gas'),
     hasEL:   isFull || (perm || '').includes('el'),
     hasFire: isFull || (perm || '').includes('fire'),
+    hasAOV:  isFull || (perm || '').includes('aov'),
   };
 }
 
@@ -48,6 +49,7 @@ export function showAddStaffModal() {
   document.getElementById('add-perm-gas').checked  = false;
   document.getElementById('add-perm-el').checked   = false;
   document.getElementById('add-perm-fire').checked = false;
+  document.getElementById('add-perm-aov').checked = false;
   document.getElementById('add-staff-access-row').style.display = '';
   document.getElementById('add-staff-pw').value    = '';
   document.getElementById('add-staff-error').textContent = '';
@@ -109,7 +111,7 @@ export function renderStaffList(staff, authMap = {}) {
     const unconfirmedBadge = (!emailConfirmed && !isMe)
       ? `<span style="font-size:11px;font-weight:600;color:#b45309;background:#fef3c7;border:1px solid #f59e0b;border-radius:5px;padding:2px 7px;white-space:nowrap">⚠️ Email not confirmed</span><button class="btn btn-sm btn-primary" style="font-size:11px;padding:3px 10px" data-name="${patEsc(name)}" onclick="confirmStaffEmail('${s.id}',this.dataset.name)">✓ Confirm Email</button>`
       : '';
-    const { isAdmin: sa, hasFull: sf, hasPAT: sp, hasGas: sg, hasEL: se, hasFire: sfr } = _staffRolePerms(role, perm);
+    const { isAdmin: sa, hasFull: sf, hasPAT: sp, hasGas: sg, hasEL: se, hasFire: sfr, hasAOV: sav } = _staffRolePerms(role, perm);
     const chip = (key, label, on) => `<button type="button" class="perm-chip${on ? ' perm-chip-on' : ''}" data-key="${key}" onclick="setStaffPerm('${s.id}','${key}',this)">${label}</button>`;
     const permsHTML = isMe
       ? `<span style="font-size:11px;font-weight:600;color:var(--muted);padding:3px 8px;border:1px solid var(--border);border-radius:6px">${sa ? 'Admin' : sf ? 'Full Access' : 'Staff'}</span>`
@@ -118,6 +120,7 @@ export function renderStaffList(staff, authMap = {}) {
            ${chip('gas',  '🔥 Gas',  sg  && !sf)}
            ${chip('el',   '💡 EL',   se  && !sf)}
            ${chip('fire', '🔴 Fire', sfr && !sf)}
+           ${chip('aov',  '🌀 AOV',  sav && !sf)}
            ${chip('full', 'Full', sf && !sa)}
            ${chip('admin', 'Admin', sa)}
          </div>`;
@@ -145,6 +148,7 @@ export async function doAddStaff() {
     if (document.getElementById('add-perm-gas').checked)  perms.push('gas');
     if (document.getElementById('add-perm-el').checked)   perms.push('el');
     if (document.getElementById('add-perm-fire').checked) perms.push('fire');
+    if (document.getElementById('add-perm-aov').checked)  perms.push('aov');
   }
   const permissions = perms.join(',');
   const errEl = document.getElementById('add-staff-error');
@@ -195,7 +199,8 @@ export async function setStaffPerm(userId, key, btn) {
     const gas  = key === 'gas'  ? nowOn : cur['gas'];
     const el   = key === 'el'   ? nowOn : cur['el'];
     const fire = key === 'fire' ? nowOn : cur['fire'];
-    const p = []; if (pat) p.push('pat'); if (gas) p.push('gas'); if (el) p.push('el'); if (fire) p.push('fire');
+    const aov  = key === 'aov'  ? nowOn : cur['aov'];
+    const p = []; if (pat) p.push('pat'); if (gas) p.push('gas'); if (el) p.push('el'); if (fire) p.push('fire'); if (aov) p.push('aov');
     newRole = 'engineer'; newPerms = p.join(',');
   }
   const { error } = await sb.from('profiles').update({ role: newRole, permissions: newPerms }).eq('id', userId);
@@ -278,6 +283,8 @@ export function approveRequest(requestId, name, email) {
     if (pg) pg.checked = ps.includes('gas');
     if (pl) pl.checked = ps.includes('el');
     if (pf) pf.checked = ps.includes('fire');
+    const pa = document.getElementById('add-perm-aov');
+    if (pa) pa.checked = ps.includes('aov');
   }
   document.getElementById('add-staff-pw').value    = '';
   document.getElementById('add-staff-error').textContent = '';

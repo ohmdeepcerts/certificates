@@ -32,16 +32,18 @@ export async function loadRecycleBin() {
       gone(sb.from('pat_reports').select('id,ref_number,status,test_date,property_address,deleted_at,deleted_by')),
       gone(sb.from('gas_certs').select('id,ref_number,status,cert_date,install_address,deleted_at,deleted_by')),
       gone(sb.from('el_certs').select('id,ref_number,premises_name,test_date,deleted_at,deleted_by,created_at')),
-      gone(sb.from('fire_certs').select('id,ref_number,premises_address,cert_type,outcome,test_date,deleted_at,deleted_by'))
+      gone(sb.from('fire_certs').select('id,ref_number,premises_address,cert_type,outcome,test_date,deleted_at,deleted_by')),
+      gone(sb.from('aov_certs').select('id,ref_number,premises_address,cert_type,outcome,test_date,deleted_at,deleted_by'))
     ]);
     // Say so when a list could not be read, rather than showing a bin that looks emptier than it is
-    const failed = results.map((r, n) => r.error ? ['PAT', 'Gas', 'EL', 'Fire alarm'][n] + ' (' + r.error.message + ')' : null).filter(Boolean);
-    const [{ data: pats }, { data: gases }, { data: els }, { data: fires }] = results;
+    const failed = results.map((r, n) => r.error ? ['PAT', 'Gas', 'EL', 'Fire alarm', 'AOV'][n] + ' (' + r.error.message + ')' : null).filter(Boolean);
+    const [{ data: pats }, { data: gases }, { data: els }, { data: fires }, { data: aovs }] = results;
     const items = [
       ...(pats || []).map(r => ({ tbl: 'pat_reports', type: 'PAT', id: r.id, label: r.ref_number || '(no number)', sub: [firstLine(r.property_address), when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
       ...(gases || []).map(r => ({ tbl: 'gas_certs', type: 'Gas CP12', id: r.id, label: r.ref_number || firstLine(r.install_address).slice(0, 40) || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? firstLine(r.install_address) : '', when(r.cert_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
       ...(els || []).map(r => ({ tbl: 'el_certs', type: 'EL', id: r.id, label: r.ref_number || r.premises_name || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? r.premises_name : '', when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
-      ...(fires || []).map(r => ({ tbl: 'fire_certs', type: 'Fire Alarm', id: r.id, label: r.ref_number || firstLine(r.premises_address).slice(0, 40) || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? firstLine(r.premises_address) : '', when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by }))
+      ...(fires || []).map(r => ({ tbl: 'fire_certs', type: 'Fire Alarm', id: r.id, label: r.ref_number || firstLine(r.premises_address).slice(0, 40) || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? firstLine(r.premises_address) : '', when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
+      ...(aovs || []).map(r => ({ tbl: 'aov_certs', type: 'AOV', id: r.id, label: r.ref_number || firstLine(r.premises_address).slice(0, 40) || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? firstLine(r.premises_address) : '', when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by }))
     ].sort((a, b) => new Date(b.deleted_at) - new Date(a.deleted_at));
     _binItems = items;
 
@@ -100,7 +102,7 @@ export function recycleBinPurgeAll() {
   const shown = _binItems.slice();   // the items on screen; never anything hidden from the list
   confirm2('Delete All', `Permanently delete the ${shown.length} item${shown.length === 1 ? '' : 's'} listed here? This cannot be undone.`, async () => {
     const errs = [];
-    for (const tbl of ['pat_reports', 'gas_certs', 'el_certs', 'fire_certs']) {
+    for (const tbl of ['pat_reports', 'gas_certs', 'el_certs', 'fire_certs', 'aov_certs']) {
       const ids = shown.filter(i => i.tbl === tbl).map(i => i.id);
       if (!ids.length) continue;
       const { data, error } = await sb.from(tbl).delete().in('id', ids).select('id');
@@ -188,11 +190,12 @@ export async function globalSearch(q) {
     const esc = s => (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const rows = [];
     try {
-      const [p, g, e, f] = await Promise.all([
+      const [p, g, e, f, a] = await Promise.all([
         sb.from('pat_reports').select('id,ref_number,property_address,status,engineer,test_date').or(`ref_number.ilike.%${q}%,property_address.ilike.%${q}%,landlord_name.ilike.%${q}%`).is('deleted_at', null).limit(6),
         sb.from('gas_certs').select('id,ref_number,install_address,status,engineer,cert_date').or(`ref_number.ilike.%${q}%,install_address.ilike.%${q}%,recipient_email.ilike.%${q}%`).is('deleted_at', null).limit(6),
         sb.from('el_certs').select('id,ref_number,premises_name,outcome,test_date').or(`ref_number.ilike.%${q}%,premises_name.ilike.%${q}%`).is('deleted_at', null).limit(6),
-        sb.from('fire_certs').select('id,ref_number,premises_address,outcome,cert_type').or(`ref_number.ilike.%${q}%,premises_address.ilike.%${q}%`).is('deleted_at', null).limit(6)
+        sb.from('fire_certs').select('id,ref_number,premises_address,outcome,cert_type').or(`ref_number.ilike.%${q}%,premises_address.ilike.%${q}%`).is('deleted_at', null).limit(6),
+        sb.from('aov_certs').select('id,ref_number,premises_address,outcome,cert_type').or(`ref_number.ilike.%${q}%,premises_address.ilike.%${q}%`).is('deleted_at', null).limit(6)
       ]);
       const wkey = r => r.ref_number || '';
       var patSorted = sortByWordStart(p.data||[], r => (r.ref_number||'')+' '+(r.property_address||''), q);
@@ -203,10 +206,12 @@ export async function globalSearch(q) {
       gasSorted.forEach(r => rows.push({ type: 'Gas', label: hlText(r.ref_number||'—', q), sub: hlText((r.install_address||'').substring(0,50), q), status: r.status, action: "navigate('gas-new');loadGasForm('"+r.id+"')" }));
       elSorted.forEach(r  => rows.push({ type: 'EL',  label: hlText(r.ref_number||'—', q), sub: hlText((r.premises_name||'').substring(0,50), q), status: r.outcome, action: "navigate('el-history')" }));
       fireSorted.forEach(r => rows.push({ type: 'FA',  label: hlText(r.ref_number||'—', q), sub: hlText((r.premises_address||'').substring(0,50), q), status: r.outcome, action: "navigate('fire-history')" }));
+      sortByWordStart(a.data||[], r => (r.ref_number||'')+' '+(r.premises_address||''), q)
+        .forEach(r => rows.push({ type: 'AOV', label: hlText(r.ref_number||'—', q), sub: hlText((r.premises_address||'').substring(0,50), q), status: r.outcome, action: "navigate('aov-history')" }));
     } catch (ex) { box.innerHTML = '<div style="padding:12px 16px;color:var(--muted);font-size:13px">' + (navigator.onLine ? 'Search error' : 'Search needs a signal') + '</div>'; return; }
     if (!rows.length) { box.innerHTML = '<div style="padding:12px 16px;color:var(--muted);font-size:13px">No results for "' + esc(q) + '"</div>'; return; }
-    const typeColor = { PAT: '#dbeafe', Gas: '#fef3c7', EL: '#ede9fe', FA: '#dcfce7' };
-    const typeText  = { PAT: '#1e40af', Gas: '#92400e', EL: '#5b21b6', FA: '#166534' };
+    const typeColor = { PAT: '#dbeafe', Gas: '#fef3c7', EL: '#ede9fe', FA: '#dcfce7', AOV: '#cffafe' };
+    const typeText  = { PAT: '#1e40af', Gas: '#92400e', EL: '#5b21b6', FA: '#166534', AOV: '#155e75' };
     box.innerHTML = rows.map(r => '<div onclick="'+r.action+';document.getElementById(\'gs-results\').hidden=true;document.getElementById(\'global-search\').value=\'\'" style="display:flex;align-items:center;gap:10px;padding:10px 16px;cursor:pointer;border-bottom:1px solid var(--border);transition:background .15s" onmouseover="this.style.background=\'var(--surface2)\'" onmouseout="this.style.background=\'\'"><span style="background:'+(typeColor[r.type]||'#f3f4f6')+';color:'+(typeText[r.type]||'#374151')+';font-size:10px;font-weight:700;padding:2px 7px;border-radius:4px;white-space:nowrap">'+r.type+'</span><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+r.label+'</div><div style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+r.sub+'</div></div><span style="font-size:10px;color:var(--muted)">'+esc(r.status||'')+'</span></div>').join('');
   }, 300);
 }
@@ -220,10 +225,10 @@ let _dashChartTab = 'forecast';
 let _numKeyHandler = null;
 let _dashWired = false;
 let _syncState = { pending: 0, total: 0, syncing: false, failed: 0 };
-const _KINDS = ['pat', 'gas', 'el', 'fire'];
-const _KIND_COLOR = { pat: '#3b82f6', gas: '#10b981', el: '#8b5cf6', fire: '#ef4444' };
-const _KIND_NAME = { pat: 'PAT', gas: 'Gas', el: 'Emergency lighting', fire: 'Fire alarm' };
-const _KIND_SHORT = { pat: 'PAT', gas: 'Gas', el: 'EL', fire: 'Fire' };
+const _KINDS = ['pat', 'gas', 'el', 'fire', 'aov'];
+const _KIND_COLOR = { pat: '#3b82f6', gas: '#10b981', el: '#8b5cf6', fire: '#ef4444', aov: '#0891b2' };
+const _KIND_NAME = { pat: 'PAT', gas: 'Gas', el: 'Emergency lighting', fire: 'Fire alarm', aov: 'AOV' };
+const _KIND_SHORT = { pat: 'PAT', gas: 'Gas', el: 'EL', fire: 'Fire', aov: 'AOV' };
 const _ymParts = ym => String(ym).split('-').map(Number);
 const _monthLong = (y, m) => new Date(y, m - 1, 1).toLocaleString('en-GB', { month: 'long' });
 const _MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -402,7 +407,7 @@ function _forecastSpec(d) {
   const [y0, m0] = _ymParts(f[0].ym), [y1, m1] = _ymParts(f[f.length - 1].ym);
   const rows = []; let y = y0, m = m0;
   while (y < y1 || (y === y1 && m <= m1)) { const ym = y + '-' + String(m).padStart(2, '0'); rows.push({ ym, y, m, ...(byYm[ym] || {}) }); if (++m > 12) { m = 1; y++; } }
-  const tot = r => (r.pat || 0) + (r.gas || 0) + (r.el || 0) + (r.fire || 0);
+  const tot = r => (r.pat || 0) + (r.gas || 0) + (r.el || 0) + (r.fire || 0) + (r.aov || 0);
   const all = rows.reduce((s, r) => s + tot(r), 0);
   const top = [...rows].sort((a, b) => tot(b) - tot(a) || (a.ym < b.ym ? -1 : 1)).slice(0, 2).filter(r => tot(r) > 0).sort((a, b) => (a.ym < b.ym ? -1 : 1));
   let insight = '', lead = 'Coming up.';
@@ -419,14 +424,14 @@ function _forecastSpec(d) {
     title: 'Renewals coming up', sub: `When each certificate's next test or inspection is due, ${span}`, lead, insight, label,
     labels: rows.map(r => r.y === y0 ? _monthShort(r.y, r.m) : `${_monthShort(r.y, r.m)} '${String(r.y).slice(2)}`),
     titles: rows.map(r => `${_monthLong(r.y, r.m)} ${r.y}`),
-    series: { pat: rows.map(r => r.pat || 0), gas: rows.map(r => r.gas || 0), el: rows.map(r => r.el || 0), fire: rows.map(r => r.fire || 0) }
+    series: { pat: rows.map(r => r.pat || 0), gas: rows.map(r => r.gas || 0), el: rows.map(r => r.el || 0), fire: rows.map(r => r.fire || 0), aov: rows.map(r => r.aov || 0) }
   };
 }
 
 function _issuedSpec(d) {
   const m6 = (d.issued_monthly || []).map(r => { const [y, m] = _ymParts(r.ym); return { ...r, y, m }; });
   if (!m6.length) return { title: 'Certificates issued', sub: 'Nothing issued yet.', lead: '', insight: '', label: 'No certificates issued yet.' };
-  const tot = r => (r.pat || 0) + (r.gas || 0) + (r.el || 0) + (r.fire || 0);
+  const tot = r => (r.pat || 0) + (r.gas || 0) + (r.el || 0) + (r.fire || 0) + (r.aov || 0);
   const first = m6[0], cur = m6[m6.length - 1], prev = m6.length > 1 ? m6[m6.length - 2] : null;
   let lead = '', insight = '';
   if (prev) {
@@ -439,7 +444,7 @@ function _issuedSpec(d) {
     label: `Bar chart of certificates issued each month from ${_monthLong(first.y, first.m)} to ${_monthLong(cur.y, cur.m)} ${cur.y}.` + (prev ? ` ${_monthLong(prev.y, prev.m)} has ${tot(prev)}.` : ''),
     labels: m6.map(r => _monthShort(r.y, r.m)),
     titles: m6.map(r => `${_monthLong(r.y, r.m)} ${r.y}`),
-    series: { pat: m6.map(r => r.pat || 0), gas: m6.map(r => r.gas || 0), el: m6.map(r => r.el || 0), fire: m6.map(r => r.fire || 0) }
+    series: { pat: m6.map(r => r.pat || 0), gas: m6.map(r => r.gas || 0), el: m6.map(r => r.el || 0), fire: m6.map(r => r.fire || 0), aov: m6.map(r => r.aov || 0) }
   };
 }
 
@@ -493,7 +498,7 @@ function _renderReminders(d, remOn, remDays) {
   const label = i => {
     const a = _oneLine(i.address).substring(0, 34);
     if (i.type === 'pat') return 'PAT — ' + (i.ref || String(i.id).slice(-6).toUpperCase());
-    return (i.type === 'gas' ? 'Gas CP12 — ' : i.type === 'el' ? 'EL — ' : 'Fire alarm — ') + (a || i.ref || String(i.id).slice(-6).toUpperCase());
+    return (i.type === 'gas' ? 'Gas CP12 — ' : i.type === 'el' ? 'EL — ' : i.type === 'aov' ? 'AOV — ' : 'Fire alarm — ') + (a || i.ref || String(i.id).slice(-6).toUpperCase());
   };
   banner.hidden = false;
   banner.innerHTML = '<strong>🔔 Expiry Reminders</strong> — ' + total + ' certificate' + (total === 1 ? '' : 's') + ' expiring within ' + remDays + ' days:<ul style="margin:8px 0 0;padding-left:20px">'
@@ -532,6 +537,7 @@ export function dashOpenCert(type, id) {
   if (type === 'pat') window.loadPATForm?.(id);
   else if (type === 'gas') { navigate('gas-new'); window.loadGasForm?.(id); }
   else if (type === 'el') navigate('el-history');
+  else if (type === 'aov') navigate('aov-history');
   else navigate('fire-history');
 }
 
@@ -579,7 +585,7 @@ export function filterCompliance() {
   const thisWeek = items.filter(i => !i.overdue && i.daysLeft <= 7).length;
   const thisMonth = items.filter(i => !i.overdue && i.daysLeft > 7 && i.daysLeft <= 30).length;
   const sub = document.getElementById('comp-subtitle');
-  if (sub) sub.textContent = `${_compAll.length} total items across PAT, Gas, EL & Fire · ${_compAll.filter(i => i.overdue).length} overdue`;
+  if (sub) sub.textContent = `${_compAll.length} total items across PAT, Gas, EL, Fire & AOV · ${_compAll.filter(i => i.overdue).length} overdue`;
   const summary = document.getElementById('comp-summary');
   if (summary && items.length) {
     summary.innerHTML = `<span style="color:var(--error);font-weight:600">⚠ ${overdue} overdue</span><span style="color:#92400e;font-weight:600">⏰ ${thisWeek} this week</span><span style="color:var(--muted)">📅 ${thisMonth} this month</span><span style="color:var(--muted);margin-left:auto">${items.length} shown</span>`;
@@ -590,14 +596,15 @@ export function filterCompliance() {
     pat: '<span style="background:#dbeafe;color:#1e40af;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">📋 PAT</span>',
     gas: '<span style="background:#fef3c7;color:#92400e;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">🔥 Gas</span>',
     el: '<span style="background:#ede9fe;color:#5b21b6;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">⚡ EL</span>',
-    fire: '<span style="background:#fee2e2;color:#991b1b;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">🔔 Fire</span>'
+    fire: '<span style="background:#fee2e2;color:#991b1b;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">🔔 Fire</span>',
+    aov: '<span style="background:#cffafe;color:#155e75;font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px">🌀 AOV</span>'
   };
   el.innerHTML = items.map(i => {
     const dStr = i.due.toLocaleDateString('en-GB');
     const urgClass = i.overdue ? 'overdue' : i.daysLeft <= 7 ? 'urgent' : 'due';
     const urgLabel = i.overdue ? `OVERDUE ${Math.abs(i.daysLeft)}d ago` : i.daysLeft === 0 ? 'TODAY' : i.daysLeft === 1 ? 'Tomorrow' : 'Due ' + dStr;
     const meta = i.type === 'pat' ? `${i.label}${i.assetId ? ' · Asset: ' + i.assetId : ''}` : i.certDate ? `Last cert: ${i.certDate}` : i.label || 'Annual Safety Check';
-    const action = i.type === 'pat' ? `<button class="btn btn-primary btn-sm" onclick="loadPATForm('${esc(i.id)}')">Open PAT</button>` : i.type === 'el' ? `<button class="btn btn-primary btn-sm" onclick="startNewEL()">New EL</button>` : i.type === 'fire' ? `<button class="btn btn-primary btn-sm" onclick="startNewFire()">New Fire</button>` : `<button class="btn btn-primary btn-sm" onclick="startNewGas()">New Gas</button>`;
+    const action = i.type === 'pat' ? `<button class="btn btn-primary btn-sm" onclick="loadPATForm('${esc(i.id)}')">Open PAT</button>` : i.type === 'el' ? `<button class="btn btn-primary btn-sm" onclick="startNewEL()">New EL</button>` : i.type === 'fire' ? `<button class="btn btn-primary btn-sm" onclick="startNewFire()">New Fire</button>` : i.type === 'aov' ? `<button class="btn btn-primary btn-sm" onclick="startNewAov()">New AOV</button>` : `<button class="btn btn-primary btn-sm" onclick="startNewGas()">New Gas</button>`;
     return `<div class="cert-row"><div class="cert-row-info"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${badge[i.type] || badge.gas}<span class="cert-ref">${esc(i.ref)}</span><span class="badge badge-${urgClass}">${urgLabel}</span></div><div class="cert-address">${esc(i.address)}</div><div class="cert-meta">${esc(meta)} · Engineer: ${esc(i.engineer)}</div></div>${action}</div>`;
   }).join('');
 }

@@ -7,7 +7,7 @@ import { state } from './state.js';
 import { esc } from './utils.js';
 import { savedWhen } from './saved-copy.js';
 
-const KINDS = { pat_upsert: 'PAT', gas_upsert: 'Gas CP12', el_upsert: 'Emergency Lighting', fire_upsert: 'Fire Alarm' };
+const KINDS = { pat_upsert: 'PAT', gas_upsert: 'Gas CP12', el_upsert: 'Emergency Lighting', fire_upsert: 'Fire Alarm', aov_upsert: 'AOV / Smoke Control' };
 
 function _address(item) {
   const f = item.form || {}, d = f.data || {};

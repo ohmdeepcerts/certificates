@@ -4,6 +4,10 @@ import { toast, showOverlay, hideOverlay } from '../lib/utils.js';
 import { getSetting, upsertSetting, loadAppSettings, keepSetting } from '../lib/settings.js';
 import { sendBrevoEmail } from '../lib/brevo.js';
 import { logAppEvent } from '../audit/audit.js';
+import { AOV_TEXT_KEYS, AOV_IMAGE_KEYS, aovSetting, aovAutoEmailOn } from '../lib/aov-settings.js';
+
+// The AOV settings boxes are id="s-aov-…" with the key's underscores as dashes (client_email_default → client-email-default)
+const aovBox = key => document.getElementById('s-aov-' + key.replace(/_/g, '-'));
 
 // ── Email method toggle ────────────────────────────────────────────────────
 export function toggleEmailMethod() {
@@ -225,6 +229,17 @@ export function loadSettingsUI() {
     const d = getSetting(key, '');
     if (d) { const el = document.getElementById(previewId); if (el) el.innerHTML = `<img src="${d}" style="max-height:70px;object-fit:contain">`; }
   });
+  // AOV: its own saved value, or (until the page is saved once) the Fire Alarm / Emergency Lighting one
+  AOV_TEXT_KEYS.forEach(key => { const b = aovBox(key); if (b) b.value = aovSetting(key); });
+  document.getElementById('s-aov-ref-prefix').value = getSetting('aov_ref_prefix', 'AOV');
+  document.getElementById('s-aov-ref-start').value  = getSetting('aov_ref_start', '1001');
+  document.getElementById('s-aov-auto-email').checked = aovAutoEmailOn();
+  [['logo_data', 'pr-aov-logo'], ['body_logo_data', 'pr-aov-body-logo'], ['engg_sig_data', 'pr-aov-sig']].forEach(([key, previewId]) => {
+    const d = aovSetting(key);
+    const el = document.getElementById(previewId);
+    if (el) el.innerHTML = d ? `<img src="${d}" style="max-height:70px;object-fit:contain">` : '<span style="font-size:12px;color:var(--muted)">No Image</span>';
+  });
+  updateRefPreview();
   // Email
   document.getElementById('s-email-method').value     = getSetting('email_method', 'script');
   toggleEmailMethod();
@@ -315,6 +330,10 @@ export async function saveSettings() {
     ['fire_co_website',   document.getElementById('s-fire-co-website').value],
     ['fa_ref_prefix',     (document.getElementById('s-fire-ref-prefix').value || 'FA').toUpperCase()],
     ['fa_ref_start',      document.getElementById('s-fire-ref-start').value || '1001'],
+    ...AOV_TEXT_KEYS.map(key => ['aov_' + key, aovBox(key).value]),
+    ['aov_ref_prefix',    (document.getElementById('s-aov-ref-prefix').value || 'AOV').toUpperCase()],
+    ['aov_ref_start',     document.getElementById('s-aov-ref-start').value || '1001'],
+    ['aov_auto_email',    document.getElementById('s-aov-auto-email').checked ? 'on' : 'off'],
     ['gas_co_name',       document.getElementById('s-gas-co-name').value],
     ['gas_default_engineer', document.getElementById('s-gas-engineer').value],
     ['gas_co_address',    document.getElementById('s-gas-co-address').value],
@@ -412,10 +431,14 @@ export function updateRefPreview() {
   const pStart  = parseInt((document.getElementById('s-pat-ref-start') || {}).value) || 1;
   const fPrefix = ((document.getElementById('s-fire-ref-prefix') || {}).value || 'FA').toUpperCase();
   const fStart  = parseInt((document.getElementById('s-fire-ref-start') || {}).value) || 1001;
+  const aPrefix = ((document.getElementById('s-aov-ref-prefix') || {}).value || 'AOV').toUpperCase();
+  const aStart  = parseInt((document.getElementById('s-aov-ref-start') || {}).value) || 1001;
   const yy = String(new Date().getFullYear()).slice(-2);
   const gEl = document.getElementById('gas-ref-eg');
   const pEl = document.getElementById('pat-ref-eg');
   const fEl = document.getElementById('fire-ref-eg');
+  const aEl = document.getElementById('aov-ref-eg');
+  if (aEl) aEl.textContent = `${aPrefix}${aStart}${yy}36 / 5 EXAMPLE RD`;
   if (gEl) gEl.textContent = `${gPrefix}${gStart}${yy}36 / 5 EXAMPLE RD`;
   if (pEl) pEl.textContent = `${pPrefix}${pStart}${yy}44 / 1 MARINA POINT`;
   if (fEl) fEl.textContent = `${fPrefix}${fStart}${yy}36 / 5 EXAMPLE RD`;

@@ -149,7 +149,7 @@ let _uploadingId = null;
 // The queued certificate being sent right now, if any
 export function uploadingId() { return _uploadingId; }
 
-const _TABLES = { pat_upsert: 'pat_reports', el_upsert: 'el_certs', gas_upsert: 'gas_certs', fire_upsert: 'fire_certs' };
+const _TABLES = { pat_upsert: 'pat_reports', el_upsert: 'el_certs', gas_upsert: 'gas_certs', fire_upsert: 'fire_certs', aov_upsert: 'aov_certs' };
 
 // supabase-js does not throw on a refused write — it returns { error } — and a write blocked by
 // row-level security can change nothing without any error. Only a returned row counts as saved.
@@ -190,14 +190,14 @@ async function _upload(item) {
   const newId = id ? null : item.newId ?? crypto.randomUUID?.();
   if (newId && !item.newId) await idbPatchById(item.localId, { newId });
 
-  // EL and fire certificates are issued as they are saved, so a new one is numbered here
-  if (isNew && (item.type === 'el_upsert' || item.type === 'fire_upsert')) {
+  // EL, fire and AOV certificates are issued as they are saved, so a new one is numbered here
+  if (isNew && (item.type === 'el_upsert' || item.type === 'fire_upsert' || item.type === 'aov_upsert')) {
     const c = d.data ?? {};
     const addr = [c.premAddr1, c.premAddr2, c.premAddr3].filter(Boolean).join(', ');
-    const { ref, baseRef } = await _nextRef(addr, c.premPostcode, item.type === 'el_upsert' ? 'el' : 'fire', id || newId);
+    const { ref, baseRef } = await _nextRef(addr, c.premPostcode, item.type === 'el_upsert' ? 'el' : item.type === 'aov_upsert' ? 'aov' : 'fire', id || newId);
     d.ref_number = ref;
     d.data = { ...c, ref, baseRef };
-    if (item.type === 'fire_upsert') d.base_ref = baseRef;
+    if (item.type !== 'el_upsert') d.base_ref = baseRef;
   }
 
   const update = (rowId, fields) => _confirmed(sb.from(table).update(fields).eq('id', rowId).select('id'));

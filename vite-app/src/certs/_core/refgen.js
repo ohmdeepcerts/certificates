@@ -1,5 +1,6 @@
 import { sb } from '../../lib/supabase.js';
 import { getSetting } from '../../lib/settings.js';
+import { aovRefSettings } from '../../lib/aov-settings.js';
 
 export function _pcScore(pc) {
   let s = 0;
@@ -49,6 +50,7 @@ export function _refSettings(type) {
       startN: parseInt(getSetting('fa_ref_start', '1001')) || 1001,
     };
   }
+  if (type === 'aov') return aovRefSettings();
   return {
     prefix: (getSetting('gas_ref_prefix', getSetting('ref_prefix', 'OHM')) || 'OHM').toUpperCase(),
     startN: parseInt(getSetting('gas_ref_start', getSetting('ref_start', '210'))) || 210,
@@ -74,7 +76,7 @@ export async function buildCertRefSeq(addr, postcode, type = 'gas', ownId = null
   const pc = postcode || _extractPC(addr);
   const score = _pcScore(pc);
   const addrPart = _refAddrPart(addr ?? '');
-  const table = type === 'pat' ? 'pat_reports' : type === 'el' ? 'el_certs' : type === 'fire' ? 'fire_certs' : 'gas_certs';
+  const table = type === 'pat' ? 'pat_reports' : type === 'el' ? 'el_certs' : type === 'fire' ? 'fire_certs' : type === 'aov' ? 'aov_certs' : 'gas_certs';
   const columns = type === 'el' ? 'id, base:data->>baseRef' : 'id, base:base_ref';
 
   const rows = [];

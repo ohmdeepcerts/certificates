@@ -25,13 +25,20 @@ const KEPT = [
 
   'fire_co_name', 'fire_co_address', 'fire_co_postcode', 'fire_co_phone', 'fire_co_email', 'fire_niceic_scheme_no',
   'fire_default_engineer', 'fa_engineer', 'fa_engineer_qual', 'fa_engineer_reg_no', 'fa_bafe_reg_no',
-  'fa_liability_statement',
+  'fa_liability_statement', 'fire_co_sub', 'fire_co_website',
+
+  // AOV (smoke ventilation): company, engineer and scheme details, from Settings → AOV Panel
+  'aov_co_name', 'aov_co_sub', 'aov_engineer', 'aov_position', 'aov_engineer_qual', 'aov_engineer_reg_no',
+  'aov_body', 'aov_enrol_no', 'aov_co_address', 'aov_co_postcode', 'aov_co_phone', 'aov_co_email', 'aov_co_website',
+  'aov_liability_statement', 'aov_inst1_brand', 'aov_inst1_model', 'aov_inst2_brand', 'aov_inst2_model',
+  'aov_client_email_default', 'aov_auto_email',
 
   // Logos and signatures last: they are large
   'pat_logo_data', 'pat_logo2_data', 'pat_logo3_data', 'pat_sig_data',
   'gas_logo_data', 'gas_engg_sig_data',
   'el_logo_data', 'el_body_logo_data', 'el_sig_data',
   'fire_logo_data', 'fire_niceic_logo', 'fire_engg_sig_data',
+  'aov_logo_data', 'aov_body_logo_data', 'aov_engg_sig_data',
 ];
 const SAVED_AS = '_cache_setting_';
 

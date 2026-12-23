@@ -619,12 +619,14 @@ a{color:var(--accent);text-decoration:none}
 .dash-ins-tile.gas{border-top-color:#f59e0b}
 .dash-ins-tile.el{border-top-color:#8b5cf6}
 .dash-ins-tile.fire{border-top-color:#ef4444}
+.dash-ins-tile.aov{border-top-color:#0891b2}
 .dash-ins-num{font-size:26px;font-weight:700;line-height:1;margin-bottom:5px}
 .dash-ins-tile.all .dash-ins-num{color:var(--text)}
 .dash-ins-tile.pat .dash-ins-num{color:#3b82f6}
 .dash-ins-tile.gas .dash-ins-num{color:#f59e0b}
 .dash-ins-tile.el .dash-ins-num{color:#8b5cf6}
 .dash-ins-tile.fire .dash-ins-num{color:#ef4444}
+.dash-ins-tile.aov .dash-ins-num{color:#0891b2}
 .dash-ins-lbl{font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
 .dash-sec-label{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
 
@@ -637,6 +639,7 @@ a{color:var(--accent);text-decoration:none}
 .dash-stat.gas::before{background:#10b981}
 .dash-stat.el::before{background:#8b5cf6}
 .dash-stat.fire::before{background:#ef4444}
+.dash-stat.aov::before{background:#0891b2}
 .dash-stat-top{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:4px}
 .dash-stat-lbl{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .dash-stat-badge{font-size:9px;font-weight:700;padding:2px 6px;border-radius:8px;color:#fff}
@@ -644,6 +647,7 @@ a{color:var(--accent);text-decoration:none}
 .dash-stat-badge.gas{background:#10b981}
 .dash-stat-badge.el{background:#8b5cf6}
 .dash-stat-badge.fire{background:#ef4444}
+.dash-stat-badge.aov{background:#0891b2}
 .dash-stat-num{font-size:28px;font-weight:800;line-height:1;color:var(--text)}
 .dash-stat-sub{font-size:11px;color:var(--muted);margin-top:2px}
 .dash-spark{height:34px;width:100%;display:block;margin-top:8px}
@@ -673,6 +677,7 @@ a{color:var(--accent);text-decoration:none}
 .dash-ren-type.gas{background:#10b981}
 .dash-ren-type.el{background:#8b5cf6}
 .dash-ren-type.fire{background:#ef4444}
+.dash-ren-type.aov{background:#0891b2}
 
 .dash-ai-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);display:flex;flex-direction:column;height:320px}
 .dash-ai-hdr{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border)}
@@ -708,6 +713,7 @@ a{color:var(--accent);text-decoration:none}
 .dash-act-dot.gas{background:#10b981}
 .dash-act-dot.el{background:#8b5cf6}
 .dash-act-dot.fire{background:#ef4444}
+.dash-act-dot.aov{background:#0891b2}
 .dash-act-info{flex:1;min-width:0}
 .dash-act-name{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dash-act-meta{font-size:11px;color:var(--muted)}
@@ -727,9 +733,9 @@ a{color:var(--accent);text-decoration:none}
 .dash-num-meta{font-size:11px;color:var(--muted)}
 @keyframes _syncSpin{to{transform:rotate(360deg)}}
 /* ---- Dashboard (Build 239) ---- */
-:root{--k-pat-fg:#93c5fd;--k-gas-fg:#6ee7b7;--k-el-fg:#c4b5fd;--k-fire-fg:#fca5a5}
-@media(prefers-color-scheme:light){:root:not([data-theme=dark]){--k-pat-fg:#1e40af;--k-gas-fg:#065f46;--k-el-fg:#5b21b6;--k-fire-fg:#991b1b}}
-:root[data-theme=light]{--k-pat-fg:#1e40af;--k-gas-fg:#065f46;--k-el-fg:#5b21b6;--k-fire-fg:#991b1b}
+:root{--k-pat-fg:#93c5fd;--k-gas-fg:#6ee7b7;--k-el-fg:#c4b5fd;--k-fire-fg:#fca5a5;--k-aov-fg:#67e8f9}
+@media(prefers-color-scheme:light){:root:not([data-theme=dark]){--k-pat-fg:#1e40af;--k-gas-fg:#065f46;--k-el-fg:#5b21b6;--k-fire-fg:#991b1b;--k-aov-fg:#155e75}}
+:root[data-theme=light]{--k-pat-fg:#1e40af;--k-gas-fg:#065f46;--k-el-fg:#5b21b6;--k-fire-fg:#991b1b;--k-aov-fg:#155e75}
 .dash2{display:flex;flex-direction:column;gap:18px}
 .dash2-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 16px}
 .dash2-date{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
@@ -782,6 +788,7 @@ a{color:var(--accent);text-decoration:none}
 .dash2-chip.gas{background:rgba(16,185,129,.16);color:var(--k-gas-fg)}
 .dash2-chip.el{background:rgba(139,92,246,.16);color:var(--k-el-fg)}
 .dash2-chip.fire{background:rgba(239,68,68,.16);color:var(--k-fire-fg)}
+.dash2-chip.aov{background:rgba(8,145,178,.16);color:var(--k-aov-fg)}
 .dash2-act-main{flex:1;min-width:0}
 .dash2-act-title{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dash2-act-meta{font-size:12px;color:var(--muted)}
