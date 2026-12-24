@@ -6,7 +6,7 @@ import { toast } from '../../lib/utils.js';
 import { state, isAdmin } from '../../lib/state.js';
 import { _refSettings, _pcScore, _refAddrPart } from '../_core/refgen.js';
 // Circular-safe: cp12.js imports { gwRender, gwInitState, _gwUpdateTitle, mgwSyncToDesktopForm, mgwActive } from here.
-import { setCP12Field, cp12Field, toggleCP12AppRow, oneYearMinusOneDayUK, saveGas, completeGas, loadGasForm } from './cp12.js';
+import { setCP12Field, cp12Field, toggleCP12AppRow, oneYearMinusOneDayUK, saveGas, completeGas, loadGasForm, gasOwnId } from './cp12.js';
 import { dupAtPropertyStep, dupBeforeIssue } from '../_core/duplicates.js';
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { mountDateStep, ukToIso, isoToUk } from '../../lib/date-step.js';
@@ -889,7 +889,7 @@ export function gwSyncFromCP12() {
 
 export async function gwIssue() {
   // Asked before the wizard is hidden, so Cancel leaves the engineer on the Review step
-  if (!(await dupBeforeIssue('gas', [_gwInstallAddr(), _gw.installPostcode], state.editingGasId))) return;
+  if (!(await dupBeforeIssue('gas', [_gwInstallAddr(), _gw.installPostcode], gasOwnId()))) return;
   gwSyncToCP12();
   var wiz = document.getElementById('mobile-gas-wizard'); if (wiz) wiz.hidden = true;
   var wrap = document.getElementById('cp12Wrap');

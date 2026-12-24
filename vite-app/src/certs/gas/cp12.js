@@ -469,15 +469,20 @@ export function toggleGasView() {
 }
 
 let _gasQueueId = null;   // the queued copy of the new certificate being filled in: saving it again updates that copy
+// The id the new certificate is saved under, picked before anything is sent. A save that gets through twice (its reply was lost, or its
+// queued copy uploaded once the signal came back) then finds the first one and saves over it, instead of adding a second certificate
+let _gasNewId = null;
+// The id this form's certificate is saved under, or will be: the same-address warning must not mistake its own saved draft for a double
+export function gasOwnId() { return state.editingGasId || _gasNewId; }
 
 export function startNewGas() {
-  state.editingGasId = null; _gasQueueId = null;
+  state.editingGasId = null; _gasQueueId = null; _gasNewId = null;
   state.gasDirty = false;
   navigate('gas-new');
 }
 
 export function newGasCert() {
-  state.editingGasId = null; _gasQueueId = null; state.gasDirty = false;
+  state.editingGasId = null; _gasQueueId = null; _gasNewId = null; state.gasDirty = false;
   dupResetCheck('gas');
   state.cachedNextGasSerial = null;
   document.getElementById('gas-form-title').textContent = 'New Gas';
@@ -542,7 +547,7 @@ export async function loadGasForm(id, failed = 'Could not load the certificate. 
   if (!r && !copy) { toast(failed, 'error'); return false; }
   if (copy) { r = copy; toast(copyNote(), 'warn', 8000); }
   state.gasDirty = false;
-  state.editingGasId = id; _gasQueueId = null;
+  state.editingGasId = id; _gasQueueId = null; _gasNewId = null;
   dupResetCheck('gas');
   document.getElementById('gas-form-title').textContent = r.ref_number ? `View — ${r.ref_number}` : 'View Gas';
   document.getElementById('gas-form-ref').textContent = r.ref_number || 'Draft';
@@ -636,13 +641,14 @@ export async function saveGas(_fromMgw) {
   if (!_fromMgw && mgwActive()) gwSyncToCP12();
   const d = getGasFormData();
   if (!d.install_address) { toast('Installation address required', 'error'); return false; }
+  if (!state.editingGasId && !_gasNewId) _gasNewId = crypto.randomUUID?.() ?? null;
   if (await mustKeepOnDevice()) {
     const _gasIntNotes = (document.getElementById('gas-internal-notes')?.value || '').trim();
     const _gasForm = { ...d, internal_notes: _gasIntNotes, status: 'draft' };
     // A new certificate saved again updates its queued copy: a second copy would upload as a second certificate
     const _gasUpdated = !state.editingGasId && _gasQueueId != null && await idbPatchById(_gasQueueId, { form: _gasForm });
     if (!_gasUpdated) {
-      const _gasLocal = await idbEnqueue({ type: 'gas_upsert', form: _gasForm, supabaseId: state.editingGasId || null, userId: state.currentUser.id, ts: Date.now() });
+      const _gasLocal = await idbEnqueue({ type: 'gas_upsert', form: _gasForm, supabaseId: state.editingGasId || null, ...(!state.editingGasId && _gasNewId && { newId: _gasNewId }), userId: state.currentUser.id, ts: Date.now() });
       if (!state.editingGasId) _gasQueueId = _gasLocal;
     }
     refreshSyncBadge();
@@ -656,11 +662,19 @@ export async function saveGas(_fromMgw) {
   if (state.editingGasId) {
     ({ error: err } = await sb.from('gas_certs').update({ ...d, internal_notes: _gasIntNotes, updated_at: new Date().toISOString(), updated_by: (state.currentUser && state.currentUser.id) ? state.currentUser.id : null }).eq('id', state.editingGasId));
   } else {
-    const { data: c, error: e } = await sb.from('gas_certs').insert({ ...d, internal_notes: _gasIntNotes, status: 'draft', created_by: state.currentUser.id }).select().single();
+    const { data: c, error: e } = await sb.from('gas_certs').insert({ ...d, internal_notes: _gasIntNotes, status: 'draft', created_by: state.currentUser.id, ...(_gasNewId && { id: _gasNewId }) }).select().single();
     err = e; if (c) state.editingGasId = c.id;
+    if (e && e.code === '23505' && _gasNewId) {
+      // Already there: an earlier save of this certificate got through (its reply was lost, or its queued copy uploaded). Save over it.
+      const { data: u, error: ue } = await sb.from('gas_certs').update({ ...d, internal_notes: _gasIntNotes, updated_at: new Date().toISOString(), updated_by: (state.currentUser && state.currentUser.id) ? state.currentUser.id : null }).eq('id', _gasNewId).select('id');
+      err = ue || (u && u.length ? null : { message: 'The server did not save the certificate' });
+      if (!err) state.editingGasId = _gasNewId;
+    }
   }
   hideOverlay();
   if (err) { toast('Save failed: ' + err.message, 'error'); return false; }
+  // First saved offline? Its queued copy still says what it said then: bring it up to date, so uploading it later changes nothing
+  if (_gasQueueId != null && state.editingGasId) await idbPatchById(_gasQueueId, { form: { ...d, internal_notes: _gasIntNotes, status: 'draft' }, supabaseId: state.editingGasId, newId: state.editingGasId }).catch(() => {});
   state.gasDirty = false; toast('Saved ✓', 'success');
   if (state.editingGasId) {
     const ref = document.getElementById('gas-form-ref').textContent || 'Draft';
@@ -687,7 +701,7 @@ export async function completeGas() {
     return;
   }
   // Another certificate for this property in the last two weeks may be a double (the wizard has already asked)
-  if (!(await dupBeforeIssue('gas', [d.install_address, d.install_postcode], state.editingGasId))) return;
+  if (!(await dupBeforeIssue('gas', [d.install_address, d.install_postcode], gasOwnId()))) return;
   const saved = await saveGas();
   if (!saved) return;
   showOverlay('Issuing certificate…');

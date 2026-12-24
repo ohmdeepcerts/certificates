@@ -1,8 +1,9 @@
 {
-  "v": "2.4.95",
-  "build": 277,
-  "new": 2,
+  "v": "2.4.96",
+  "build": 278,
+  "new": 1,
   "changes": [
+    "Fixed: A new gas certificate could end up as two certificates. This happened if you saved it with no signal and then saved it again once the signal came back, or if you pressed Save again after a 'Save failed' message. It now always saves over the same certificate. Pressing Issue also no longer warns that a certificate was already made for the address when the only one is your own saved draft.",
     "Fixed: On a Fire Alarm certificate, the Pass, Fail and N/A marks on the checklist page (the Schedule of Items Inspected, and the Commissioning Checklist on a new commercial certificate) did not look like the ones on the other pages. They are now the same on every page. Certificates you issued before also print with the new marks when you download them again; nothing else on them changes.",
     "Fixed: A Fire Alarm PDF took about 7 seconds to make when there was no signal, much longer on a weak one, and then left the property's earlier visits off. With no signal it now makes the PDF straight away, and on a weak signal it waits no more than 5 seconds. The earlier visits are still printed, taken from the copy of the Fire Alarm list saved on the device, and a short message says so.",
     "Fixed: On a wide screen, the date and the result (for example Fail or Satisfactory) of an AOV certificate in the AOV list could run into each other and be hard to read. The result now sits on its own line under the certificate number.",
