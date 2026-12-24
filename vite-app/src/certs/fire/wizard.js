@@ -8,7 +8,7 @@ import { buildCertRefSeq, NO_NUMBER, _pcScore, _refAddrPart } from '../_core/ref
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { mountDateStep, ukToIso, isoToUk, dueIso } from '../../lib/date-step.js';
 import { attachFireFieldAC } from '../../directory/directory.js';
-import { fireBuildCertHTML, GRADE_TEXT, COM_COMMISSIONING_ITEMS, ACCEPT_DOCS } from './pdf.js';
+import { fireBuildCertHTML, GRADE_TEXT, COM_COMMISSIONING_ITEMS, ACCEPT_DOCS, COM_SERVICING_ITEMS_V3, COM_COMMISSIONING_ITEMS_V3, coDetailsNow, falseAlarmInfo, heatInSleepingRoom } from './pdf.js';
 import { paginateWhenReady } from '../_core/paginate.js';
 import { fitBadgesForPdf } from '../_core/badges.js';
 import { tryPremiumPdf, saveOrSharePdf, blobToBase64 } from '../_core/premiumPdf.js';
@@ -37,11 +37,19 @@ const CERT_TYPES = [
   { id:'FA.4', label:'FA.4 — Inspection & Servicing Report', sub:'Inspection and servicing of a fire alarm in non-domestic premises — BS 5839-1', domestic:false },
 ];
 
-// The newest layout of each fire type. Only FA.3 has a newer one so far: separate Design, Installation, Commissioning and Acceptance certificates.
-// A certificate keeps the layout it was issued with (formV; none means the first layout), so an old one still prints as it was issued.
-// Edit asks whether to move an older certificate to the newest layout or keep it as it is (clerical corrections only).
-// When a new layout is made: add it here, keep the old one in pdf.js, and stamp new certificates with its number.
-const NEWEST_LAYOUT = { 'FA.3': { formV: 2, what: 'it has separate Design, Installation, Commissioning and Acceptance certificates' } };
+// The newest template of each fire type. The first template has no formV. FA.3 had a second (formV 2): separate Design, Installation,
+// Commissioning and Acceptance certificates. The third (formV 3, all four types) adds the 2025 BS 5839-1 checks, a clear statement about
+// variations, and keeps the company details as they were on the day the certificate was issued.
+// A certificate keeps the template it was issued with, so an old one still prints as it was issued.
+// Edit asks whether to move an older certificate to the newest template or keep it as it is (clerical corrections only).
+// When a new template is made: add it here, keep the old one in pdf.js, and stamp new certificates with its number.
+const _CO_KEPT = 'keeps your company details as they were on the day it was issued';
+const NEWEST_LAYOUT = {
+  'FA.1': { formV: 3, what: 'it records which of the design, installation and commissioning you are certifying, states clearly whether there are any variations from the standard, includes a smoke and carbon monoxide alarm record, and ' + _CO_KEPT },
+  'FA.2': { formV: 3, what: 'it states clearly whether there are any variations from the standard, records who was given the instructions, includes a smoke and carbon monoxide alarm record, and ' + _CO_KEPT },
+  'FA.3': { formV: 3, what: 'it records any variations in full, adds the remote access security checks and the advice given at handover, and ' + _CO_KEPT },
+  'FA.4': { formV: 3, what: 'it adds the new BS 5839-1:2025 service checks, works out the false alarm rate, records any variations in full, and ' + _CO_KEPT },
+};
 // What can decide the category of a new FA.3 system (the old layout asked whether the category matched the risk assessment)
 const V2_CATEGORY_BASIS = ['Fire risk assessment','Fire strategy','Client or insurer requirement','Building control'];
 function _hasNewerLayout(d) {
@@ -168,7 +176,10 @@ const _SCHED_IF_FITTED = new Set([
   'det_smoke_ion','det_heat','det_co','det_multi',
   'cie_printer','cie_remote','det_beam','det_aspirating','det_linear',
   'snd_vad','snd_voice','anc_arc','anc_aov','anc_lift','anc_door','anc_access','anc_em_light','anc_refuge','anc_hvac',
+  'det_duct','ind_remote','anc_arc_both','anc_fan','rem_cabinet','rem_patch','rem_auth',   // third template
 ]);
+// Checks "Pass all" must also leave alone because they are not done on every visit (the annual visit) or may not have happened
+const _SCHED_ASK_EACH = new Set(['cie_zone_id','svc_disabled']);
 // Commercial test rows that repeat a schedule item (a Fail there must never be hidden by "Pass all")
 const _TEST_FROM_SCHED = { tMains:'ps_mains', tBatResult:'ps_bat_dur', tSounder:'snd_sounders', tVisual:'cie_visual', tZoneIso:'anc_zone_iso', tFaultSim:'anc_fault_sim' };
 // Test rows that may not apply (the others can only be Pass or Fail)
@@ -338,7 +349,7 @@ export function startNewFire() {
 
 export function startNewFireWithType(certType) {
   startNewFire(); _w.certType = certType; _w.step = 1;
-  if (certType === 'FA.3') _w.formV = 2;   // new commercial installations carry the four separate certificates
+  _stampNewestLayout();   // a new certificate is on the newest template of its type
   // The type was chosen before this step, so the next due date gets its usual starting value here
   if (!_w.nextInspDate && _w.testDate) _w.nextInspDate = _addMonths(_w.testDate, (certType === 'FA.3' || certType === 'FA.4') ? 6 : 12);
   navigate('fire-new');
@@ -478,6 +489,7 @@ export function fireRenderStep() {
     if (!_isComm()) {
       // Domestic grades A–F
       var _isDomPnl = /^[ABC]/.test(_w.sysGrade||'');
+      if (_isV3() && _w.certType === 'FA.1') html += _respBlock();
       html += `<div class="wiz-field"><label>System Grade</label><div class="chip-row">`;
       DOM_GRADES.forEach(g => { html += `<button class="chip${_w.sysGrade===g?' on':''}" onclick="firePickGrade('${esc(g)}')">${esc(g)}</button>`; });
       html += `</div></div>`;
@@ -495,6 +507,7 @@ export function fireRenderStep() {
       html += `<div class="wiz-field"><label>System Category</label><div class="chip-row">`;
       DOM_CATS.forEach(c => { html += `<button class="chip${_w.sysCategory===c?' on':''}" onclick="firePick('sysCategory','${esc(c)}')">${esc(c)}</button>`; });
       html += `</div></div>`;
+      if (_isV3() && _areasAsked()) html += _areasBlock();
       if (_isDomPnl) {
         html += `<div class="wiz-field"><label>Control Panel Make</label><input id="fa-dom-pmake" value="${esc(_w.sysDomPanelMake||'')}" oninput="fireSet('sysDomPanelMake',this.value)" placeholder="e.g. Advanced, EMS, Morley"></div>`;
         html += `<div class="wiz-field"><label>Control Panel Model</label><input id="fa-dom-pmodel" value="${esc(_w.sysDomPanelModel||'')}" oninput="fireSet('sysDomPanelModel',this.value)" placeholder="e.g. MX-4100"></div>`;
@@ -537,6 +550,8 @@ export function fireRenderStep() {
       html += `</div></div>`;
       if (_isV2()) {
         html += `<div class="wiz-field"><label>Areas protected *</label><textarea rows="2" oninput="fireSet('areasProtected',this.value)" placeholder="e.g. Communal areas only: entrance lobby, corridors and stairwells on all floors. The flats are not covered." style="width:100%;font-size:13px;resize:vertical">${esc(_w.areasProtected||'')}</textarea><div style="font-size:11px;color:var(--muted);margin-top:3px">Say which parts of the building the system covers. It is printed on the certificate.</div></div>`;
+      } else if (_isV3() && _areasAsked()) {
+        html += _areasBlock();
       }
       html += `<div class="wiz-field"><label>System Type</label><div class="chip-row">`;
       COM_TYPES.forEach(t => { html += `<button class="chip${_w.sysCommType===t?' on':''}" onclick="firePick('sysCommType','${esc(t)}')">${esc(t)}</button>`; });
@@ -561,6 +576,7 @@ export function fireRenderStep() {
       }
       html += `<div class="wiz-field"><label>Agreed limitations &amp; with whom <span class="lbl-opt">(optional)</span></label><textarea rows="2" oninput="fireSet('agreedLimitations',this.value)" placeholder="e.g. Limited to zones 1–3 only, agreed with client on 01/11/2026" style="width:100%;font-size:13px;resize:vertical">${esc(_w.agreedLimitations||'')}</textarea></div>`;
       html += `<div class="wiz-field"><label>${_isV2() ? 'Date of commissioning' : 'System commissioning date'} <span class="lbl-opt">(optional)</span></label><input value="${esc(_w.sysCommissionDate||'')}" oninput="fireSet('sysCommissionDate',this.value)" placeholder="DD/MM/YYYY" style="max-width:140px"></div>`;
+      if (_isV3() && _w.certType === 'FA.4') html += `<div class="wiz-field"><label>Date of acceptance <span class="lbl-opt">(optional)</span></label><input value="${esc(_w.sysAcceptDate||'')}" oninput="fireSet('sysAcceptDate',this.value)" placeholder="DD/MM/YYYY" style="max-width:140px"><div style="font-size:11px;color:var(--muted);margin-top:3px">When the client accepted the system, if you know. Six-monthly servicing is counted from this date, and a visit 5 to 7 months after the last one is acceptable.</div></div>`;
       html += `<div class="wiz-field"><label>As-fitted drawing / scheme reference <span class="lbl-opt">(optional)</span></label><input value="${esc(_w.sysDrawingRef||'')}" oninput="fireSet('sysDrawingRef',this.value)" placeholder="e.g. DWG-2024-001, rev B"></div>`;
       if (_isV2()) html += _v2WorkBlock();
       html += `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)"><div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Monitoring &amp; Site Records</div></div>`;
@@ -599,7 +615,8 @@ export function fireRenderStep() {
     }
     var _deptLabel = _isComm() ? 'Variations from BS 5839-1:2025 <span class="lbl-opt">(leave blank if none' + (_isV2() ? ' — the certificate will say None' : '') + ')</span>' : 'Departures / variations <span class="lbl-opt">(optional)</span>';
     var _deptPlaceholder = _isComm() ? 'Any agreed variations from BS 5839-1:2025, with the reason…' : 'Any agreed departures from BS 5839-6 standard requirements, with justification…';
-    html += `<div class="wiz-field" style="margin-top:8px"><label>${_deptLabel}</label><textarea rows="2" oninput="fireSet('departuresNotes',this.value)" placeholder="${_deptPlaceholder}" style="width:100%;font-size:13px;resize:vertical">${esc(_w.departuresNotes||'')}</textarea></div>`;
+    if (_isV3()) html += _varBlock();
+    else html += `<div class="wiz-field" style="margin-top:8px"><label>${_deptLabel}</label><textarea rows="2" oninput="fireSet('departuresNotes',this.value)" placeholder="${_deptPlaceholder}" style="width:100%;font-size:13px;resize:vertical">${esc(_w.departuresNotes||'')}</textarea></div>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
   // ── Step 5: Schedule of Items Inspected ──────────────────────────────────
@@ -613,6 +630,7 @@ export function fireRenderStep() {
     var _sItems = _w.scheduleItems || {};
     html += `<h2 class="wiz-title">${_isV2() ? 'Commissioning Checklist' : 'Schedule of Items Inspected'}</h2>`;
     html += `<p style="font-size:12px;color:var(--muted);margin-bottom:12px">Record the result for each item — P&nbsp;=&nbsp;Pass, F&nbsp;=&nbsp;Fail, N/A&nbsp;=&nbsp;Not applicable or not installed.</p>`;
+    if (_isV3() && _w.certType === 'FA.4') html += _v3Note('Some checks are only done at the annual visit, and they say so. On a visit where a check is not done, mark it N/A.');
     var _hasFitBlank = _schedDefs.some(function(sec) { return sec[1].some(function(it) { return !_sItems[it[0]] && _ifFitted(it[0]); }); });
     html += _bulkBar('schedule', _hasFitBlank
       ? 'Pass all skips equipment that may not be fitted. Tap Pass on any that is, then set the rest N/A.'
@@ -705,6 +723,7 @@ export function fireRenderStep() {
       if (_w.coAlarmsPresent === 'Yes') {
         html += `<div class="wiz-field"><label>CO alarm linked system reference <span class="lbl-opt">(optional)</span></label><input value="${esc(_w.coLinkedSystem)}" oninput="fireSet('coLinkedSystem',this.value)" placeholder="e.g. Linked to gas boiler — Worcester Bosch" style="max-width:320px"></div>`;
       }
+      if (_isV3()) html += _alarmRecBlock();
       // BS 5839-6 inspection / commissioning checklist
       var _faChecks = _w.certType === 'FA.2' ? FA2_CHECKS : (_w.certType === 'FA.1' ? FA1_CHECKS : null);
       if (_faChecks) {
@@ -723,6 +742,7 @@ export function fireRenderStep() {
         });
         html += `</div>`;
       }
+      if (_isV3()) html += _commStmtBlock();
     } else {
       // Commercial tests
       html += _bulkBar('tests', 'Fills the results you have not answered yet. The key switch is left for you as it may not be fitted, and so is any test the schedule marks as failed.');
@@ -934,7 +954,8 @@ export function fireRenderStep() {
       if (!_isV2()) html += `<div class="wiz-field"><label>Previous report reference <span class="lbl-opt">(optional)</span></label><input value="${esc(_w.prevReportRef||'')}" oninput="fireSet('prevReportRef',this.value)" placeholder="e.g. FA4-2024-00123" style="max-width:220px"></div>`;
       html += `<div class="wiz-field"><label>Other reference documents <span class="lbl-opt">(optional)</span></label><input value="${esc(_w.otherRefDocs||'')}" oninput="fireSet('otherRefDocs',this.value)" placeholder="e.g. Fire risk assessment dated 15/06/2026"></div>`;
       if (!_isV2()) html += `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)"><p style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:6px">False Alarm Statistics</p></div>`;
-      if (!_isV2()) html += `<div class="wiz-field"><label>False alarms in past 12 months <span class="lbl-opt">(optional)</span></label><input type="number" min="0" max="999" value="${esc(_w.falseAlarms12m||'')}" oninput="fireSet('falseAlarms12m',this.value)" placeholder="0" style="max-width:100px"></div>`;
+      if (!_isV2()) html += `<div class="wiz-field"><label>False alarms in past 12 months <span class="lbl-opt">(optional)</span></label><input type="number" min="0" max="999" value="${esc(_w.falseAlarms12m||'')}" oninput="fireSet('falseAlarms12m',this.value);fireFaRate()" placeholder="0" style="max-width:100px"></div>`;
+      if (_isV3() && _w.certType === 'FA.4') html += _faRateBlock();
       if (!_isV2()) html += `<div class="wiz-field"><label>Action taken to reduce false alarms <span class="lbl-opt">(optional)</span></label><div class="chip-row"><button class="chip${_w.falseAlarmAction==='None required'?' on':''}" onclick="firePick('falseAlarmAction','None required')">None required</button><button class="chip${_w.falseAlarmAction==='Under investigation'?' on':''}" onclick="firePick('falseAlarmAction','Under investigation')">Under investigation</button><button class="chip${_w.falseAlarmAction==='Devices adjusted'?' on':''}" onclick="firePick('falseAlarmAction','Devices adjusted')">Devices adjusted</button><button class="chip${_w.falseAlarmAction==='Settings changed'?' on':''}" onclick="firePick('falseAlarmAction','Settings changed')">Settings changed</button><button class="chip${_w.falseAlarmAction==='Complete'?' on':''}" onclick="firePick('falseAlarmAction','Complete')">Complete</button></div></div>`;
       html += `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)"><p style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:6px">${_isV2() ? 'Notifications' : 'Notifications &amp; Visit History'}</p></div>`;
       if (!_isV2()) html += `<div class="wiz-field"><label>Number of previous visits to this site <span class="lbl-opt">(optional)</span></label><input type="number" min="0" max="999" value="${esc(_w.prevVisitsCount||'')}" oninput="fireSet('prevVisitsCount',this.value)" placeholder="0" style="max-width:80px"></div>`;
@@ -955,6 +976,7 @@ export function fireRenderStep() {
       }
     }
     if (_isV2()) html += _v2SignoffBlock();
+    if (_isV3() && _w.certType === 'FA.4') html += _adviceBlock('Reminded at this visit <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional)</span>', 'Tick what you told the responsible person at this visit.');
     if (!_w.outcome) html += `<p style="color:#dc2626;font-size:12px;margin-top:8px;display:flex;align-items:center;gap:6px"><i class="fa-solid fa-circle-exclamation"></i> Select an outcome above to continue</p>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary" ${!_w.outcome?'disabled':''}>Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
@@ -992,6 +1014,7 @@ export function fireRenderStep() {
     if (_w._editId) {
       html += `<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:8px 11px;margin-bottom:12px;display:flex;gap:7px;align-items:flex-start"><i class="fa-solid fa-pen-to-square" style="color:#ea580c;font-size:13px;margin-top:1px;flex-shrink:0"></i><span style="font-size:12px;color:#9a3412;line-height:1.5"><strong>You are editing an existing certificate.</strong> All details above will replace the original.${_w._moveToNew ? ' It will be saved on the new template and print in the new layout.' : ''} Use Back to check each step before re-issuing.</span></div>`;
     }
+    html += _coChangedBox() + _varWarnings();
     var autoTo = (_w.clientEmail||'').trim() || getSetting('email_fallback', '');
     if (!_w._editId && autoTo) {
       var autoNote = (_w.clientEmail||'').trim() ? '' : ' (your fallback email)';
@@ -1128,6 +1151,7 @@ function _detCard(det, i) {
   html += `<div class="wiz-field"><label>Type</label><select onchange="fireDetSet(${i},'type',this.value)" style="max-width:260px">`;
   DETECTOR_TYPES.forEach(t => { html += `<option${(det.type||'Smoke (optical)')===t?' selected':''}>${esc(t)}</option>`; });
   html += `</select></div>`;
+  html += `<div id="fire-heat-${i}">${_heatWarnHtml(det)}</div>`;
   html += `<div class="wiz-field"><label>Make / Model <span class="lbl-opt">(optional)</span></label><input id="fa-det-mdl-${i}" value="${esc(det.model||'')}" oninput="fireDetSet(${i},'model',this.value)" placeholder="e.g. Aico 3000 series"></div>`;
   html += `<div class="wiz-field"><label>Serial No. <span class="lbl-opt">(optional)</span></label><input value="${esc(det.serialNo||'')}" oninput="fireDetSet(${i},'serialNo',this.value)" placeholder="e.g. 123456789"></div>`;
   if (comm) { html += `<div class="wiz-field"><label>Zone / Circuit</label><input value="${esc(det.zone||'')}" oninput="fireDetSet(${i},'zone',this.value)" placeholder="e.g. Zone 1"></div>`; }
@@ -1151,13 +1175,17 @@ function _detCard(det, i) {
 // ── New FA.3 (formV 2) helpers ───────────────────────────────────────────────
 // A new commercial installation has four certificates: Design, Installation, Commissioning and Acceptance.
 // These pieces ask for what each of them needs. Certificates issued earlier are untouched (they have no formV).
-function _isV2() { return _w.certType === 'FA.3' && Number(_w.formV) === 2; }
+function _isV2() { return _w.certType === 'FA.3' && Number(_w.formV) >= 2; }   // the second and third templates of FA.3 share the four-certificate layout
+function _isV3() { return Number(_w.formV) >= 3; }                               // the third template, all four types
 
-// The checklist asked on the Schedule step: the commissioning list for a new system, the servicing list otherwise
-function _comSchedDefs() { return _isV2() ? COM_COMMISSIONING_ITEMS : COM_SCHEDULE_ITEMS; }
+// The checklist asked on the Schedule step: the commissioning list for a new system, the servicing list otherwise (each with the 2025 checks on the third template)
+function _comSchedDefs() {
+  if (_isV2()) return _isV3() ? COM_COMMISSIONING_ITEMS_V3 : COM_COMMISSIONING_ITEMS;
+  return _isV3() ? COM_SERVICING_ITEMS_V3 : COM_SCHEDULE_ITEMS;
+}
 
 // Equipment that may not be fitted: "Pass all" leaves these for the engineer. The new list also has smoke detectors (a manual-only system has none).
-function _ifFitted(id) { return _SCHED_IF_FITTED.has(id) || (_isV2() && id === 'det_smoke'); }
+function _ifFitted(id) { return _SCHED_IF_FITTED.has(id) || _SCHED_ASK_EACH.has(id) || (_isV2() && id === 'det_smoke'); }
 
 var _FAIL_KEYS = ['tFunctional','tInterlinked','tBattery','tMains','tBatResult','tSounder','tVisual','tCO','tFaultSim','tZoneIso','tKeySwitch'];
 function _hasFailResults() {
@@ -1226,6 +1254,7 @@ function _v2SignoffBlock() {
     h += '</div></div>';
   });
   h += '</div>';
+  if (_isV3()) h += _adviceBlock('Advice given at handover', 'Tick what you told the responsible person when the system was handed over. It is printed on the acceptance certificate.');
   h += '<div class="wiz-field"><label>Notes on acceptance <span class="lbl-opt">(optional)</span></label><textarea rows="2" oninput="fireSet(\'acceptNotes\',this.value)" placeholder="e.g. Fire alarm logbook to follow. Training to be given to the site manager next week." style="width:100%;font-size:13px;resize:vertical">' + esc(_w.acceptNotes||'') + '</textarea></div>';
   return h;
 }
@@ -1235,6 +1264,200 @@ function _acceptNextText() {
   return _addMonths(_w.acceptDate, 6)
     ? 'First service due ' + esc(_w.nextInspDate) + ' (6 months after acceptance). Change it on the Dates step if needed.'
     : 'Until a date of acceptance is entered, the first service is counted from the test date: ' + esc(_w.nextInspDate) + '.';
+}
+
+// ── Third template (formV 3): the questions it adds ──────────────────────────
+// Asked only on a certificate on the third template, so a certificate on an older template never sees them.
+// The sentences are written for this app. They should be checked against the model certificates (BS 5839-6 Annex E, BS 5839-1:2025 Annex G).
+
+// Stamps a new certificate with the newest template of its type. A draft that was never issued moves up as well (it only gains questions).
+function _stampNewestLayout() {
+  var n = NEWEST_LAYOUT[_w.certType];
+  if (!n) { delete _w.formV; return; }
+  _w.formV = n.formV;
+  if (_w.certType === 'FA.1' && !_w.respFor) _w.respFor = ['Design', 'Installation', 'Commissioning'];
+}
+
+// A row of one-choice buttons
+function _v3Chips(key, opts) {
+  var h = '<div class="chip-row">';
+  opts.forEach(function(o) { h += '<button class="chip' + (_w[key] === o[0] ? ' on' : '') + '" onclick="firePick(\'' + key + '\',\'' + esc(o[0]) + '\')">' + esc(o[1]) + '</button>'; });
+  return h + '</div>';
+}
+function _v3Note(text, amber) {
+  var c = amber ? ['#fffbeb', '#fcd34d', '#92400e', 'fa-triangle-exclamation', '#b45309'] : ['#eff6ff', '#bfdbfe', '#1e40af', 'fa-circle-info', '#2563eb'];
+  return '<div style="display:flex;gap:7px;align-items:flex-start;background:' + c[0] + ';border:1px solid ' + c[1] + ';border-radius:6px;padding:8px 11px;margin:4px 0 10px"><i class="fa-solid ' + c[3] + '" style="color:' + c[4] + ';font-size:12px;margin-top:2px;flex-shrink:0"></i><span style="font-size:12px;color:' + c[2] + ';line-height:1.5">' + text + '</span></div>';
+}
+
+// The areas the system covers are asked when it does not cover the whole building: a home with category LD2 or PD2, a commercial
+// system with category L2, L5 or P2. A new commercial installation always says. Optional on a home inspection (FA.2).
+function _areasRequired() {
+  var c = _w.sysCategory || '';
+  if (_w.certType === 'FA.3') return true;
+  if (_w.certType === 'FA.4') return /^(L2|L5|P2)\b/.test(c);
+  if (_w.certType === 'FA.1') return /^(LD2|PD2)\b/.test(c);
+  return false;
+}
+function _areasAsked() { return _areasRequired() || (_w.certType === 'FA.2' && /^(LD2|PD2)\b/.test(_w.sysCategory || '')); }
+function _areasBlock() {
+  var ph = _isComm() ? 'e.g. Communal areas only: entrance lobby, corridors and stairwells on all floors. The flats are not covered.' : 'e.g. Hallway, landing and living room. The bedrooms are not covered.';
+  return '<div class="wiz-field"><label>Areas protected' + (_areasRequired() ? ' *' : ' <span class="lbl-opt">(optional)</span>') + '</label><textarea rows="2" oninput="fireSet(\'areasProtected\',this.value)" placeholder="' + esc(ph) + '" style="width:100%;font-size:13px;resize:vertical">' + esc(_w.areasProtected||'') + '</textarea><div style="font-size:11px;color:var(--muted);margin-top:3px">Say which parts of the building the system covers. It is printed on the certificate.</div></div>';
+}
+
+// FA.1: which of design, installation and commissioning this certificate covers
+function _respBlock() {
+  var cur = _w.respFor || ['Design', 'Installation', 'Commissioning'];
+  var h = _v2Sect('What this certificate covers');
+  h += '<p style="font-size:12px;color:var(--muted);margin:0 0 8px;line-height:1.5">Choose what you are responsible for. Anything you leave out needs its own certificate from whoever did it.</p><div class="chip-row">';
+  ['Design', 'Installation', 'Commissioning'].forEach(function(x) {
+    h += '<button class="chip' + (cur.indexOf(x) >= 0 ? ' on' : '') + '" onclick="fireToggleResp(\'' + x + '\')">' + x + '</button>';
+  });
+  return h + '</div>';
+}
+
+// Variations from the standard: the app always asks, so "None" on the certificate is a real answer
+function _varBlock() {
+  var comm = _isComm();
+  var h = _v2Sect('Variations from ' + (comm ? 'BS 5839-1:2025' : 'BS 5839-6:2019+A1:2020'));
+  h += '<p style="font-size:12px;color:var(--muted);margin:0 0 8px;line-height:1.5">' + (comm
+    ? 'A variation is anything in the design or the system that departs from the standard. Each one needs a reason, should be agreed with the people concerned, and should be recorded in the system logbook.'
+    : 'A variation is anything that departs from the standard. For example: Grade D2 alarms in a rented flat, where BS 5839-6 recommends Grade D1 with category LD2. Say what it is and who agreed to it.') + '</p>';
+  h += '<div class="wiz-field"><label>Are there any variations? *</label><div class="chip-row">';
+  [['none', 'No variations'], ['some', 'Yes, there are variations']].forEach(function(o) {
+    h += '<button class="chip' + (_w.varStatement === o[0] ? ' on' : '') + '" onclick="fireVarPick(\'' + o[0] + '\')">' + o[1] + '</button>';
+  });
+  h += '</div></div>';
+  if (_w.varStatement === 'some') {
+    h += '<div class="wiz-field"><label>What are the variations? *</label><textarea rows="3" oninput="fireSet(\'departuresNotes\',this.value)" placeholder="' + esc(comm ? 'e.g. No sounders in the plant room, which is not normally occupied.' : 'e.g. Grade D2 fitted instead of Grade D1.') + '" style="width:100%;font-size:13px;resize:vertical">' + esc(_w.departuresNotes||'') + '</textarea></div>';
+    if (comm) {
+      h += '<div class="wiz-field"><label>Reason for the variations *</label><textarea rows="2" oninput="fireSet(\'varReason\',this.value)" placeholder="e.g. The plant room is locked and visited only by maintenance staff." style="width:100%;font-size:13px;resize:vertical">' + esc(_w.varReason||'') + '</textarea></div>';
+      h += _v2In('Agreed with', 'varAgreedWith', 'Name and role, e.g. the building owner');
+      h += _v2In('Date agreed', 'varAgreedDate', 'DD/MM/YYYY', 'max-width:160px');
+      h += '<div class="wiz-field"><label>Recorded in the system logbook?</label>' + _v3Chips('varInLogbook', [['Yes', 'Yes'], ['No', 'Not yet']]) + '</div>';
+    } else {
+      h += '<div class="wiz-field"><label>Agreed with the relevant parties?</label>' + _v3Chips('varAgreed', [['Yes', 'Yes'], ['No', 'Not yet']]) + '</div>';
+      h += _v2In('Agreed with', 'varAgreedWith', 'e.g. the landlord');
+    }
+  }
+  return h + _varWarnings();
+}
+export function fireVarPick(val) {
+  var typed = (_w.departuresNotes || _w.varReason || _w.varAgreedWith || '').toString().trim();
+  if (val === 'none' && typed) {
+    confirm2('Remove the variations you have typed? The certificate will say there are no variations.').then(function(ok) { if (ok) _fireClearVars(); });
+    return;
+  }
+  _w.varStatement = val; fireRenderStep();
+}
+function _fireClearVars() {
+  _w.varStatement = 'none';
+  ['departuresNotes', 'varReason', 'varAgreed', 'varAgreedWith', 'varAgreedDate', 'varInLogbook'].forEach(function(k) { _w[k] = ''; });
+  fireRenderStep();
+}
+// Two variations are never acceptable under BS 5839-1:2025. The app warns (it does not stop the certificate): no zone plan where a storey
+// has more than one zone; no link to an alarm receiving centre in a residential care home or supported housing that needs one.
+function _varWarnings() {
+  if (!_isV3() || !_isComm()) return '';
+  var w = [];
+  var s = _w.scheduleItems || {}, docs = _w.handDocs || {};
+  var noPlan = (parseInt(_w.sysZones, 10) || 0) > 1 && (_w.certType === 'FA.4' ? (s.doc_zone_chart === 'FAIL' || s.doc_zone_chart === 'N/A') : (docs.zone === 'N/A' || docs.zone === 'To follow'));
+  if (noPlan) w.push('There is more than one zone but no zone plan or zone chart is recorded. BS 5839-1:2025 does not accept leaving out the zone plan as a variation, especially where people sleep. Provide one.');
+  var arc = (_w.interfaces || {}).iface_arc;
+  if (/^(Care Home|Sheltered)/.test(_w.premisesType || '') && (arc === 'Not Installed' || arc === 'Not Tested' || arc === 'Fault Found')) {
+    w.push('A residential care home, or supported housing that needs a Grade A system, must send fire signals to an alarm receiving centre. BS 5839-1:2025 does not accept leaving this out as a variation.');
+  }
+  return w.map(function(t) { return _v3Note(esc(t), true); }).join('');
+}
+
+// FA.1 and FA.2: the smoke and carbon monoxide alarm record (rented homes in England)
+function _alarmRecBlock() {
+  var h = _v2Sect('Smoke &amp; carbon monoxide alarm record <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional)</span>');
+  h += '<p style="font-size:12px;color:var(--muted);margin:0 0 8px;line-height:1.5">For a home let to a tenant in England, the landlord must have a smoke alarm on every storey used as living accommodation (a bathroom or toilet counts, and a hall or landing is part of a room) and a carbon monoxide alarm in every room used as living accommodation that has a fixed combustion appliance. A gas cooker does not count. This records what you found or fitted, and is not legal advice.</p>';
+  h += '<div class="wiz-field"><label>Is the home let to a tenant?</label>' + _v3Chips('regRented', [['Yes', 'Yes'], ['No', 'No']]) + '</div>';
+  h += '<div class="wiz-field"><label>Smoke alarm on every storey used as living accommodation?</label>' + _v3Chips('regSmokeEach', [['Yes', 'Yes'], ['No', 'No']]) + '</div>';
+  if (_w.regSmokeEach === 'Yes') h += _v2In('Which storeys?', 'regSmokeStoreys', 'e.g. Ground floor and first floor');
+  if (_w.regSmokeEach === 'No') h += _v3Note('Record the missing smoke alarm as a defect on the Defects step.', true);
+  h += '<div class="wiz-field"><label>Carbon monoxide alarm in every room used as living accommodation that has a fixed combustion appliance (not a gas cooker)?</label>' + _v3Chips('regCoEach', [['Yes', 'Yes'], ['No', 'No'], ['N/A', 'No such appliance']]) + '</div>';
+  if (_w.regCoEach === 'Yes') h += _v2In('Which rooms and appliances?', 'regCoRooms', 'e.g. Kitchen (gas boiler)');
+  if (_w.regCoEach === 'No') h += _v3Note('Record the missing carbon monoxide alarm as a defect on the Defects step.', true);
+  return h;
+}
+
+// FA.1: the commissioning test statement. FA.1 and FA.2: who was given the operating instructions.
+function _commStmtBlock() {
+  var h = '';
+  if (_w.certType === 'FA.1') {
+    h += _v2Sect('Commissioning tests <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional)</span>');
+    h += '<p style="font-size:12px;color:var(--muted);margin:0 0 8px;line-height:1.5">Say whether the whole system was tested. Leave it blank if you do not want the certificate to state it.</p>';
+    h += _v3Chips('commTestStmt', [['all', 'The whole system was tested and operated correctly'], ['except', 'Tested, with exceptions']]);
+    if (_w.commTestStmt === 'except') h += '<div class="wiz-field"><label>What was not tested, and why</label><textarea rows="2" oninput="fireSet(\'commTestNote\',this.value)" style="width:100%;font-size:13px;resize:vertical">' + esc(_w.commTestNote||'') + '</textarea></div>';
+  }
+  h += _v2Sect('Operating instructions');
+  h += _v2In('Instructions given to' + (_w.certType === 'FA.2' ? ' <span class="lbl-opt">(optional)</span>' : ''), 'instrGivenTo', 'Name of the person who was given the operating instructions');
+  return h;
+}
+
+// FA.4: the false alarm rate, worked out live (100 x false alarms / automatic detectors; FIA guide to BS 5839-1:2025, Annex F)
+function _faRateText() {
+  var i = falseAlarmInfo(_w);
+  if (i.n === null) return 'Type the number of false alarms in the last 12 months to see the rate.';
+  if (i.rate === null) return 'The rate cannot be worked out until the number of automatic detectors is known. Add the devices on the Devices step, or type the number below.';
+  return '<strong>' + i.rate.toFixed(1) + ' per 100 detectors a year</strong> (' + i.n + ' false alarm' + (i.n === 1 ? '' : 's') + ' &divide; ' + i.det + ' automatic detectors &times; 100). '
+    + (i.level === 'in-depth' ? 'Above 5 on a system with more than 40 detectors: an in-depth investigation is recommended.' : (i.level === 'preliminary' ? 'Above 4: a preliminary investigation is recommended.' : 'Not above 4, so the rate does not call for an investigation.'));
+}
+export function fireFaRate() { var el = document.getElementById('fire-fa-rate'); if (el) el.innerHTML = _faRateText(); }
+function _faRateBlock() {
+  var h = '<div class="wiz-field"><label>Automatic fire detectors on the system <span class="lbl-opt">(leave blank to count them from the device list)</span></label><input type="number" min="0" value="' + esc(_w.autoDetCount||'') + '" oninput="fireSet(\'autoDetCount\',this.value);fireFaRate()" placeholder="' + esc(String(falseAlarmInfo(Object.assign({}, _w, { autoDetCount: '' })).det || 'e.g. 60')) + '" style="max-width:120px"><div style="font-size:11px;color:var(--muted);margin-top:3px">Smoke, heat, multi-sensor and beam detectors count. Call points, sounders and CO alarms do not.</div></div>';
+  return h + '<div id="fire-fa-rate" style="font-size:12px;line-height:1.5;background:var(--surface2);border-radius:6px;padding:8px 11px;margin:0 0 12px">' + _faRateText() + '</div>';
+}
+
+// Advice given to the responsible person (BS 5839-1:2025, clause 29.6): at handover of a new system, or as a reminder at a service visit
+function _adviceBlock(title, intro) {
+  var h = _v2Sect(title);
+  h += '<p style="font-size:12px;color:var(--muted);margin:0 0 8px;line-height:1.5">' + intro + '</p><div class="chip-row">';
+  [['advDocs', 'Told to keep the system documents up to date and available'], ['advFalseAlarm', 'Told to investigate every false alarm, and the false alarm categories explained']].forEach(function(o) {
+    h += '<button class="chip' + (_w[o[0]] === 'Yes' ? ' on' : '') + '" onclick="fireToggleAdv(\'' + o[0] + '\')">' + o[1] + '</button>';
+  });
+  return h + '</div>';
+}
+export function fireToggleAdv(key) { _w[key] = _w[key] === 'Yes' ? '' : 'Yes'; fireRenderStep(); }
+export function fireToggleResp(x) {
+  var cur = (_w.respFor || ['Design', 'Installation', 'Commissioning']).slice();
+  var i = cur.indexOf(x);
+  if (i >= 0) cur.splice(i, 1); else cur.push(x);
+  _w.respFor = cur; fireRenderStep();
+}
+
+// A heat detector in a room where people sleep (shown on the device card as the type or the location is typed)
+function _heatWarnHtml(det) {
+  if (!_isV3() || !_isComm() || !heatInSleepingRoom(det)) return '';
+  return _v3Note('Heat detectors are no longer permitted in rooms where people sleep (BS 5839-1:2025, categories L2 and L3). An existing system need not change unless it is upgraded. On a new or upgraded system, use another type of detector, or record this under Variations.', true);
+}
+
+// What is missing on the System step of a third-template certificate (checked again when the certificate is issued)
+function _v3SystemProblem() {
+  if (!_isV3()) return '';
+  if (_w.certType === 'FA.1' && !(_w.respFor || []).length) return 'Choose at least one of design, installation and commissioning';
+  if (_areasRequired() && !(_w.areasProtected || '').trim()) return 'Say which areas the system protects';
+  if (_w.varStatement !== 'none' && _w.varStatement !== 'some') return 'Say whether there are any variations from the standard';
+  if (_w.varStatement === 'some') {
+    if (!(_w.departuresNotes || '').trim()) return 'Describe the variations';
+    if (_isComm() && !(_w.varReason || '').trim()) return 'Give the reason for the variations';
+  }
+  return '';
+}
+
+// A saved third-template certificate keeps the company details it was issued with. This says when Settings now differ.
+function _coChangedBox() {
+  if (!_isV3() || !_w._editId || !_w.coSnap) return '';
+  var now = coDetailsNow(), was = _w.coSnap;
+  if (['name', 'address', 'phone', 'email', 'niceic', 'bafe', 'liability'].every(function(k) { return (now[k] || '') === (was[k] || ''); })) return '';
+  return '<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:8px 11px;margin-bottom:12px;font-size:12px;color:#9a3412;line-height:1.5">This certificate prints the company details it was issued with (' + esc(was.name || '') + '). Your company details in Settings have changed since. <button onclick="fireUseTodaysCo()" style="margin-left:6px;padding:3px 10px;border-radius:6px;border:1px solid #fb923c;background:#fff;color:#9a3412;font:inherit;font-size:12px;font-weight:600;cursor:pointer">Use today\u2019s company details</button></div>';
+}
+export function fireUseTodaysCo() {
+  _w.coSnap = Object.assign(coDetailsNow(), { at: new Date().toISOString() });
+  toast('Today\u2019s company details will be printed on this certificate', 'success');
+  fireRenderStep();
 }
 
 // ── Helper: test row ──────────────────────────────────────────────────────────
@@ -1315,7 +1538,7 @@ export function fireBulk(scope, mode) {
 }
 export function firePick(key, val) {
   _w[key] = val;
-  if (key === 'certType' && !_w._editId) { if (val === 'FA.3') _w.formV = 2; else delete _w.formV; }
+  if (key === 'certType' && !_w._editId) _stampNewestLayout();
   if (key === 'certType' && !_w.nextInspDate && _w.testDate) {
     _w.nextInspDate = _addMonths(_w.testDate, (val === 'FA.3' || val === 'FA.4') ? 6 : 12);
   }
@@ -1498,6 +1721,9 @@ export function fireRemoveDet(i) {
 }
 export function fireDetSet(i, key, val) {
   if (_w.detectors && _w.detectors[i]) _w.detectors[i][key] = val;
+  if ((key === 'type' || key === 'location') && _w.detectors && _w.detectors[i]) {   // the heat detector warning follows what is typed
+    var _hw = document.getElementById('fire-heat-' + i); if (_hw) _hw.innerHTML = _heatWarnHtml(_w.detectors[i]);
+  }
   _schedulePreview();
 }
 export function fireDetPick(i, key, val) {
@@ -1537,9 +1763,13 @@ export async function fireNext() {
     }
   }
   if (s === 4 && _isV2() && !(_w.areasProtected||'').trim()) { toast('Say which areas the system protects','error'); return; }
+  if (s === 4) { var _v3p = _v3SystemProblem(); if (_v3p) { toast(_v3p, 'error'); return; } }
   if (s === 3) {
     if (!(_w.clientAddr1||'').trim()) { toast('Client address line 1 is required','error'); return; }
     if (!(_w.clientPostcode||'').trim()) { toast('Client postcode is required','error'); return; }
+  }
+  if (s === 6 && _isV3() && _w.certType === 'FA.3' && (_w.detectors||[]).some(heatInSleepingRoom)) {
+    if (!await confirm2('A heat detector is listed in a room where people sleep. BS 5839-1:2025 no longer permits this on a new system. Continue? If it has to stay, record it under Variations on the System step.')) return;
   }
   if (s === 6 && (_w.detectors||[]).some(function(d){ return !(d.location||'').trim(); })) {
     if (!await confirm2('Some devices have no location recorded — location helps identify where each device is fitted. Continue without locations?')) return;
@@ -1630,9 +1860,10 @@ export async function fireNext() {
           var _sfList = ['sysGrade','sysCategory','sysMfr','sysModel','sysInterlinkMethod','sysPowerSupply',
             'sysDomPanelMake','sysDomPanelModel','sysDomZones','sysPanelMake','sysPanelModel','sysZones',
             'sysLoops','sysCommType','sysAge','cableType','alarmSignalType','panelAccessLevel',
-            'sysCommissionDate','sysDrawingRef','monitoringContractRef'];
+            'sysCommissionDate','sysDrawingRef','monitoringContractRef','areasProtected','sysAcceptDate'];
           var _sfFilled = [];
           _sfList.forEach(function(f){ if (!(_w[f]||'').toString().trim() && (_pld[f]||'').toString().trim()) { _w[f] = _pld[f]; _sfFilled.push(f); } });
+          if (_w.certType === 'FA.4' && !(_w.sysAcceptDate||'').trim() && (_pld.acceptDate||'').trim()) { _w.sysAcceptDate = _pld.acceptDate; _sfFilled.push('sysAcceptDate'); }
           if (_sfFilled.length) { _w._sysPrefillNote = 'System details pre-filled from last visit — ' + (_pl.ref_number||'previous cert') + ' on ' + (_pl.test_date||'') + '. Tap any field to change.'; }
         }
       }
@@ -1681,7 +1912,11 @@ export function fireBack() {
 }
 
 export function fireRestoreAutosave() {
-  if (_w._savedDraft) { var d = _fireUpgradeOld(_w._savedDraft); Object.assign(_w, d); _w._savedDraft = null; }
+  if (_w._savedDraft) {
+    var d = _fireUpgradeOld(_w._savedDraft); Object.assign(_w, d); _w._savedDraft = null;
+    // A draft saved on an older FA.3 template (before the four certificates) is left as it is
+    if (!_w._editId && NEWEST_LAYOUT[_w.certType] && (_w.certType !== 'FA.3' || Number(_w.formV) >= 2)) _stampNewestLayout();
+  }
   _fireDirty = false; fireRenderStep();
 }
 export function fireDiscardAutosave() {
@@ -1709,6 +1944,14 @@ export async function fireSave() {
   if (_isV2() && !(_w.areasProtected||'').trim()) {   // the new layout prints it, so a certificate moved to it must have it too
     toast('Say which areas the system protects — go back to the System step', 'error');
     _w.step = 4; fireRenderStep(); return;
+  }
+  var _v3p2 = _v3SystemProblem();
+  if (_v3p2) { toast(_v3p2 + ' — go back to the System step', 'error'); _w.step = 4; fireRenderStep(); return; }
+  // A certificate on the third template keeps the company details it is issued with. An edit keeps the ones it already has
+  // (unless the engineer chose today's), and a certificate moved to the third template gets them now.
+  if (_isV3() && (!isEdit || !_w.coSnap)) {
+    _w.coSnap = Object.assign(coDetailsNow(), { at: new Date().toISOString() });
+    if (!(_w.engineerRegNo || '').trim()) _w.engineerRegNo = getSetting('fa_engineer_reg_no', '');   // an older certificate never stored it
   }
   if (await mustKeepOnDevice()) {
     var _ofRec = Object.assign({}, _w, { savedAt: new Date().toISOString() });
@@ -2318,15 +2561,26 @@ function _fireOpenForEdit(r, toNew) {
 // old answer is never printed under a new question; everything else carries over. It opens on the System step, where the new questions start.
 function _moveToNewLayout() {
   var n = NEWEST_LAYOUT[_w.certType]; if (!n) return;
+  var from = Number(_w.formV) || 1;
   _w.formV = n.formV;
   _w._moveToNew = true;
-  if (V2_CATEGORY_BASIS.indexOf(_w.sysCategoryRiskAssessment) < 0) _w.sysCategoryRiskAssessment = '';
-  // The old schedule was a servicing list. An answer stays only where the item reads exactly the same on the new checklist.
-  var was = {}, same = {}, kept = {};
-  COM_SCHEDULE_ITEMS.forEach(function(sec) { sec[1].forEach(function(it) { was[it[0]] = it[1]; }); });
-  COM_COMMISSIONING_ITEMS.forEach(function(sec) { sec[1].forEach(function(it) { if (was[it[0]] === it[1]) same[it[0]] = true; }); });
-  Object.keys(_w.scheduleItems || {}).forEach(function(k) { if (same[k] && _w.scheduleItems[k]) kept[k] = _w.scheduleItems[k]; });
-  _w.scheduleItems = kept;
+  if (_w.certType === 'FA.3' && from < 2) {
+    // First template of FA.3 to the four certificates: the old schedule was a servicing list, so an answer stays only where the item
+    // reads exactly the same on the new checklist.
+    if (V2_CATEGORY_BASIS.indexOf(_w.sysCategoryRiskAssessment) < 0) _w.sysCategoryRiskAssessment = '';
+    var was = {}, same = {}, kept = {};
+    COM_SCHEDULE_ITEMS.forEach(function(sec) { sec[1].forEach(function(it) { was[it[0]] = it[1]; }); });
+    COM_COMMISSIONING_ITEMS.forEach(function(sec) { sec[1].forEach(function(it) { if (was[it[0]] === it[1]) same[it[0]] = true; }); });
+    Object.keys(_w.scheduleItems || {}).forEach(function(k) { if (same[k] && _w.scheduleItems[k]) kept[k] = _w.scheduleItems[k]; });
+    _w.scheduleItems = kept;
+  }
+  if (from < 3) {
+    // The third template asks outright whether there are variations: what the certificate already says answers it where it can.
+    // The second FA.3 template printed "None" when it was blank, so a blank there means none.
+    if ((_w.departuresNotes || '').trim()) _w.varStatement = 'some';
+    else if (_w.certType === 'FA.3' && from === 2) _w.varStatement = 'none';
+    if (_w.certType === 'FA.1' && !_w.respFor) _w.respFor = ['Design', 'Installation', 'Commissioning'];   // an FA.1 always took all three
+  }
   _w._visited = {};
   _w.step = STEPS.indexOf('system');
 }

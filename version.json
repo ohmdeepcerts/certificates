@@ -1,8 +1,13 @@
 {
-  "v": "2.4.97",
-  "build": 279,
-  "new": 1,
+  "v": "2.4.98",
+  "build": 280,
+  "new": 5,
   "changes": [
+    "New: Fire Alarm certificates have a newer template for all four types. A new certificate says clearly whether there are any variations from the standard and who agreed to them, and prints the word None when there are none. For commercial certificates it also says why, the date, and whether it is written in the system logbook. When a system covers only part of a building, the certificate says which areas.",
+    "New: A Fire Alarm certificate now keeps your company details as they were on the day it was issued. If you change your company name, address or scheme number in Settings later, certificates you already issued do not change.",
+    "New: Home Fire Alarm certificates (FA.1 and FA.2) have a smoke and carbon monoxide alarm record for homes let to a tenant, and say who was given the operating instructions. The installation certificate (FA.1) also says which of the design, installation and commissioning you are certifying, and whether the whole system was tested.",
+    "New: Commercial Fire Alarm certificates (FA.3 and FA.4) have the new checks from BS 5839-1:2025, including remote access security. The servicing report (FA.4) works out the false alarm rate for you and records the date the system was accepted and what the responsible person was reminded of. The installation certificate (FA.3) records the advice given at handover. A heat detector listed in a room where people sleep now shows a warning.",
+    "Changed: Pressing Edit on an older Fire Alarm certificate now asks whether to move it to the newer template or keep it as it is (for corrections only). Certificates you issued before still print exactly as they did.",
     "Fixed: Anything typed into a certificate, such as an address, a reference number or a date, is now always shown exactly as typed in the lists, previews and certificates for PAT, Gas, Emergency Lighting, Fire Alarm and AOV. Before, unusual text (for example odd symbols pasted in from another program) could upset how part of a page looked or behaved. Certificates typed normally look exactly the same.",
     "Fixed: A new gas certificate could end up as two certificates. This happened if you saved it with no signal and then saved it again once the signal came back, or if you pressed Save again after a 'Save failed' message. It now always saves over the same certificate. Pressing Issue also no longer warns that a certificate was already made for the address when the only one is your own saved draft.",
     "Fixed: On a Fire Alarm certificate, the Pass, Fail and N/A marks on the checklist page (the Schedule of Items Inspected, and the Commissioning Checklist on a new commercial certificate) did not look like the ones on the other pages. They are now the same on every page. Certificates you issued before also print with the new marks when you download them again; nothing else on them changes.",

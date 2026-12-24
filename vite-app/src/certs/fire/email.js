@@ -74,7 +74,7 @@ function _buildFireEmailHTML(rec) {
   var addrParts = [rec.premisesName, rec.premAddr1, rec.premAddr2, rec.premAddr3, rec.premPostcode].filter(Boolean);
   var addrHtml  = addrParts.map(e).join('<br>');
   var sat       = (rec.outcome || '').toUpperCase() === 'SATISFACTORY' || (rec.outcome || '').toUpperCase() === 'PASS';
-  var firstSvc  = rec.certType === 'FA.3' && Number(rec.formV) === 2;   // new installation: servicing is counted from acceptance
+  var firstSvc  = rec.certType === 'FA.3' && Number(rec.formV) >= 2;   // new installation: servicing is counted from acceptance
   var contactParts = [];
   if (coPhone)   contactParts.push(e(coPhone));
   if (coWebsite) contactParts.push('<a href="' + e(coWebsite) + '" style="color:#d97706;text-decoration:none">' + e(coWebsite.replace(/^https?:\/\//, '')) + '</a>');
