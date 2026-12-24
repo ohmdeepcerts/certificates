@@ -185,10 +185,11 @@ var _DEFAULT_NOTE = 'This certificate may be required by an authority responsibl
 function _buildSchedulePdf(schedDefs, schedItems) {
   var items = schedItems || {};
 
+  // The same Pass / Fail / N/A pills as on every other page of the certificate (they used to be filled, in capitals, on this page only)
   function _pill(v) {
-    if (v==='PASS') return '<span style="display:inline-block;padding:2px 9px;border-radius:10px;background:#dcfce7;color:#166534;font-size:9px;font-weight:700;letter-spacing:.05em;white-space:nowrap">PASS</span>';
-    if (v==='FAIL') return '<span style="display:inline-block;padding:2px 9px;border-radius:10px;background:#fee2e2;color:#991b1b;font-size:9px;font-weight:700;letter-spacing:.05em;white-space:nowrap">FAIL</span>';
-    if (v==='N/A')  return '<span style="display:inline-block;padding:2px 9px;border-radius:10px;background:#f1f5f9;color:#64748b;font-size:9px;font-weight:600;letter-spacing:.04em;white-space:nowrap">N/A</span>';
+    if (v==='PASS') return '<span class="ppill">Pass</span>';
+    if (v==='FAIL') return '<span class="fpill">Fail</span>';
+    if (v==='N/A')  return '<span class="napill">N/A</span>';
     return '<span style="display:inline-block;width:14px;height:14px;border:1.5px solid #d1c4b8;border-radius:50%;vertical-align:middle"></span>';
   }
 

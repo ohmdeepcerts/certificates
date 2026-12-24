@@ -1,8 +1,10 @@
 {
-  "v": "2.4.94",
-  "build": 276,
-  "new": 1,
+  "v": "2.4.95",
+  "build": 277,
+  "new": 2,
   "changes": [
+    "Fixed: On a Fire Alarm certificate, the Pass, Fail and N/A marks on the checklist page (the Schedule of Items Inspected, and the Commissioning Checklist on a new commercial certificate) did not look like the ones on the other pages. They are now the same on every page. Certificates you issued before also print with the new marks when you download them again; nothing else on them changes.",
+    "Fixed: A Fire Alarm PDF took about 7 seconds to make when there was no signal, much longer on a weak one, and then left the property's earlier visits off. With no signal it now makes the PDF straight away, and on a weak signal it waits no more than 5 seconds. The earlier visits are still printed, taken from the copy of the Fire Alarm list saved on the device, and a short message says so.",
     "Fixed: On a wide screen, the date and the result (for example Fail or Satisfactory) of an AOV certificate in the AOV list could run into each other and be hard to read. The result now sits on its own line under the certificate number.",
     "New: AOV Certificates for smoke ventilation systems. You can now issue an Installation, Commissioning and Acceptance certificate, an Inspection, Test and Service certificate, or a Condition Report, in the same design as the Fire Alarm and Emergency Lighting certificates. They have their own list with search, Edit, Delete and the Recycle Bin. The Dashboard search and the Compliance page include them, and an AOV certificate can be saved on the device when there is no signal.",
     "New: A new AOV Panel tab in Settings holds your company name, engineer name and position, scheme badge and number, logo, signature, test instruments and a switch for the automatic email. Until you save your own details, it starts from your Fire Alarm and Emergency Lighting details.",

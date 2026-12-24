@@ -16,7 +16,7 @@ import { askTemplateChoice } from '../_core/templateChoice.js';
 
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
 import { idbEnqueue, refreshSyncBadge, mustKeepOnDevice } from '../../lib/offline.js';
-import { loadList } from '../../lib/saved-copy.js';
+import { loadList, latestOrSaved } from '../../lib/saved-copy.js';
 
 let _w = {};
 let _dir = { properties: null };
@@ -1830,26 +1830,57 @@ async function _findSameProperty(rec, opts) {
   return hit;
 }
 
-async function _fetchSiteHistory(rec) {
-  try {
-    var matchTerm = (rec.premPostcode || '').trim() || (rec.premAddr1 || rec.premisesName || '').trim();
-    if (!matchTerm) return [];
-    var { data } = await sb.from('fire_certs')
-      .select('ref_number,test_date,outcome,cert_type,premisesName:data->>premisesName,premAddr1:data->>premAddr1,premAddr2:data->>premAddr2,premPostcode:data->>premPostcode')
-      .ilike('premises_address', '%' + matchTerm + '%')
-      .neq('ref_number', rec.ref || '')
-      .is('deleted_at', null)
-      .limit(200);
-    var key = _propertyKey(rec);
-    var sortable = function(ukDate) { return (ukDate || '').split('/').reverse().join(''); };
-    var thisVisit = sortable(rec.testDate);
-    // History means visits dated before this certificate, so a re-download never gains later ones
-    return (data || [])
-      .filter(function(h) { return _propertyKey(h) === key && h.test_date && (!thisVisit || sortable(h.test_date) < thisVisit); })
-      .sort(function(a, b) { return sortable(b.test_date).localeCompare(sortable(a.test_date)); })
-      .slice(0, 10);
-  } catch(e) { return []; }
+// The visits before this certificate to exactly this property, newest first, ten at most. Each row carries the property's name and
+// address lines picked out (premisesName, premAddr1, premAddr2, premPostcode), whether it came from the server or from the saved list.
+function _earlierVisits(rec, rows) {
+  var key = _propertyKey(rec);
+  var sortable = function(ukDate) { return (ukDate || '').split('/').reverse().join(''); };
+  var thisVisit = sortable(rec.testDate);
+  // History means visits dated before this certificate, so a re-download never gains later ones
+  return (rows || [])
+    .filter(function(h) { return h.ref_number !== (rec.ref || '') && _propertyKey(h) === key && h.test_date && (!thisVisit || sortable(h.test_date) < thisVisit); })
+    .sort(function(a, b) { return sortable(b.test_date).localeCompare(sortable(a.test_date)); })
+    .slice(0, 10);
 }
+
+// How long the server may take to list the earlier visits before the copy of the Fire list saved on this device is used instead.
+// Without this a PDF waited out the library's retries (7 seconds with no signal, much longer on a weak one) and then left them out.
+const HISTORY_WAIT = 5000;
+
+async function _fetchSiteHistory(rec) {
+  var matchTerm = (rec.premPostcode || '').trim() || (rec.premAddr1 || rec.premisesName || '').trim();
+  if (!matchTerm) return [];
+  if (navigator.onLine) {
+    var stop = new AbortController();
+    var timer = setTimeout(function() { stop.abort(); }, HISTORY_WAIT);
+    try {
+      var res = await sb.from('fire_certs')
+        .select('ref_number,test_date,outcome,cert_type,premisesName:data->>premisesName,premAddr1:data->>premAddr1,premAddr2:data->>premAddr2,premPostcode:data->>premPostcode')
+        .ilike('premises_address', '%' + matchTerm + '%')
+        .neq('ref_number', rec.ref || '')
+        .is('deleted_at', null)
+        .limit(200)
+        .abortSignal(stop.signal);
+      if (!res.error) return _earlierVisits(rec, res.data);
+    } catch(e) { /* the saved copy, below */ }
+    finally { clearTimeout(timer); }
+  }
+  // No signal, or no answer in time: the copy of the list saved on this device (every certificate as of the last time the list was opened)
+  var saved = await latestOrSaved('_cache_fire_history', function() { return { error: { message: 'saved copy only' } }; }, false);
+  if (!saved.rows) return [];
+  var found = _earlierVisits(rec, saved.rows.filter(function(r) { return !r.deleted_at; }).map(function(r) {
+    var d = r.data || {};
+    return { ref_number: r.ref_number, test_date: r.test_date, outcome: r.outcome, cert_type: r.cert_type,
+             premisesName: d.premisesName, premAddr1: d.premAddr1, premAddr2: d.premAddr2, premPostcode: d.premPostcode };
+  }));
+  // Say where they came from, but not on every click while someone looks through certificates with no signal
+  if (found.length && Date.now() - _historyNoteAt > 60000) {
+    _historyNoteAt = Date.now();
+    toast((navigator.onLine ? 'Could not get the latest visits' : 'No signal') + ', so the earlier visits shown are from the copy saved on this device.', 'info', 6000);
+  }
+  return found;
+}
+let _historyNoteAt = 0;
 
 export async function fireOpenCert(rec) {
   var siteHistory = await _fetchSiteHistory(rec);
