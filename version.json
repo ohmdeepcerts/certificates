@@ -1,8 +1,9 @@
 {
-  "v": "2.4.93",
-  "build": 275,
-  "new": 3,
+  "v": "2.4.94",
+  "build": 276,
+  "new": 1,
   "changes": [
+    "Fixed: On a wide screen, the date and the result (for example Fail or Satisfactory) of an AOV certificate in the AOV list could run into each other and be hard to read. The result now sits on its own line under the certificate number.",
     "New: AOV Certificates for smoke ventilation systems. You can now issue an Installation, Commissioning and Acceptance certificate, an Inspection, Test and Service certificate, or a Condition Report, in the same design as the Fire Alarm and Emergency Lighting certificates. They have their own list with search, Edit, Delete and the Recycle Bin. The Dashboard search and the Compliance page include them, and an AOV certificate can be saved on the device when there is no signal.",
     "New: A new AOV Panel tab in Settings holds your company name, engineer name and position, scheme badge and number, logo, signature, test instruments and a switch for the automatic email. Until you save your own details, it starts from your Fire Alarm and Emergency Lighting details.",
     "New: An AOV certificate is emailed to the client as soon as it is issued, with your copy addresses added. You can switch this off in Settings, AOV Panel. The Email button on the list always works.",
