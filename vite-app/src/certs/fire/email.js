@@ -41,7 +41,7 @@ async function _sendFireEmail(rec, toEmail, auto) {
     var rawRef = rec.ref || rec.refNumber || rec.ref_number || '';
     var pdfName = 'Fire_Alarm_' + (rawRef || 'cert').replace(/[^\w-]/g, '_') + '.pdf';
     var client  = rec.clientName || 'Client';
-    var subj    = buildEmailSubject('Fire Alarm', rawRef, rec.premAddr1 || '');
+    var subj    = buildEmailSubject(_fireDocName(rec).replace(/ Certificate$/, ''), rawRef, rec.premAddr1 || '');
     var bcc     = getSetting('email_bcc', '');
     var cc      = getGlobalCC();
     var html    = _buildFireEmailHTML(rec);
@@ -66,8 +66,17 @@ async function _sendFireEmail(rec, toEmail, auto) {
   }
 }
 
+// What the certificate is called in the email (an extension or a verification has its own name)
+function _fireDocName(rec) {
+  return rec.certType === 'FA.5' ? 'Fire Alarm Extension / Modification Certificate'
+    : rec.certType === 'FA.6' ? 'Fire Alarm Verification Certificate'
+    : 'Fire Alarm Certificate';
+}
+
 function _buildFireEmailHTML(rec) {
   var e = function(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+  var docName   = _fireDocName(rec);
+  var dateLabel = rec.certType === 'FA.5' ? 'Date of Work' : rec.certType === 'FA.6' ? 'Date of Verification' : 'Test Date';
   var co        = getSetting('company_name', 'OHM Electrical Engineering Ltd');
   var coPhone   = getSetting('company_phone', getSetting('el_co_phone', ''));
   var coWebsite = getSetting('el_co_website', '');
@@ -118,7 +127,7 @@ function _buildFireEmailHTML(rec) {
 
     + '<tr><td style="background:#fffaf8;padding:14px 28px 0">'
     + '<div style="font-size:9px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:#d97706;margin-bottom:4px">Fire Alarm</div>'
-    + '<div style="font-size:24px;font-weight:700;color:#7f1d1d;line-height:1.2;font-family:Georgia,serif">Fire Alarm Certificate</div>'
+    + '<div style="font-size:24px;font-weight:700;color:#7f1d1d;line-height:1.2;font-family:Georgia,serif">' + e(docName) + '</div>'
     + '</td></tr>'
 
     + '<tr><td style="background:linear-gradient(90deg,#7f1d1d,#991b1b);border-top:1px solid #d97706;padding:10px 28px">'
@@ -131,11 +140,11 @@ function _buildFireEmailHTML(rec) {
 
     + '<tr><td style="padding:24px 28px">'
     + '<p style="margin:0 0 16px;font-size:15px;color:#182420">Dear ' + e(rec.clientName || 'Client') + ',</p>'
-    + '<p style="margin:0 0 22px;font-size:13px;color:#6b5050;line-height:1.7">Please find attached your Fire Alarm Certificate for the premises listed below. Please retain this document for your records and compliance purposes.</p>'
+    + '<p style="margin:0 0 22px;font-size:13px;color:#6b5050;line-height:1.7">Please find attached your ' + e(docName) + ' for the premises listed below. Please retain this document for your records and compliance purposes.</p>'
 
     + '<table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e8d5d0;border-radius:5px;overflow:hidden;margin:0 0 24px;border-collapse:collapse">'
     + '<tr>' + lbl('Premises') + val(addrHtml || '—') + '</tr>'
-    + '<tr>' + lbl('Test Date') + val(e(rec.testDate || '—')) + '</tr>'
+    + '<tr>' + lbl(dateLabel) + val(e(rec.testDate || '—')) + '</tr>'
     + '<tr>' + lbl('Outcome')
     + (sat
       ? '<td style="padding:9px 16px;font-size:13px;font-weight:700;color:#15803d;border-bottom:1px solid #e8d5d0;vertical-align:top;background:linear-gradient(90deg,rgba(21,128,61,.06),transparent)">&#10003;&ensp;SATISFACTORY</td>'

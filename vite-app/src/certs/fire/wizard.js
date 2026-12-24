@@ -8,7 +8,7 @@ import { buildCertRefSeq, NO_NUMBER, _pcScore, _refAddrPart } from '../_core/ref
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { mountDateStep, ukToIso, isoToUk, dueIso } from '../../lib/date-step.js';
 import { attachFireFieldAC } from '../../directory/directory.js';
-import { fireBuildCertHTML, GRADE_TEXT, COM_COMMISSIONING_ITEMS, ACCEPT_DOCS, COM_SERVICING_ITEMS_V3, COM_COMMISSIONING_ITEMS_V3, coDetailsNow, falseAlarmInfo, heatInSleepingRoom } from './pdf.js';
+import { fireBuildCertHTML, GRADE_TEXT, COM_COMMISSIONING_ITEMS, ACCEPT_DOCS, COM_SERVICING_ITEMS_V3, COM_COMMISSIONING_ITEMS_V3, coDetailsNow, falseAlarmInfo, heatInSleepingRoom, EXT_KINDS, EXT_ACTIONS, EXT_CHECKS, VER_SCOPES, VER_CHECKS } from './pdf.js';
 import { paginateWhenReady } from '../_core/paginate.js';
 import { fitBadgesForPdf } from '../_core/badges.js';
 import { tryPremiumPdf, saveOrSharePdf, blobToBase64 } from '../_core/premiumPdf.js';
@@ -35,6 +35,8 @@ const CERT_TYPES = [
   { id:'FA.2', label:'FA.2 — Inspection & Service Certificate', sub:'Annual inspection and service of a home fire alarm — BS 5839-6 (dwellings)', domestic:true },
   { id:'FA.3', label:'FA.3 — Installation/Commissioning Certificate', sub:'New fire alarm in non-domestic premises — BS 5839-1. Design, installation, commissioning and acceptance certificates', domestic:false },
   { id:'FA.4', label:'FA.4 — Inspection & Servicing Report', sub:'Inspection and servicing of a fire alarm in non-domestic premises — BS 5839-1', domestic:false },
+  { id:'FA.5', label:'FA.5 — Extension / Modification Certificate', sub:'Work added to, changed on or taken out of an existing fire alarm in non-domestic premises, including a control panel software update — BS 5839-1', domestic:false },
+  { id:'FA.6', label:'FA.6 — Verification Certificate', sub:'An independent check that an existing fire alarm in non-domestic premises agrees with its documents and the standard — BS 5839-1', domestic:false },
 ];
 
 // The newest template of each fire type. The first template has no formV. FA.3 had a second (formV 2): separate Design, Installation,
@@ -49,6 +51,9 @@ const NEWEST_LAYOUT = {
   'FA.2': { formV: 3, what: 'it states clearly whether there are any variations from the standard, records who was given the instructions, includes a smoke and carbon monoxide alarm record, and ' + _CO_KEPT },
   'FA.3': { formV: 3, what: 'it records any variations in full, adds the remote access security checks and the advice given at handover, and ' + _CO_KEPT },
   'FA.4': { formV: 3, what: 'it adds the new BS 5839-1:2025 service checks, works out the false alarm rate, records any variations in full, and ' + _CO_KEPT },
+  // FA.5 and FA.6 began on the third template, so there is nothing older for them to move up from
+  'FA.5': { formV: 3, what: 'it ' + _CO_KEPT },
+  'FA.6': { formV: 3, what: 'it ' + _CO_KEPT },
 };
 // What can decide the category of a new FA.3 system (the old layout asked whether the category matched the risk assessment)
 const V2_CATEGORY_BASIS = ['Fire risk assessment','Fire strategy','Client or insurer requirement','Building control'];
@@ -221,6 +226,14 @@ const _ANNEX_SCHED_MAP = {
 const _SCHED_ANNEX_MAP = Object.fromEntries(Object.entries(_ANNEX_SCHED_MAP).map(function(e){return[e[1],e[0]];}));
 
 function _isComm() { return _w.certType === 'FA.3' || _w.certType === 'FA.4'; }
+// FA.5 (extension / modification) and FA.6 (verification) are for non-domestic systems (BS 5839-1:2025). They keep the twelve steps and the
+// first four screens, and have their own screens from System to Outcome. They are not "commercial" for the checks that belong to FA.3 and FA.4.
+function _isExtVer() { return _w.certType === 'FA.5' || _w.certType === 'FA.6'; }
+function _stepLabels() {
+  if (_w.certType === 'FA.5') return ['Type','Dates','Premises','Client','System','The work','Devices','Tests','Interfaces','Defects','Outcome','Review'];
+  if (_w.certType === 'FA.6') return ['Type','Dates','Premises','Client','System','Scope','Devices','Checks','Interfaces','Defects','Outcome','Review'];
+  return STEP_LABELS;
+}
 
 function todayStr() {
   var d = new Date();
@@ -327,6 +340,11 @@ function _initFire() {
     cableType: '', alarmSignalType: '', panelAccessLevel: '', sysAge: '',
     testMethod: '', zonalVerification: '',
     personInControl: '',
+    // FA.5 (extension / modification) and FA.6 (verification)
+    sysExistingRef: '', sysExistingDate: '',
+    extWork: '', extReason: '', extKinds: [], extFwOld: '', extFwNew: '',
+    verScope: '', verScopeNote: '', verAskedBy: '', verIndep: '', verIndepNote: '',
+    verDesignBy: '', verDesignRef: '', verInstallBy: '', verInstallRef: '', verCommBy: '', verCommRef: '', verMaintBy: '',
     prevVisitsCount: '', freeholderNotified: '', fireBrigadeNotified: '',
     responsiblePersonTitle: '', responsiblePersonTel: '',
     annexGChecks: {}, annexFa2Checks: {s01:'PASS',s02:'PASS',s03:'PASS',s04:'PASS',s05:'PASS',s06:'PASS',s07:'PASS',s08:'N/A',s09:'PASS',s10:'PASS'},
@@ -351,7 +369,8 @@ export function startNewFireWithType(certType) {
   startNewFire(); _w.certType = certType; _w.step = 1;
   _stampNewestLayout();   // a new certificate is on the newest template of its type
   // The type was chosen before this step, so the next due date gets its usual starting value here
-  if (!_w.nextInspDate && _w.testDate) _w.nextInspDate = _addMonths(_w.testDate, (certType === 'FA.3' || certType === 'FA.4') ? 6 : 12);
+  // (An extension or a verification does not set a new date by itself: the date can be left blank)
+  if (!_w.nextInspDate && _w.testDate && !_isExtVer()) _w.nextInspDate = _addMonths(_w.testDate, (certType === 'FA.3' || certType === 'FA.4') ? 6 : 12);
   navigate('fire-new');
 }
 
@@ -369,7 +388,7 @@ export function fireUpdateSubtitle() {
     hs.textContent = (_w.certType||'FA') + ' · ' + _w.baseRef + ' · Awaiting address…';
   } else if (_w.certType) {
     hs.textContent = _w.certType + (navigator.onLine ? ' · Reserving ref…' : ' · Number given on upload');
-  } else { hs.textContent = _isComm() ? 'BS 5839-1 Fire Alarm' : 'BS 5839-6 Fire Alarm'; }
+  } else { hs.textContent = (_isComm() || _isExtVer()) ? 'BS 5839-1 Fire Alarm' : 'BS 5839-6 Fire Alarm'; }
 }
 
 export function fireRenderStep() {
@@ -380,7 +399,7 @@ export function fireRenderStep() {
   var tabsEl = document.getElementById('fire-step-tabs');
   var pbarEl = document.getElementById('fire-pbar-fill');
   if (tabsEl) {
-    tabsEl.innerHTML = STEP_LABELS.map((lbl,i) => {
+    tabsEl.innerHTML = _stepLabels().map((lbl,i) => {
       var visited = !!_w._visited[i];
       var cls = i === s ? 'active' : visited ? 'done' : '';
       return `<button class="wiz-step-tab ${cls}" onclick="fireJumpStep(${i})" title="${lbl}"><span class="tab-num">${visited && i !== s ? '&#10003;' : i+1}</span><span class="tab-lbl">&nbsp;${lbl}</span></button>`;
@@ -413,6 +432,7 @@ export function fireRenderStep() {
     if (_w.certType) {
       var _visitTypes = _isComm()
         ? ['Quarterly Service','6-Monthly Service','Annual Service','Emergency Call-out','Commissioning','Handover Inspection','Other']
+        : _isExtVer() ? ['Planned works','Emergency Call-out','Client request','Insurer request','Other']
         : ['Annual Service','Emergency Call-out','Commissioning','Handover Inspection','Other'];
       html += `<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">`;
       html += `<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:10px"><i class="fa-solid fa-clipboard-list" style="margin-right:5px"></i>Visit Details</div>`;
@@ -427,7 +447,9 @@ export function fireRenderStep() {
   // ── Step 1: Dates ─────────────────────────────────────────────────────────
   } else if (s === 1) {
     html += `<h2 class="wiz-title">Dates</h2>`;
-    html += `<p style="color:var(--muted);font-size:13px;margin-bottom:12px">When was the test or visit, and when is the ${_isV2() ? 'first service' : 'next inspection'} due?</p>`;
+    html += _isExtVer()
+      ? `<p style="color:var(--muted);font-size:13px;margin-bottom:12px">${_w.certType === 'FA.5' ? 'On what day was the work done?' : 'On what day was the system verified?'} The next inspection date can be left blank: this certificate does not have to set one.</p>`
+      : `<p style="color:var(--muted);font-size:13px;margin-bottom:12px">When was the test or visit, and when is the ${_isV2() ? 'first service' : 'next inspection'} due?</p>`;
     html += `<div id="fire-dates-mount"></div>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue to address <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
@@ -479,6 +501,11 @@ export function fireRenderStep() {
     html += `<div class="wiz-field"><label>Responsible Person Contact Number <span class="lbl-opt">(optional)</span></label><input type="tel" value="${esc(_w.responsiblePersonTel||'')}" oninput="fireSet('responsiblePersonTel',this.value)" placeholder="e.g. 07700 900123" style="max-width:200px"></div>`;
     html += `<div class="wiz-field"><label>Person in control at time of work <span class="lbl-opt">(optional)</span></label><input value="${esc(_w.personInControl||'')}" oninput="fireSet('personInControl',this.value)" placeholder="Name and role of person present, e.g. Site Manager John Smith" style="max-width:320px"></div>`;
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
+
+  // ── FA.5 and FA.6: their own screens for System, the work or scope, Devices, Tests or Checks, Interfaces and Outcome ──
+  // (Defects and Review are the same as for the other types.)
+  } else if (_isExtVer() && ((s >= 4 && s <= 8) || s === 10)) {
+    html += _extStep(s);
 
   // ── Step 4: System details ────────────────────────────────────────────────
   } else if (s === 4) {
@@ -831,7 +858,7 @@ export function fireRenderStep() {
 
   // ── Step 9: Defects ───────────────────────────────────────────────────────
   } else if (s === 9) {
-    var _isCommDef = _isComm();
+    var _isCommDef = _isComm() || _isExtVer();   // BS 5839-1 severities (C1, C2, C3 and FI)
     var _defTitle = 'Defects & Recommendations';
     html += `<h2 class="wiz-title">${_defTitle}</h2>`;
     // Carry-forward defects section (FA.4 only)
@@ -985,7 +1012,7 @@ export function fireRenderStep() {
     var addr = [_w.premAddr1, _w.premAddr2, _w.premAddr3, _w.premPostcode].filter(Boolean).join(', ');
     var typeLabel = (CERT_TYPES.find(t => t.id === _w.certType)||{}).label || _w.certType;
     html += `<h2 class="wiz-title">Review & Issue</h2>`;
-    if (!_isV2()) {   // a new commercial system has the Acceptance certificate instead
+    if (!_isV2() && !_isExtVer()) {   // a new commercial system has the Acceptance certificate instead; FA.5 and FA.6 have no acknowledgment
       html += `<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:16px">`;
       html += `<div style="font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--muted);margin-bottom:10px">${_isComm() ? 'RESPONSIBLE PERSON ACKNOWLEDGMENT' : 'TENANT / OCCUPIER ACKNOWLEDGMENT'} <span style="font-weight:400;color:var(--muted)">(optional)</span></div>`;
       html += `<div class="wiz-field" style="margin-bottom:8px"><label>${_isComm() ? 'Name of responsible person' : 'Tenant / Occupier Name'}</label><input value="${esc(_w.tenantName)}" oninput="fireSet('tenantName',this.value)" placeholder="Leave blank if not applicable"></div>`;
@@ -1172,6 +1199,291 @@ function _detCard(det, i) {
   return html;
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// FA.5 (extension / modification) and FA.6 (verification)
+// They have their own screens for System, the work or the scope, Devices, Tests or Checks, Interfaces and Outcome. The other screens
+// are the ones the other types use. What each of them prints is in pdf.js. The wording is written for this app and has to be checked
+// against the BS 5839-1:2025 model certificates (Annex G) before it is relied on.
+// ═════════════════════════════════════════════════════════════════════════════
+const _EXTVER_OPTIONAL = new Set(['ext_fw', 'ext_redundant', 'ver_d_accept', 'ver_iface']);   // may not apply to the system: "Pass all" leaves these to the engineer
+function _extVerDefs() { return _w.certType === 'FA.5' ? EXT_CHECKS : VER_CHECKS; }
+// The checks answered Fail, as [id, label]
+function _extVerFails() {
+  var out = [], s = _w.scheduleItems || {};
+  _extVerDefs().forEach(function(sec) { sec[1].forEach(function(it) { if (s[it[0]] === 'FAIL') out.push(it); }); });
+  return out;
+}
+// What is missing on the work or scope screen (checked again when the certificate is issued)
+function _extScopeProblem() {
+  if (!_isExtVer()) return '';
+  if (_w.certType === 'FA.5') {
+    if (!(_w.extWork || '').trim()) return 'Describe the work that was carried out';
+    if ((_w.extKinds || []).some(function(k) { return /firmware/i.test(k); }) && !(_w.extFwNew || '').trim()) return 'Say which firmware version the control panel was updated to';
+    return '';
+  }
+  if (!_w.verScope) return 'Say whether the whole system or only part of it was verified';
+  if (_w.verScope === 'Part of the system' && !(_w.verScopeNote || '').trim()) return 'Say which part of the system was verified';
+  if (_w.verIndep !== 'independent' && _w.verIndep !== 'involved') return 'Say whether the verifier is independent of the system';
+  if (_w.verIndep === 'involved' && !(_w.verIndepNote || '').trim()) return 'Say how the verifier was involved with the system';
+  return '';
+}
+function _extNav() {
+  return '<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button></div>';
+}
+function _extIntro(text) { return '<p style="font-size:12px;color:var(--muted);margin:0 0 12px;line-height:1.5">' + text + '</p>'; }
+function _extTextarea(label, key, rows, ph) {
+  return '<div class="wiz-field"><label>' + label + '</label><textarea rows="' + rows + '" oninput="fireSet(\'' + key + '\',this.value)" placeholder="' + esc(ph || '') + '" style="width:100%;font-size:13px;resize:vertical">' + esc(_w[key] || '') + '</textarea></div>';
+}
+
+function _extStep(s) {
+  if (s === 4) return _extSystemStep();
+  if (s === 5) return _w.certType === 'FA.5' ? _extWorkStep() : _verScopeStep();
+  if (s === 6) return _extDevicesStep();
+  if (s === 7) return _extChecksStep();
+  if (s === 8) return _extIfacesStep();
+  if (s === 10) return _extOutcomeStep();
+  return '';
+}
+
+// Step 4: the system as it is at the premises
+function _extSystemStep() {
+  var isExt = _w.certType === 'FA.5';
+  var h = '<h2 class="wiz-title">' + (isExt ? 'The Existing System' : 'The System Being Verified') + '</h2>';
+  if (_w._sysPrefillNote) {
+    h += '<div style="display:flex;gap:8px;align-items:flex-start;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:10px 13px;margin-bottom:12px"><i class="fa-solid fa-rotate" style="color:#16a34a;font-size:13px;margin-top:2px;flex-shrink:0"></i><span style="font-size:12px;color:#166534;line-height:1.5">' + esc(_w._sysPrefillNote) + '</span></div>';
+  }
+  h += _extIntro(isExt
+    ? 'Describe the fire alarm as it is at the premises. The details are copied from the last certificate for this address when there is one.'
+    : 'Describe the fire alarm that was verified. The details are copied from the last certificate for this address when there is one.');
+  if (isExt) {
+    h += _v2In('Certificate of the original system <span class="lbl-opt">(optional)</span>', 'sysExistingRef', 'Reference of its installation or commissioning certificate, if there is one');
+    h += _v2In('Date of that certificate <span class="lbl-opt">(optional)</span>', 'sysExistingDate', 'DD/MM/YYYY', 'max-width:160px');
+  }
+  h += '<div class="wiz-field"><label>System Category</label><div class="chip-row">';
+  COM_CATS.forEach(function(c) { h += '<button class="chip' + (_w.sysCategory === c ? ' on' : '') + '" onclick="firePick(\'sysCategory\',\'' + esc(c) + '\')">' + esc(c) + '</button>'; });
+  h += '</div></div>';
+  h += _extTextarea('Areas protected <span class="lbl-opt">(optional)</span>', 'areasProtected', 2, 'e.g. The whole building. Or: Communal areas only, the flats are not covered.');
+  h += '<div class="wiz-field"><label>System Type</label><div class="chip-row">';
+  COM_TYPES.forEach(function(t) { h += '<button class="chip' + (_w.sysCommType === t ? ' on' : '') + '" onclick="firePick(\'sysCommType\',\'' + esc(t) + '\')">' + esc(t) + '</button>'; });
+  h += '</div></div>';
+  h += '<div class="wiz-field"><label>Control Panel Make</label><input id="fa-com-pmake" value="' + esc(_w.sysPanelMake || '') + '" oninput="fireSet(\'sysPanelMake\',this.value)" placeholder="e.g. Advanced, Notifier, Gent"></div>';
+  h += '<div class="wiz-field"><label>Control Panel Model</label><input id="fa-com-pmodel" value="' + esc(_w.sysPanelModel || '') + '" oninput="fireSet(\'sysPanelModel\',this.value)" placeholder="e.g. MX-4200"></div>';
+  h += _v2In('Panel Serial No. <span class="lbl-opt">(optional)</span>', 'sysPanelSerial', 'e.g. SN-2024-00001');
+  h += _v2In((isExt ? 'Panel firmware version, after the work' : 'Panel firmware version') + ' <span class="lbl-opt">(optional)</span>', 'sysPanelFirmware', 'e.g. v4.5.2');
+  h += _v2In('Number of Zones', 'sysZones', 'e.g. 4', 'max-width:100px');
+  h += _v2In('Number of Loops (addressable)', 'sysLoops', '0', 'max-width:100px');
+  h += _v2In('As-fitted drawing / scheme reference <span class="lbl-opt">(optional)</span>', 'sysDrawingRef', 'e.g. DWG-2024-001, rev B');
+  h += _varBlock();
+  return h + _extNav();
+}
+
+// Step 5 (FA.5): the work
+function _extWorkStep() {
+  var kinds = Array.isArray(_w.extKinds) ? _w.extKinds : [];
+  var h = '<h2 class="wiz-title">The Work Carried Out</h2>';
+  h += _extIntro('Say what was added to, changed on or taken out of the fire alarm. The devices are listed on the next screen.');
+  h += _extTextarea('Description of the work *', 'extWork', 4, 'e.g. Six optical smoke detectors and two sounders added to the new first floor office, on the existing loop. Zone 3 extended to cover them.');
+  h += _extTextarea('Why was the work needed? <span class="lbl-opt">(optional)</span>', 'extReason', 2, 'e.g. A new office was built on the first floor.');
+  h += '<div class="wiz-field"><label>What kind of work was it? <span class="lbl-opt">(choose all that apply)</span></label><div class="chip-row">';
+  EXT_KINDS.forEach(function(k, i) { h += '<button class="chip' + (kinds.indexOf(k) >= 0 ? ' on' : '') + '" onclick="fireExtToggleKind(' + i + ')">' + esc(k) + '</button>'; });
+  h += '</div></div>';
+  if (kinds.some(function(k) { return /firmware/i.test(k); })) {
+    h += _v3Note('A software (firmware) update to the control panel counts as a modification. Say which version it was before and which it is now.');
+    h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 12px"><div class="wiz-field"><label>Version before</label><input value="' + esc(_w.extFwOld || '') + '" oninput="fireExtFw(\'extFwOld\',this.value)" placeholder="e.g. v4.1.0"></div><div class="wiz-field"><label>Version now *</label><input value="' + esc(_w.extFwNew || '') + '" oninput="fireExtFw(\'extFwNew\',this.value)" placeholder="e.g. v4.5.2"></div></div>';
+  }
+  return h + _extNav();
+}
+
+// Step 5 (FA.6): the scope of the verification and the people involved
+function _verScopeStep() {
+  var part = _w.verScope === 'Part of the system';
+  var h = '<h2 class="wiz-title">Scope of the Verification</h2>';
+  h += _extIntro('A verification checks that the fire alarm, as it is at the premises, agrees with its documents and with the standard. Say what it covered, and whether you are independent of the system.');
+  h += '<div class="wiz-field"><label>What was verified? *</label>' + _v3Chips('verScope', VER_SCOPES.map(function(x) { return [x, x]; })) + '</div>';
+  h += _extTextarea(part ? 'Which part? *' : 'Notes on the scope <span class="lbl-opt">(optional)</span>', 'verScopeNote', 2, part ? 'e.g. Zones 1 to 3, on the ground and first floors' : 'e.g. Including the link to the sprinkler system');
+  h += _v2In('Verification asked for by <span class="lbl-opt">(optional)</span>', 'verAskedBy', 'e.g. the building owner, the insurer, the fire risk assessor');
+  h += '<div class="wiz-field"><label>Are you independent of the system? *</label>' + _v3Chips('verIndep', [['independent', 'Yes, I had no part in its design, installation, commissioning or servicing'], ['involved', 'No, I was involved with it']]) + '</div>';
+  if (_w.verIndep === 'involved') h += _extTextarea('How were you involved? *', 'verIndepNote', 2, 'e.g. My company has serviced the system for the last three years.');
+  h += _v2Sect('Who designed, installed and serviced the system <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional)</span>');
+  [['Designed by', 'verDesignBy', 'verDesignRef'], ['Installed by', 'verInstallBy', 'verInstallRef'], ['Commissioned by', 'verCommBy', 'verCommRef']].forEach(function(p) {
+    h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 12px"><div class="wiz-field"><label>' + p[0] + '</label><input value="' + esc(_w[p[1]] || '') + '" oninput="fireSet(\'' + p[1] + '\',this.value)" placeholder="Organisation"></div><div class="wiz-field"><label>Certificate reference / date</label><input value="' + esc(_w[p[2]] || '') + '" oninput="fireSet(\'' + p[2] + '\',this.value)" placeholder="If you have it"></div></div>';
+  });
+  h += _v2In('Serviced by', 'verMaintBy', 'Organisation that looks after the system now');
+  return h + _extNav();
+}
+
+export function fireExtToggleKind(i) {
+  var k = EXT_KINDS[i]; if (!k) return;
+  var cur = (Array.isArray(_w.extKinds) ? _w.extKinds : []).slice();
+  var at = cur.indexOf(k);
+  if (at >= 0) cur.splice(at, 1); else cur.push(k);
+  _w.extKinds = cur; fireRenderStep();
+}
+// The new firmware version is also the panel's version after the work, unless that was typed separately
+export function fireExtFw(key, val) {
+  if (key === 'extFwNew' && (!(_w.sysPanelFirmware || '').trim() || _w.sysPanelFirmware === _w.extFwNew)) _w.sysPanelFirmware = val;
+  _w[key] = val; _schedulePreview();
+}
+
+// Step 6: the devices
+function _extDevCard(det, i) {
+  var isExt = _w.certType === 'FA.5';
+  var h = '<div class="fire-det-card" id="fire-det-' + i + '">';
+  h += '<div class="fire-det-header"><div class="fire-det-num">Device ' + (i + 1) + '</div><button onclick="fireRemoveDet(' + i + ')" class="fire-det-remove"><i class="fa-solid fa-trash-can"></i> Remove</button></div>';
+  h += '<div class="wiz-field"><label>Location</label><input id="fa-det-loc-' + i + '" value="' + esc(det.location || '') + '" oninput="fireDetSet(' + i + ',\'location\',this.value)" placeholder="e.g. Reception, Plant room, First floor corridor"></div>';
+  if (isExt) {
+    h += '<div class="wiz-field"><label>What was done to it?</label><div class="chip-row">';
+    EXT_ACTIONS.forEach(function(a) { h += '<button class="chip' + ((det.action || '') === a ? ' on' : '') + '" onclick="fireExtAction(' + i + ',\'' + a + '\')">' + esc(a) + '</button>'; });
+    h += '</div></div>';
+  }
+  h += '<div class="wiz-field"><label>Type</label><select onchange="fireDetSet(' + i + ',\'type\',this.value)" style="max-width:260px">';
+  DETECTOR_TYPES.forEach(function(t) { h += '<option' + ((det.type || 'Smoke (optical)') === t ? ' selected' : '') + '>' + esc(t) + '</option>'; });
+  h += '</select></div>';
+  h += '<div id="fire-heat-' + i + '">' + _heatWarnHtml(det) + '</div>';
+  h += '<div class="wiz-field"><label>Make / Model <span class="lbl-opt">(optional)</span></label><input id="fa-det-mdl-' + i + '" value="' + esc(det.model || '') + '" oninput="fireDetSet(' + i + ',\'model\',this.value)" placeholder="e.g. Apollo XP95"></div>';
+  h += '<div class="wiz-field"><label>Serial No. <span class="lbl-opt">(optional)</span></label><input value="' + esc(det.serialNo || '') + '" oninput="fireDetSet(' + i + ',\'serialNo\',this.value)" placeholder="e.g. 123456789"></div>';
+  h += '<div class="wiz-field"><label>Zone / Circuit</label><input value="' + esc(det.zone || '') + '" oninput="fireDetSet(' + i + ',\'zone\',this.value)" placeholder="e.g. Zone 3"></div>';
+  h += '<div class="wiz-field"><label>Test result</label><div class="chip-row">';
+  ['PASS', 'FAIL', 'N/T'].forEach(function(v) {
+    var cls = v === 'PASS' ? 'chip-pass' : v === 'FAIL' ? 'chip-fail' : 'chip-na';
+    var ico = v === 'PASS' ? '<i class="fa-solid fa-check" style="font-size:10px;margin-right:2px"></i>' : v === 'FAIL' ? '<i class="fa-solid fa-xmark" style="font-size:10px;margin-right:2px"></i>' : '';
+    h += '<button class="chip ' + cls + (det.result === v ? ' on' : '') + '" onclick="fireDetPick(' + i + ',\'result\',\'' + v + '\')">' + ico + v + '</button>';
+  });
+  return h + '</div></div></div>';
+}
+function _extDevicesStep() {
+  var isExt = _w.certType === 'FA.5';
+  var dets = _w.detectors || [];
+  var nPass = dets.filter(function(d) { return d.result === 'PASS'; }).length, nFail = dets.filter(function(d) { return d.result === 'FAIL'; }).length;
+  var h = '<h2 class="wiz-title">' + (isExt ? 'Devices Affected by the Work' : 'Devices Tested') + '</h2>';
+  h += _extIntro(isExt
+    ? 'List each device the work added, replaced, moved or took out, and any device you tested again because of the work. A software update to the control panel on its own needs no devices.'
+    : 'List the devices you tested as your sample, with the result for each. How the sample was chosen goes in the checks on the next screen.');
+  if (dets.length) h += '<div style="font-size:12px;color:var(--muted);margin:0 0 10px">' + dets.length + ' listed &middot; ' + nPass + ' passed &middot; ' + nFail + ' failed</div>';
+  if (_bulkApply('devices', 'pass', true).done >= 2) h += _bulkBar('devices', 'Sets every device with no result yet to Pass. Change any that failed.');
+  h += '<div id="fire-det-cards">';
+  dets.forEach(function(det, i) { h += _extDevCard(det, i); });
+  h += '</div>';
+  h += '<button onclick="fireExtAddDevice()" class="fire-det-add-btn"><i class="fa-solid fa-plus"></i> Add device</button>';
+  return h + _extNav();
+}
+export function fireExtAddDevice() {
+  if (!_w.detectors) _w.detectors = [];
+  // Devices are usually added in runs of the same kind, so the new one starts with the last one's action, type and zone.
+  // "Taken out" is never carried over: it sets the result by itself, so a new device must not become one by mistake.
+  var last = _w.detectors[_w.detectors.length - 1];
+  var lastAct = (last && last.action && last.action !== 'Taken out') ? last.action : 'Added';
+  _w.detectors.push({ location: '', action: _w.certType === 'FA.5' ? lastAct : '', type: (last && last.type) || 'Smoke (optical)', model: '', serialNo: '', zone: (last && last.zone) || '', result: '' });
+  fireRenderStep();
+}
+// A device that was taken out was not tested. Choosing another action clears that result so it is not left behind by mistake.
+export function fireExtAction(i, val) {
+  var d = _w.detectors && _w.detectors[i]; if (!d) return;
+  d.action = val;
+  if (val === 'Taken out') d.result = 'N/T'; else if (d.result === 'N/T') d.result = '';
+  fireRenderStep();
+}
+
+// Step 7: the checks (the tests after the work, or the verification checks)
+function _extChecksStep() {
+  var isExt = _w.certType === 'FA.5';
+  var items = _w.scheduleItems || {};
+  var h = '<h2 class="wiz-title">' + (isExt ? 'Checks and Tests After the Work' : 'Verification Checks') + '</h2>';
+  h += _extIntro('Record the result for each item: P&nbsp;=&nbsp;Pass, F&nbsp;=&nbsp;Fail, N/A&nbsp;=&nbsp;Not applicable or not installed.');
+  h += _bulkBar('schedule', 'Pass all leaves out the items that may not apply to this system. Tap Pass on any that does, then set the rest N/A.');
+  var total = 0, filled = 0;
+  _extVerDefs().forEach(function(sec) {
+    h += '<div style="margin-bottom:14px"><div style="font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#c01818;border-bottom:2px solid #e08830;padding-bottom:5px;margin-bottom:8px">' + esc(sec[0]) + '</div>';
+    sec[1].forEach(function(it) {
+      var id = it[0], v = items[id] || '';
+      total++; if (v) filled++;
+      h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--border)"><span style="font-size:12.5px;flex:1;line-height:1.3">' + esc(it[1]) + '</span><div style="display:flex;gap:3px;flex-shrink:0">';
+      [['PASS', 'P', 'chip-pass'], ['FAIL', 'F', 'chip-fail'], ['N/A', 'N/A', '']].forEach(function(o) {
+        h += '<button class="chip chip-sm ' + o[2] + (v === o[0] ? ' on' : '') + '" onclick="fireSetScheduleItem(\'' + id + '\',\'' + o[0] + '\')">' + o[1] + '</button>';
+      });
+      h += '</div></div>';
+    });
+    h += '</div>';
+  });
+  h += '<div style="font-size:11px;color:var(--muted);margin-top:4px;text-align:right">' + filled + ' of ' + total + ' items recorded</div>';
+  h += '<div class="wiz-field" style="margin-top:14px"><label>Notes on the checks <span class="lbl-opt">(optional)</span></label><textarea rows="2" oninput="fireSetSchedNote(this.value)" placeholder="' + esc(isExt ? 'e.g. Every new device was operated from the panel and the sounders were heard on all floors.' : 'e.g. One in ten devices was tested, chosen from each floor.') + '" style="width:100%;font-size:13px;resize:vertical">' + esc((_w.scheduleNotes && _w.scheduleNotes._general) || '') + '</textarea></div>';
+  h += _extTextarea((isExt ? 'Not tested, or not seen' : 'Limitations of the verification') + ' <span class="lbl-opt">(optional)</span>', 'inspLimitations', 2, isExt ? 'e.g. The link to the door release system was not tested; the supplier was not on site.' : 'e.g. The roof void above the warehouse could not be reached.');
+  return h + _extNav();
+}
+
+// Step 8: the interfaces (the same list as the other non-domestic types)
+function _extIfacesStep() {
+  var h = '<h2 class="wiz-title">Interfaces &amp; Ancillary Functions</h2>';
+  h += _extIntro(_w.certType === 'FA.5'
+    ? 'Give a status for each connected system that the work touched. Leave the others blank.'
+    : 'Give a status for each connected system that the verification looked at. Leave the others blank.');
+  h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--surface2,#f9fafb)">'
+    + '<th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border);min-width:160px">Interface</th>'
+    + '<th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)">Status</th>'
+    + '<th style="padding:6px 8px;text-align:left;border-bottom:1px solid var(--border);min-width:120px">Notes <span style="font-weight:400;font-size:11px">(optional)</span></th></tr></thead><tbody>';
+  var ifaces = _w.interfaces || {};
+  var cls = { 'Tested OK': 'chip-pass', 'Fault Found': 'chip-fail', 'Not Installed': '', 'Not Tested': '' };
+  COM_INTERFACES.forEach(function(f) {
+    var st = ifaces[f.key] || '', nt = ifaces[f.key + '_notes'] || '';
+    h += '<tr><td style="padding:5px 8px;border-bottom:1px solid var(--border);font-size:12.5px;line-height:1.3">' + esc(f.label) + '</td><td style="padding:4px 6px;border-bottom:1px solid var(--border)"><div style="display:flex;gap:3px;flex-wrap:wrap">';
+    ['Tested OK', 'Fault Found', 'Not Installed', 'Not Tested'].forEach(function(opt) {
+      h += '<button class="chip chip-sm ' + (cls[opt] || '') + (st === opt ? ' on' : '') + '" onclick="fireIfaceSet(\'' + f.key + '\',\'' + opt + '\')">' + opt + '</button>';
+    });
+    h += '</div></td><td style="padding:4px 6px;border-bottom:1px solid var(--border)"><input value="' + esc(nt) + '" oninput="fireIfaceSet(\'' + f.key + '_notes\',this.value)" placeholder="e.g. Zone 3 only" style="width:100%;min-width:80px;font-size:12px"></td></tr>';
+  });
+  h += '</tbody></table></div>';
+  h += _extTextarea('Other interfaces / notes <span class="lbl-opt">(optional)</span>', 'interfacesNotes', 2, 'Any other connected systems or further observations…');
+  return h + _extNav();
+}
+
+// The "characters so far" line under the written reason. It is changed in place, so typing is not interrupted by drawing the screen again.
+function _extReasonCount(n) {
+  return n < 20
+    ? '<span style="color:#dc2626"><i class="fa-solid fa-xmark" style="margin-right:3px"></i>' + n + '/20 characters minimum</span>'
+    : '<span style="color:#1a6b40"><i class="fa-solid fa-check" style="margin-right:3px"></i>Reason accepted</span>';
+}
+export function fireExtReason(val) {
+  _w.satJustification = val; _schedulePreview();
+  var el = document.getElementById('fire-ext-reason-count');
+  if (el) el.innerHTML = _extReasonCount(val.trim().length);
+}
+
+// Step 10: the outcome. Only Satisfactory or Unsatisfactory: an extension or a verification is either right or it is not.
+function _extOutcomeStep() {
+  var isExt = _w.certType === 'FA.5';
+  var hasFail = _hasFailResults(), openIf = _openInterfaces();
+  var needReason = hasFail || openIf.length > 0;
+  if (hasFail && !_w.outcome) _w.outcome = 'UNSATISFACTORY';
+  if (_w.outcome === 'REQUIRES ATTENTION') _w.outcome = '';   // a draft carried over from another type
+  var h = '<h2 class="wiz-title">Outcome</h2>';
+  if (hasFail) {
+    h += '<div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;gap:9px;align-items:flex-start"><i class="fa-solid fa-triangle-exclamation" style="color:#dc2626;font-size:14px;margin-top:1px;flex-shrink:0"></i><div><div style="font-weight:700;color:#dc2626;font-size:13px;margin-bottom:2px">Failure recorded</div><div style="color:#7f1d1d;font-size:12px;line-height:1.5">A device or a check has a FAIL result, so the outcome is set to <strong>UNSATISFACTORY</strong>. You can change it if you need to.</div></div></div>';
+  }
+  if (openIf.length) {
+    h += '<div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;gap:9px;align-items:flex-start"><i class="fa-solid fa-triangle-exclamation" style="color:#b45309;font-size:14px;margin-top:1px;flex-shrink:0"></i><div><div style="font-weight:700;color:#92400e;font-size:13px;margin-bottom:2px">A connected system has a fault</div><div style="color:#78350f;font-size:12px;line-height:1.5">' + openIf.map(esc).join('<br>') + '<br>A Satisfactory outcome needs a written reason, which is printed on the certificate.</div></div></div>';
+  }
+  h += '<div class="wiz-field"><label>Overall outcome *</label><div class="chip-row">';
+  [['SATISFACTORY', 'chip-sat'], ['UNSATISFACTORY', 'chip-unsat']].forEach(function(o) {
+    h += '<button class="chip ' + o[1] + (_w.outcome === o[0] ? ' on' : '') + '" onclick="firePick(\'outcome\',\'' + o[0] + '\')">' + o[0] + (needReason && o[0] === 'SATISFACTORY' ? '<i class="fa-solid fa-triangle-exclamation" style="font-size:10px;margin-left:3px;opacity:.7"></i>' : '') + '</button>';
+  });
+  h += '</div></div>';
+  if (needReason && _w.outcome === 'SATISFACTORY') {
+    var len = (_w.satJustification || '').trim().length;
+    h += '<div style="margin-top:10px;padding:10px 12px;background:#fef2f2;border:1.5px solid #fca5a5;border-radius:6px"><div style="font-size:12px;font-weight:700;color:#dc2626;margin-bottom:5px"><i class="fa-solid fa-circle-exclamation" style="margin-right:5px"></i>Reason required</div>'
+      + '<div style="font-size:11.5px;color:#7f1d1d;margin-bottom:8px;line-height:1.5">' + (hasFail ? 'A failure is recorded' : 'A connected system has a fault') + '. Write a reason (at least 20 characters) to give a Satisfactory outcome. It is printed on the certificate.</div>'
+      + '<textarea rows="3" oninput="fireExtReason(this.value)" placeholder="e.g. The failed device was replaced during this visit and tested again. It now passes." style="width:100%;font-size:12.5px;resize:vertical;box-sizing:border-box">' + esc(_w.satJustification || '') + '</textarea>'
+      + '<div id="fire-ext-reason-count" style="font-size:11px;margin-top:4px">' + _extReasonCount(len) + '</div>'
+      + '</div>';
+  }
+  h += '<div class="wiz-field"><label>Fire alarm working when you left?</label><div class="chip-row">';
+  ['Yes', 'No'].forEach(function(v) { h += '<button class="chip' + (_w.sysOperational === v ? ' on' : '') + '" onclick="firePick(\'sysOperational\',\'' + v + '\')">' + v + '</button>'; });
+  h += '</div></div>';
+  h += _extTextarea('Further work recommended <span class="lbl-opt">(optional)</span>', 'worksRecommended', 2, isExt ? 'e.g. Replace the call point in the plant room, which is cracked.' : 'e.g. Provide a zone chart for the first floor.');
+  h += _v2In('Other documents looked at <span class="lbl-opt">(optional)</span>', 'otherRefDocs', 'e.g. Fire risk assessment dated 15/06/2026');
+  if (!_w.outcome) h += '<p style="color:#dc2626;font-size:12px;margin-top:8px;display:flex;align-items:center;gap:6px"><i class="fa-solid fa-circle-exclamation"></i> Select an outcome above to continue</p>';
+  return h + '<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary"' + (!_w.outcome ? ' disabled' : '') + '>Continue <i class="fa-solid fa-arrow-right"></i></button></div>';
+}
+
 // ── New FA.3 (formV 2) helpers ───────────────────────────────────────────────
 // A new commercial installation has four certificates: Design, Installation, Commissioning and Acceptance.
 // These pieces ask for what each of them needs. Certificates issued earlier are untouched (they have no formV).
@@ -1185,19 +1497,22 @@ function _comSchedDefs() {
 }
 
 // Equipment that may not be fitted: "Pass all" leaves these for the engineer. The new list also has smoke detectors (a manual-only system has none).
-function _ifFitted(id) { return _SCHED_IF_FITTED.has(id) || _SCHED_ASK_EACH.has(id) || (_isV2() && id === 'det_smoke'); }
+function _ifFitted(id) { return _SCHED_IF_FITTED.has(id) || _SCHED_ASK_EACH.has(id) || (_isV2() && id === 'det_smoke') || _EXTVER_OPTIONAL.has(id); }
 
 var _FAIL_KEYS = ['tFunctional','tInterlinked','tBattery','tMains','tBatResult','tSounder','tVisual','tCO','tFaultSim','tZoneIso','tKeySwitch'];
 function _hasFailResults() {
+  // FA.5 and FA.6 keep their checks in the checklist (not in the test answers the other types use)
+  if (_isExtVer()) return (_w.detectors||[]).some(function(d){ return d.result === 'FAIL'; }) || _extVerFails().length > 0;
   return (_w.detectors||[]).some(function(d){ return d.result === 'FAIL'; }) || _FAIL_KEYS.some(function(k){ return _w[k] === 'FAIL'; });
 }
-// A new system with an interface that was not tested, or that has a fault, is not "complete", so Satisfactory needs a reason
+// A new system with an interface that was not tested, or that has a fault, is not "complete", so Satisfactory needs a reason.
+// On FA.5 and FA.6 an interface that was not tested is simply outside the work, so only a fault counts.
 function _openInterfaces() {
-  if (!_isV2()) return [];
+  if (!_isV2() && !_isExtVer()) return [];
   var out = [];
   COM_INTERFACES.forEach(function(f) {
     var st = (_w.interfaces||{})[f.key];
-    if (st === 'Not Tested' || st === 'Fault Found') out.push(f.label + ' — ' + st.toLowerCase());
+    if (st === 'Fault Found' || (st === 'Not Tested' && !_isExtVer())) out.push(f.label + ' — ' + st.toLowerCase());
   });
   return out;
 }
@@ -1317,7 +1632,7 @@ function _respBlock() {
 
 // Variations from the standard: the app always asks, so "None" on the certificate is a real answer
 function _varBlock() {
-  var comm = _isComm();
+  var comm = _isComm() || _isExtVer();   // FA.5 and FA.6 use the BS 5839-1 wording
   var h = _v2Sect('Variations from ' + (comm ? 'BS 5839-1:2025' : 'BS 5839-6:2019+A1:2020'));
   h += '<p style="font-size:12px;color:var(--muted);margin:0 0 8px;line-height:1.5">' + (comm
     ? 'A variation is anything in the design or the system that departs from the standard. Each one needs a reason, should be agreed with the people concerned, and should be recorded in the system logbook.'
@@ -1430,7 +1745,9 @@ export function fireToggleResp(x) {
 
 // A heat detector in a room where people sleep (shown on the device card as the type or the location is typed)
 function _heatWarnHtml(det) {
-  if (!_isV3() || !_isComm() || !heatInSleepingRoom(det)) return '';
+  if (!_isV3() || !(_isComm() || _w.certType === 'FA.5') || !heatInSleepingRoom(det)) return '';
+  if (_w.certType === 'FA.5' && !/^(Added|Replaced|Moved)$/.test(det.action || '')) return '';   // only the devices the work put in
+
   return _v3Note('Heat detectors are no longer permitted in rooms where people sleep (BS 5839-1:2025, categories L2 and L3). An existing system need not change unless it is upgraded. On a new or upgraded system, use another type of detector, or record this under Variations.', true);
 }
 
@@ -1442,7 +1759,7 @@ function _v3SystemProblem() {
   if (_w.varStatement !== 'none' && _w.varStatement !== 'some') return 'Say whether there are any variations from the standard';
   if (_w.varStatement === 'some') {
     if (!(_w.departuresNotes || '').trim()) return 'Describe the variations';
-    if (_isComm() && !(_w.varReason || '').trim()) return 'Give the reason for the variations';
+    if ((_isComm() || _isExtVer()) && !(_w.varReason || '').trim()) return 'Give the reason for the variations';
   }
   return '';
 }
@@ -1481,7 +1798,7 @@ function _bulkApply(scope, mode, dry) {
   if (scope === 'schedule') {
     if (!_w.scheduleItems) _w.scheduleItems = {};
     if (!_w.annexGChecks) _w.annexGChecks = {};
-    (_isComm() ? _comSchedDefs() : DOM_SCHEDULE_ITEMS).forEach(function(sec) { sec[1].forEach(function(item) {
+    (_isExtVer() ? _extVerDefs() : _isComm() ? _comSchedDefs() : DOM_SCHEDULE_ITEMS).forEach(function(sec) { sec[1].forEach(function(item) {
       var id = item[0];
       if (_w.scheduleItems[id]) return;
       var fitted = _ifFitted(id);
@@ -1509,7 +1826,7 @@ function _bulkApply(scope, mode, dry) {
       if (!_w.annexFa2Checks[c.id]) put(_w.annexFa2Checks, c.id, 'PASS');
     });
   } else if (scope === 'devices' && pass) {
-    (_w.detectors || []).forEach(function(d) { if (!d.result) put(d, 'result', 'PASS'); });
+    (_w.detectors || []).forEach(function(d) { if (!d.result && d.action !== 'Taken out') put(d, 'result', 'PASS'); });   // a device taken out was not tested
   } else if (scope === 'ifaces' && !pass) {
     if (!_w.interfaces) _w.interfaces = {};
     COM_INTERFACES.forEach(function(f) { if (!_w.interfaces[f.key]) put(_w.interfaces, f.key, 'Not Installed'); });
@@ -1539,7 +1856,8 @@ export function fireBulk(scope, mode) {
 export function firePick(key, val) {
   _w[key] = val;
   if (key === 'certType' && !_w._editId) _stampNewestLayout();
-  if (key === 'certType' && !_w.nextInspDate && _w.testDate) {
+  if (key === 'certType' && !_w._editId && _isExtVer()) _w.nextInspDate = '';   // a date picked for another type is not carried over
+  if (key === 'certType' && !_w.nextInspDate && _w.testDate && !_isExtVer()) {
     _w.nextInspDate = _addMonths(_w.testDate, (val === 'FA.3' || val === 'FA.4') ? 6 : 12);
   }
 
@@ -1753,23 +2071,27 @@ export function fireDefectSet(i, key, val) {
 export async function fireNext() {
   var s = _w.step;
   if (s === 0 && !_w.certType) { toast('Please select a certificate type','error'); return; }
-  if (s === 1 && !_fireDatesOk()) { toast(_isV2() ? 'Please choose the test date and the first service date' : 'Please choose the test date and the next inspection date','error'); return; }
+  if (s === 1 && !_fireDatesOk()) { toast(_isExtVer() ? 'Please choose the date (the next inspection date can be left blank)' : _isV2() ? 'Please choose the test date and the first service date' : 'Please choose the test date and the next inspection date','error'); return; }
   if (s === 2) {
     if (!(_w.premAddr1||'').trim()) { toast('Address Line 1 is required','error'); return; }
     if (!(_w.premPostcode||'').trim()) { toast('Postcode is required','error'); return; }
-    var _isCommType = _w.certType === 'FA.3' || _w.certType === 'FA.4';
+    var _isCommType = _w.certType === 'FA.3' || _w.certType === 'FA.4' || _isExtVer();
     if (!_isCommType && _w.premisesType === 'HMO') {
       if (!await confirm2('HMOs may require a Grade A system under BS 5839-1 depending on size and local authority licence conditions — confirm the correct standard applies with the client before continuing with this domestic certificate type. Continue?')) return;
     }
   }
   if (s === 4 && _isV2() && !(_w.areasProtected||'').trim()) { toast('Say which areas the system protects','error'); return; }
   if (s === 4) { var _v3p = _v3SystemProblem(); if (_v3p) { toast(_v3p, 'error'); return; } }
+  if (s === 5 && _isExtVer()) { var _evp = _extScopeProblem(); if (_evp) { toast(_evp, 'error'); return; } }
   if (s === 3) {
     if (!(_w.clientAddr1||'').trim()) { toast('Client address line 1 is required','error'); return; }
     if (!(_w.clientPostcode||'').trim()) { toast('Client postcode is required','error'); return; }
   }
   if (s === 6 && _isV3() && _w.certType === 'FA.3' && (_w.detectors||[]).some(heatInSleepingRoom)) {
     if (!await confirm2('A heat detector is listed in a room where people sleep. BS 5839-1:2025 no longer permits this on a new system. Continue? If it has to stay, record it under Variations on the System step.')) return;
+  }
+  if (s === 6 && _isV3() && _w.certType === 'FA.5' && (_w.detectors||[]).some(function(d){ return /^(Added|Replaced|Moved)$/.test(d.action||'') && heatInSleepingRoom(d); })) {
+    if (!await confirm2('A heat detector that the work adds, replaces or moves is listed in a room where people sleep. BS 5839-1:2025 no longer permits this on new work. Continue? If it has to stay, record it under Variations on the System step.')) return;
   }
   if (s === 6 && (_w.detectors||[]).some(function(d){ return !(d.location||'').trim(); })) {
     if (!await confirm2('Some devices have no location recorded — location helps identify where each device is fitted. Continue without locations?')) return;
@@ -1792,7 +2114,11 @@ export async function fireNext() {
     }
     var _isCommNow = _w.certType === 'FA.3' || _w.certType === 'FA.4';
     var _tkeys = _isCommNow ? ['tMains','tBatResult','tSounder','tVisual'] : ['tFunctional','tInterlinked','tBattery'];
-    if (_tkeys.every(function(k){ return !_w[k]; })) {
+    if (_isExtVer()) {
+      // FA.5 and FA.6 record their answers in the checklist
+      var _evAnswered = _extVerDefs().some(function(sec) { return sec[1].some(function(it) { return (_w.scheduleItems||{})[it[0]]; }); });
+      if (!_evAnswered && !await confirm2('No checks have been recorded. Continue without any?')) return;
+    } else if (_tkeys.every(function(k){ return !_w[k]; })) {
       if (!await confirm2('No test results have been recorded. Continue without any test results?')) return;
     }
   }
@@ -1805,10 +2131,11 @@ export async function fireNext() {
     if (!(_w.defects||[]).length) {
       var _autoD = [];
       var _failTestLbls = {tFunctional:'Functional test',tInterlinked:'Interlinked test (alarm interconnection)',tBattery:'Battery backup / standby test',tCO:'CO alarm test',tMains:'Mains supply test',tBatResult:'Battery standby test',tSounder:'Sounder / beacon test',tVisual:'Visual indicators test',tZoneIso:'Zone isolation test',tFaultSim:'Fault simulation test',tKeySwitch:'Engineer key switch test'};
-      var _isCommNow3 = _w.certType==='FA.3'||_w.certType==='FA.4';
+      var _isCommNow3 = _w.certType==='FA.3'||_w.certType==='FA.4'||_isExtVer();
       var _autoSev = _isCommNow3 ? 'C2' : 'C3';
       (_w.detectors||[]).forEach(function(d){ if(d.result==='FAIL'){ _autoD.push({description:(d.type||'Device')+' at '+(d.location||'unknown location')+' — failed test',severity:_autoSev,recommendation:'Inspect, repair or replace the device and re-test to confirm rectification.',targetDate:''}); } });
-      Object.keys(_failTestLbls).forEach(function(k){ if(_w[k]==='FAIL'){ _autoD.push({description:_failTestLbls[k]+' — failed',severity:_autoSev,recommendation:'Investigate cause of failure, rectify fault and re-test.',targetDate:''}); } });
+      if (!_isExtVer()) Object.keys(_failTestLbls).forEach(function(k){ if(_w[k]==='FAIL'){ _autoD.push({description:_failTestLbls[k]+' — failed',severity:_autoSev,recommendation:'Investigate cause of failure, rectify fault and re-test.',targetDate:''}); } });
+      if (_isExtVer()) _extVerFails().forEach(function(it){ _autoD.push({description:it[1]+' — failed',severity:_autoSev,recommendation:'Find the cause, put it right and check it again.',targetDate:''}); });
       if (_autoD.length) { _w.defects = _autoD; if (!_w.defectsOverall||_w.defectsOverall==='No defects found'||_w.defectsOverall==='No deviations identified') { _w.defectsOverall = 'Defects requiring attention'; } }
     }
   }
@@ -1880,7 +2207,7 @@ export async function fireNext() {
   }
   _w.step = s + 1;
   // Skip Interfaces step for domestic certs
-  if (_w.step === 8 && !_isComm()) _w.step = 9;
+  if (_w.step === 8 && !_isComm() && !_isExtVer()) _w.step = 9;
   if (_w.step >= STEPS.length) { fireSave(); return; }
   fireRenderStep();
 }
@@ -1907,7 +2234,7 @@ export function fireBack() {
   if (_w.step <= 0) { navigate('fire-history'); return; }
   _w.step -= 1;
   // Skip Interfaces step for domestic certs
-  if (_w.step === 8 && !_isComm()) _w.step = 7;
+  if (_w.step === 8 && !_isComm() && !_isExtVer()) _w.step = 7;
   fireRenderStep();
 }
 
@@ -1947,6 +2274,8 @@ export async function fireSave() {
   }
   var _v3p2 = _v3SystemProblem();
   if (_v3p2) { toast(_v3p2 + ' — go back to the System step', 'error'); _w.step = 4; fireRenderStep(); return; }
+  var _evp2 = _extScopeProblem();
+  if (_evp2) { toast(_evp2 + ' — go back to the ' + (_w.certType === 'FA.5' ? 'work' : 'scope') + ' step', 'error'); _w.step = 5; fireRenderStep(); return; }
   // A certificate on the third template keeps the company details it is issued with. An edit keeps the ones it already has
   // (unless the engineer chose today's), and a certificate moved to the third template gets them now.
   if (_isV3() && (!isEdit || !_w.coSnap)) {
@@ -1971,7 +2300,9 @@ export async function fireSave() {
     try {
       var _dupCutoff = new Date(Date.now() - 365*24*60*60*1000).toISOString();
       showOverlay('Checking…');   // also stops a second tap issuing the certificate twice
-      var _dr = await _findSameProperty(_w, { since: _dupCutoff });
+      // An extension or a verification is usually done soon after a service or a new installation, so only another one of the same kind counts,
+      // and one of those is not a reason to question a service or an installation certificate either
+      var _dr = await _findSameProperty(_w, _isExtVer() ? { since: _dupCutoff, certType: _w.certType } : { since: _dupCutoff, skipExtVer: true });
       hideOverlay();
       if (_dr) {
         var _drd = _dr.data || {};
@@ -2066,7 +2397,7 @@ async function _findSameProperty(rec, opts) {
   if (opts.since) q = q.gte('created_at', opts.since);
   var { data } = await q.order('created_at', { ascending: false }).limit(300);
   var key = _propertyKey(rec);
-  var hit = (data || []).find(function(h) { return _propertyKey(h) === key && (!opts.certType || h.cert_type === opts.certType); });
+  var hit = (data || []).find(function(h) { return _propertyKey(h) === key && (!opts.certType || h.cert_type === opts.certType) && !(opts.skipExtVer && (h.cert_type === 'FA.5' || h.cert_type === 'FA.6')); });
   if (!hit) return null;
   var full = await sb.from('fire_certs').select('data').eq('id', hit.id).single();
   hit.data = (full.data && full.data.data) || {};
@@ -2204,7 +2535,7 @@ export async function _fireGeneratePDF(rec, asBase64) {
   var certHtml = fireBuildCertHTML(rec, siteHistory);
   // real text; the picture version below is the fallback
   var pdfBlob = await tryPremiumPdf(certHtml, {
-    title: 'Fire Alarm Certificate ' + (rec.ref || ''),
+    title: (rec.certType === 'FA.5' ? 'Fire Alarm Extension / Modification Certificate' : rec.certType === 'FA.6' ? 'Fire Alarm Verification Certificate' : 'Fire Alarm Certificate') + ' ' + (rec.ref || ''),
     subject: [rec.premAddr1 || rec.premisesName, rec.premAddr2, rec.premPostcode].filter(Boolean).join(', '),
     author: getSetting('fire_co_name') || getSetting('company_name') || ''
   });
@@ -2678,7 +3009,7 @@ export function fireClientAddrFocus() {
 // Whether the dates can be put on a certificate: a test date, and a next inspection date (FA.1 may leave that one out)
 function _fireDatesOk() {
   if (!ukToIso(_w.testDate)) return false;
-  if (_w.certType === 'FA.1' && !(_w.nextInspDate || '').trim()) return true;
+  if ((_w.certType === 'FA.1' || _isExtVer()) && !(_w.nextInspDate || '').trim()) return true;   // FA.5 and FA.6 do not have to set a next date either
   return !!ukToIso(_w.nextInspDate);
 }
 
@@ -2688,8 +3019,11 @@ function _fireMountDates() {
   var host = document.getElementById('fire-dates-mount'); if (!host) return;
   if (_fireDates) _fireDates.destroy();
   _fireDates = mountDateStep(host, {
-    kind: 'fire', intervals: [6, 12], months: _isComm() ? 6 : 12, optionalNext: _w.certType === 'FA.1',
-    labels: _isV2() ? { next: 'FIRST SERVICE DUE', nextTitle: 'First service due' } : null,
+    kind: 'fire', intervals: [6, 12], months: (_isComm() || _isExtVer()) ? 6 : 12, optionalNext: _w.certType === 'FA.1' || _isExtVer(),
+    labels: _isV2() ? { next: 'FIRST SERVICE DUE', nextTitle: 'First service due' }
+      : _w.certType === 'FA.5' ? { date: 'DATE OF THE WORK', dateTitle: 'Date of the work', dateHint: 'The day the work was done and tested.' }
+      : _w.certType === 'FA.6' ? { date: 'DATE OF VERIFICATION', dateTitle: 'Date of verification', dateHint: 'The day the system was verified.' }
+      : null,
     date: ukToIso(_w.testDate), next: ukToIso(_w.nextInspDate),
     onChange: function(v) {
       _w.testDate = isoToUk(v.date); _w.nextInspDate = isoToUk(v.next);

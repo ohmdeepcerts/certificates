@@ -1,8 +1,13 @@
 {
-  "v": "2.4.98",
-  "build": 280,
+  "v": "2.4.99",
+  "build": 281,
   "new": 5,
   "changes": [
+    "New: Fire Alarm Extension / Modification Certificate (FA.5), for when you add to, change or take out part of an existing system. It lists each device the work touched and what was done to it, the checks made afterwards, and says clearly that the parts of the system you did not work on are not certified by it. If you updated the control panel software, it records the version.",
+    "New: Fire Alarm Verification Certificate (FA.6), for checking that an existing system agrees with its documents and the standard. It says whether you checked all of the system or only part of it, whether you were independent of the system, who designed, installed, commissioned and services it, which devices you tested, and has 20 checks.",
+    "New: FA.5 and FA.6 use the newer Fire Alarm template. A failed device or a failed check is added to the defects list for you and sets the result to Unsatisfactory. To give Satisfactory anyway you write the reason, and it is printed on the certificate.",
+    "New: FA.5 and FA.6 are in the Fire list, can be filtered and searched, saved as a PDF and emailed like the other Fire certificates. The next inspection date can be left empty.",
+    "New: These two certificates stay on proper A4 pages however long the answers are, and the device list repeats its heading on every page.",
     "New: Fire Alarm certificates have a newer template for all four types. A new certificate says clearly whether there are any variations from the standard and who agreed to them, and prints the word None when there are none. For commercial certificates it also says why, the date, and whether it is written in the system logbook. When a system covers only part of a building, the certificate says which areas.",
     "New: A Fire Alarm certificate now keeps your company details as they were on the day it was issued. If you change your company name, address or scheme number in Settings later, certificates you already issued do not change.",
     "New: Home Fire Alarm certificates (FA.1 and FA.2) have a smoke and carbon monoxide alarm record for homes let to a tenant, and say who was given the operating instructions. The installation certificate (FA.1) also says which of the design, installation and commissioning you are certifying, and whether the whole system was tested.",
