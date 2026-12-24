@@ -2,7 +2,7 @@
 // Extracted from index.html (lines 4186-4386)
 
 import { sb } from '../../lib/supabase.js';
-import { toast, showOverlay, hideOverlay, _softDelete, _deleteCert, confirm2, _ibtn, _addrColor, _addrInitials } from '../../lib/utils.js';
+import { toast, showOverlay, hideOverlay, _softDelete, _deleteCert, confirm2, _ibtn, _addrColor, _addrInitials, esc as escHtml } from '../../lib/utils.js';
 import { state } from '../../lib/state.js';
 import { parseGasDate } from '../gas/helpers.js';
 import { patFd } from './form.js';
@@ -81,7 +81,7 @@ function _buildPATCertHTML(r) {
         if (!cb) cb = '<span style="color:#94a3b8">—</span>';
         leftColHtml = `<div class="a4-box">${cb}</div>`;
       }
-      hdr = `<div class="a4-topbar"><div><strong>Date:</strong> ${testDate}</div><div><strong>Ref:</strong> ${esc(ref) || '—'}</div></div>`
+      hdr = `<div class="a4-topbar"><div><strong>Date:</strong> ${esc(testDate)}</div><div><strong>Ref:</strong> ${esc(ref) || '—'}</div></div>`
         + `<div class="a4-hdr" style="border-bottom-color:${hc}"><div class="a4-logo">${logoHTML}</div>`
         + `<div style="flex:1"><div class="a4-coname" style="color:${hc};font-size:${coNameSize};font-family:DM Sans,Arial,sans-serif">${esc(coName)}</div>`
         + `<div class="a4-cotype" style="color:${hc};font-size:${coTypeSize}">${esc(certTitle)}</div></div></div>`
@@ -103,7 +103,7 @@ function _buildPATCertHTML(r) {
         + (regText ? `<div style="margin-top:4px;font-size:.62rem;color:#64748b;line-height:1.4">${esc(regText)}${cop ? ` · ${esc(cop)}` : ''}</div>` : '');
     }
     const empty = pg.cap - (pg.items.reduce((s, a) => s + a._c, 0));
-    let rows = pg.items.map((app, i) => `<tr style="background:${i % 2 === 0 ? rowBg : ''}"><td style="height:${app._c * 28}px;vertical-align:middle">${esc(app.assetId)}</td><td style="height:${app._c * 28}px;vertical-align:middle;white-space:pre-wrap;word-break:break-word">${esc(app._d)}</td><td>${esc(app.testInstrument)}</td><td>${patFd(app.date)}</td><td>${esc(app.retestPeriod)}</td><td>${patFd(app.nextTest)}</td><td><span class="cbadge ${app.result === 'Pass' ? 'pass' : 'fail'}">${esc(app.result)}</span></td></tr>`).join('');
+    let rows = pg.items.map((app, i) => `<tr style="background:${i % 2 === 0 ? rowBg : ''}"><td style="height:${app._c * 28}px;vertical-align:middle">${esc(app.assetId)}</td><td style="height:${app._c * 28}px;vertical-align:middle;white-space:pre-wrap;word-break:break-word">${esc(app._d)}</td><td>${esc(app.testInstrument)}</td><td>${esc(patFd(app.date))}</td><td>${esc(app.retestPeriod)}</td><td>${esc(patFd(app.nextTest))}</td><td><span class="cbadge ${app.result === 'Pass' ? 'pass' : 'fail'}">${esc(app.result)}</span></td></tr>`).join('');
     for (let i = 0; i < empty; i++) rows += `<tr style="background:${(pg.items.length + i) % 2 === 0 ? rowBg : ''}"><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>`;
     const wmDiv = isDraft ? `<div style="opacity:.06;pointer-events:none;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-30deg);font-size:80px;font-weight:900;color:#1e3a5f;white-space:nowrap;user-select:none">DRAFT</div>` : '';
     pagesHTML += `<div class="a4">${wmDiv}${hdr}<div style="flex:1 1 0;min-height:0;overflow:hidden"><table class="a4t" style="height:100%;font-family:DM Sans,Arial,sans-serif"><thead><tr>`
@@ -215,7 +215,7 @@ export function renderPATList(reports, page, q) {
   const el = document.getElementById('pat-list');
   if (!reports.length) {
     el.innerHTML = q.length >= 2
-      ? `<div class="empty-state"><div class="empty-icon">🔍</div><p>No PAT tests matching "<strong>${q}</strong>"</p></div>`
+      ? `<div class="empty-state"><div class="empty-icon">🔍</div><p>No PAT tests matching "<strong>${escHtml(q)}</strong>"</p></div>`
       : '<div class="empty-state"><div class="empty-icon">📋</div><p>No PAT tests found</p></div>';
     return;
   }
@@ -233,10 +233,11 @@ export function renderPATList(reports, page, q) {
     const isDraft = r.status !== 'completed'; const addr = r.property_address || 'No address';
     const [abg, atx] = _addrColor(addr); const ini = (_addrInitials(addr) || '?').toUpperCase();
     const appCount = (r.appliances || []).length;
-    const addrHtml = q ? hlText(addr, q) : addr;
-    const refHtml  = q ? hlText(r.ref_number || 'DRAFT', q) : (r.ref_number || 'DRAFT');
+    // Whatever was typed into a certificate is shown as plain text, never as page code (hlText escapes too)
+    const addrHtml = q ? hlText(addr, q) : escHtml(addr);
+    const refHtml  = q ? hlText(r.ref_number || 'DRAFT', q) : escHtml(r.ref_number || 'DRAFT');
     return `<div class="pat-card" data-pat-idx="${filtIdx}" onclick="patShowPreview(${filtIdx})" style="${hl ? 'border-color:' + hl + ';' : ''}${isDraft ? 'opacity:.82' : ''};cursor:pointer">
-      <div style="width:36px;height:36px;border-radius:50%;background:${abg};color:${atx};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0;margin-top:1px">${ini}</div>
+      <div style="width:36px;height:36px;border-radius:50%;background:${abg};color:${atx};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0;margin-top:1px">${escHtml(ini)}</div>
       <div class="pat-card-body">
         <div class="pat-card-top">
           <span class="pat-card-addr">${addrHtml}</span>
@@ -244,7 +245,7 @@ export function renderPATList(reports, page, q) {
         </div>
         <div class="pat-card-bot">
           <code class="pat-ref-chip">${refHtml}</code>
-          <span class="pat-card-date">${patFd(r.test_date) || 'No date'}</span>
+          <span class="pat-card-date">${escHtml(patFd(r.test_date)) || 'No date'}</span>
           <div class="pat-card-btns">
             ${_ibtn('Open', 'fa-eye', `event.stopPropagation();loadPATForm('${r.id}')`)}
             ${!isDraft ? _ibtn('Copy', 'fa-copy', `event.stopPropagation();copyPAT('${r.id}')`) : ''}
@@ -260,7 +261,7 @@ export function renderPATList(reports, page, q) {
   const sec = (dot, lbl, cnt) => `<div style="font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:10px 0 5px;display:flex;align-items:center;gap:6px"><span style="width:7px;height:7px;border-radius:50%;background:${dot};flex-shrink:0"></span>${lbl}${cnt ? ' (' + cnt + ')' : ''}</div>`;
   let html = `<div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">${tile(tot, 'Total reports')}${tile(comp, 'Completed', '#16a34a')}${tile(dsCount, 'Due ≤ 30 days', '#d97706')}${tile(dr, 'Drafts')}</div>`;
   if (isSearch) {
-    html += `<div style="font-size:12px;color:var(--muted);padding:2px 0 10px">${reports.length} result${reports.length !== 1 ? 's' : ''} matching "<strong style="color:var(--text)">${q}</strong>"</div>`;
+    html += `<div style="font-size:12px;color:var(--muted);padding:2px 0 10px">${reports.length} result${reports.length !== 1 ? 's' : ''} matching "<strong style="color:var(--text)">${escHtml(q)}</strong>"</div>`;
     html += '<div style="display:flex;flex-direction:column;gap:6px">' + pageItems.map(r => mkRow(r, '', q)).join('') + '</div>';
   } else {
     const dueSoonRs = pageItems.filter(r => { if (r.status !== 'completed') return false; const e = _patEarliestExp(r); if (!e) return false; const d = Math.ceil((new Date(e) - today) / 864e5); return d >= 0 && d <= 30; });
@@ -440,8 +441,8 @@ export function patShowPreview(idx) {
   if (active) active.style.display = 'block';
   var isAdm = state.currentProfile?.role === 'admin';
   var isDraft = r.status !== 'completed';
-  var ref = (r.ref_number || '—').replace(/</g, '&lt;');
-  var addr = (r.property_address || '').replace(/</g, '&lt;');
+  var ref = escHtml(r.ref_number || '—');
+  var addr = escHtml(r.property_address || '');
   toolbar.innerHTML = '<span style="flex:1;font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
     + ref + (addr ? ' &mdash; ' + addr : '') + '</span>'
     + (!isDraft ? _ibtn('Download PDF', 'fa-download', 'openPATPDF("' + r.id + '")') : '')

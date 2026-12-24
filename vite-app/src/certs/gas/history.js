@@ -5,7 +5,7 @@
 import { sb } from '../../lib/supabase.js';
 import { getSetting } from '../../lib/settings.js';
 import { certFontCss } from '../../lib/cert-fonts.js';
-import { toast, showOverlay, hideOverlay, confirm2, _softDelete, _deleteCert, showEmailProgress, finishEmailProgress, _ibtn, _addrColor, _addrInitials } from '../../lib/utils.js';
+import { toast, showOverlay, hideOverlay, confirm2, _softDelete, _deleteCert, showEmailProgress, finishEmailProgress, _ibtn, _addrColor, _addrInitials, esc as escHtml } from '../../lib/utils.js';
 import { state } from '../../lib/state.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
 import { logAppEvent } from '../../audit/audit.js';
@@ -62,7 +62,7 @@ export function renderGasList(reports, page, q) {
   const el = document.getElementById('gas-list');
   if (!reports.length) {
     el.innerHTML = q.length >= 2
-      ? `<div class="empty-state"><div class="empty-icon">🔍</div><p>No CP12s matching "<strong>${q}</strong>"</p></div>`
+      ? `<div class="empty-state"><div class="empty-icon">🔍</div><p>No CP12s matching "<strong>${escHtml(q)}</strong>"</p></div>`
       : '<div class="empty-state"><div class="empty-icon">🔥</div><p>No CP12s found</p></div>';
     return;
   }
@@ -84,10 +84,11 @@ export function renderGasList(reports, page, q) {
     const isDraft = r.status !== 'completed'; const addr = r.install_address || 'No address';
     const [abg, atx] = _addrColor(addr);
     const ini = _addrInitials(addr).toUpperCase() || (addr.slice(0, 2) || '?').toUpperCase();
-    const addrHtml = q ? hlText(addr, q) : addr;
-    const refHtml  = q ? hlText(r.ref_number || 'DRAFT', q) : (r.ref_number || 'DRAFT');
+    // Whatever was typed into a certificate is shown as plain text, never as page code (hlText escapes too)
+    const addrHtml = q ? hlText(addr, q) : escHtml(addr);
+    const refHtml  = q ? hlText(r.ref_number || 'DRAFT', q) : escHtml(r.ref_number || 'DRAFT');
     return `<div class="pat-card" data-gas-idx="${filtIdx}" onclick="gasShowPreview(${filtIdx})" style="${hl ? 'border-color:' + hl + ';' : ''}${isDraft ? 'opacity:.82' : ''};cursor:pointer">
-      <div style="width:36px;height:36px;border-radius:50%;background:${abg};color:${atx};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0;margin-top:1px">${ini}</div>
+      <div style="width:36px;height:36px;border-radius:50%;background:${abg};color:${atx};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0;margin-top:1px">${escHtml(ini)}</div>
       <div class="pat-card-body">
         <div class="pat-card-top">
           <span class="pat-card-addr">${addrHtml}</span>
@@ -95,7 +96,7 @@ export function renderGasList(reports, page, q) {
         </div>
         <div class="pat-card-bot">
           <code class="pat-ref-chip">${refHtml}</code>
-          <span class="pat-card-date">${_fmtGasDate(r.cert_date) || 'No date'}</span>
+          <span class="pat-card-date">${escHtml(_fmtGasDate(r.cert_date)) || 'No date'}</span>
           <div class="pat-card-btns">
             ${_ibtn('Open', 'fa-eye', `event.stopPropagation();loadGasForm('${r.id}')`)}
             ${!isDraft ? _ibtn('Copy', 'fa-copy', `event.stopPropagation();copyGas('${r.id}')`) : ''}
@@ -111,7 +112,7 @@ export function renderGasList(reports, page, q) {
   const sec = (dot, lbl, cnt) => `<div style="font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:10px 0 5px;display:flex;align-items:center;gap:6px"><span style="width:7px;height:7px;border-radius:50%;background:${dot};flex-shrink:0"></span>${lbl}${cnt ? ' (' + cnt + ')' : ''}</div>`;
   let html = `<div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">${tile(tot, 'Total CP12s')}${tile(comp, 'Completed', '#16a34a')}${tile(dsCount, 'Due ≤ 30 days', '#d97706')}${tile(dr, 'Drafts')}</div>`;
   if (isSearch) {
-    html += `<div style="font-size:12px;color:var(--muted);padding:2px 0 10px">${reports.length} result${reports.length !== 1 ? 's' : ''} matching "<strong style="color:var(--text)">${q}</strong>"</div>`;
+    html += `<div style="font-size:12px;color:var(--muted);padding:2px 0 10px">${reports.length} result${reports.length !== 1 ? 's' : ''} matching "<strong style="color:var(--text)">${escHtml(q)}</strong>"</div>`;
     html += '<div style="display:flex;flex-direction:column;gap:6px">' + pageItems.map(r => mkRow(r, '', q)).join('') + '</div>';
   } else {
     const dueSoonRs = pageItems.filter(r => { const d = _gasExpDays(r); return d !== null && d >= 0 && d <= 30; });
@@ -481,7 +482,7 @@ function _buildGasCertHTML(r) {
     .a4-foot{margin-top:auto;padding-top:8px;border-top:1px solid #e2cfa0;font-size:.62rem;color:#64748b}`;
 
   const pageHTML = `<div class="a4">${wmDiv}
-    <div class="a4-topbar"><div><strong>Date:</strong> ${fd(r.cert_date)}</div><div><strong>Ref:</strong> ${esc(r.ref_number) || '—'}</div></div>
+    <div class="a4-topbar"><div><strong>Date:</strong> ${esc(fd(r.cert_date))}</div><div><strong>Ref:</strong> ${esc(r.ref_number) || '—'}</div></div>
     <div style="display:flex;gap:14px;align-items:center;border-bottom:3px solid ${NAVY};padding-bottom:11px;margin-bottom:10px">
       <div style="width:130px;height:50px;display:flex;align-items:center;justify-content:center;flex-shrink:0;background:${NAVY};border-radius:4px;padding:6px">${logoHTML}</div>
       <div style="flex:1">
@@ -490,7 +491,7 @@ function _buildGasCertHTML(r) {
       </div>
       <div style="text-align:right;flex-shrink:0">
         <div style="background:${isDraft ? '#f59e0b' : AMBER};color:#fff;padding:4px 12px;border-radius:20px;font-size:.72rem;font-weight:700;display:inline-block">${isDraft ? 'DRAFT' : 'COMPLETED'}</div>
-        ${r.next_check_date ? `<div style="font-size:.67rem;margin-top:4px;color:#92400e;font-weight:700">Next due: ${fd(r.next_check_date)}</div>` : ''}
+        ${r.next_check_date ? `<div style="font-size:.67rem;margin-top:4px;color:#92400e;font-weight:700">Next due: ${esc(fd(r.next_check_date))}</div>` : ''}
       </div>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:8px">
@@ -506,8 +507,8 @@ function _buildGasCertHTML(r) {
     ${r.work_details ? sHdr('Work Carried Out') + `<p style="font-size:.72rem;color:#475569;line-height:1.5;margin-bottom:6px">${esc(r.work_details)}</p>` : ''}
     ${r.remedial_action ? sHdr('Remedial Action Required') + `<p style="font-size:.72rem;color:#475569;line-height:1.5;margin-bottom:6px">${esc(r.remedial_action)}</p>` : ''}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
-      <div class="a4-box" style="display:flex;align-items:center;justify-content:space-between;gap:8px;overflow:hidden"><div style="min-width:0;flex:1"><div class="a4-key">Issued By</div><div class="a4-val" style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.sig_issued_name || eng)}</div></div><div style="text-align:center;border-left:1px solid #e2cfa0;padding-left:8px;flex-shrink:0;min-width:0"><div class="a4-key" style="margin-bottom:2px">Engg Sign</div>${r.sig_issued_image ? `<img src="${r.sig_issued_image}" style="height:38px;max-width:90px;object-fit:contain;display:block">` : `<div style="width:60px;height:38px;border-bottom:1px solid #d1c5a0"></div>`}</div></div>
-      <div class="a4-box" style="display:flex;align-items:center;justify-content:space-between;gap:8px;overflow:hidden"><div style="min-width:0;flex:1"><div class="a4-key">Received By</div><div class="a4-val" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.sig_received_name || '—')}</div></div><div style="text-align:center;border-left:1px solid #e2cfa0;padding-left:8px;flex-shrink:0;min-width:0"><div class="a4-key" style="margin-bottom:2px">Engg Sign</div>${r.sig_received_image ? `<img src="${r.sig_received_image}" style="height:38px;max-width:90px;object-fit:contain;display:block">` : `<div style="width:60px;height:38px;border-bottom:1px solid #d1c5a0"></div>`}</div></div>
+      <div class="a4-box" style="display:flex;align-items:center;justify-content:space-between;gap:8px;overflow:hidden"><div style="min-width:0;flex:1"><div class="a4-key">Issued By</div><div class="a4-val" style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.sig_issued_name || eng)}</div></div><div style="text-align:center;border-left:1px solid #e2cfa0;padding-left:8px;flex-shrink:0;min-width:0"><div class="a4-key" style="margin-bottom:2px">Engg Sign</div>${r.sig_issued_image ? `<img src="${esc(r.sig_issued_image)}" style="height:38px;max-width:90px;object-fit:contain;display:block">` : `<div style="width:60px;height:38px;border-bottom:1px solid #d1c5a0"></div>`}</div></div>
+      <div class="a4-box" style="display:flex;align-items:center;justify-content:space-between;gap:8px;overflow:hidden"><div style="min-width:0;flex:1"><div class="a4-key">Received By</div><div class="a4-val" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.sig_received_name || '—')}</div></div><div style="text-align:center;border-left:1px solid #e2cfa0;padding-left:8px;flex-shrink:0;min-width:0"><div class="a4-key" style="margin-bottom:2px">Engg Sign</div>${r.sig_received_image ? `<img src="${esc(r.sig_received_image)}" style="height:38px;max-width:90px;object-fit:contain;display:block">` : `<div style="width:60px;height:38px;border-bottom:1px solid #d1c5a0"></div>`}</div></div>
     </div>
     ${coAddr ? `<div style="font-size:.67rem;color:#94a3b8;margin-top:6px">${esc(coAddr)}</div>` : ''}
     <div class="a4-foot">
@@ -607,8 +608,8 @@ export function gasShowPreview(idx) {
   if (empty) empty.style.display = 'none';
   if (active) active.style.display = 'block';
   var isAdm = state.currentProfile?.role === 'admin';
-  var ref = (r.ref_number || '—').replace(/</g, '&lt;');
-  var addr = (r.install_address || '').replace(/</g, '&lt;');
+  var ref = escHtml(r.ref_number || '—');
+  var addr = escHtml(r.install_address || '');
   toolbar.innerHTML = '<span style="flex:1;font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
     + ref + (addr ? ' &mdash; ' + addr : '') + '</span>'
     + _ibtn('Download PDF', 'fa-download', "openGasPDF('" + r.id + "')")

@@ -1137,10 +1137,10 @@ export function elBuildCertHTML(rec) {
   var elLogoData = getSetting('el_logo_data','');
   var elBodyLogoData = getSetting('el_body_logo_data','');
   var elSigData = getSetting('el_sig_data','') || getSetting('gas_engg_sig_data','') || getSetting('pat_sig_data','');
-  var lumTotal = r.lumTotal||'—';
+  var lumTotal = esc(r.lumTotal||'—');
   var _lrAll  = (r.lumRows||[]).filter(function(row){return row.location;});
-  var lumPass  = _lrAll.length ? String(_lrAll.filter(function(row){return row.result!=='FAIL';}).length) : (r.lumPass||'—');
-  var lumFail  = _lrAll.length ? String(_lrAll.filter(function(row){return row.result==='FAIL';}).length) : (r.lumFail||'0');
+  var lumPass  = _lrAll.length ? String(_lrAll.filter(function(row){return row.result!=='FAIL';}).length) : esc(r.lumPass||'—');
+  var lumFail  = _lrAll.length ? String(_lrAll.filter(function(row){return row.result==='FAIL';}).length) : esc(r.lumFail||'0');
   var _obsAll = (r.observationRows&&r.observationRows.length) ? r.observationRows
                 : (r.observations ? [{code:'—',text:r.observations}] : []);
   var _defCnt = _obsAll.length;
@@ -1149,7 +1149,7 @@ export function elBuildCertHTML(rec) {
   var _ficnt  = _obsAll.filter(function(o){return o.code==='FI';}).length;
   var totalPages = 4;   // long lists run onto extra pages in _core/paginate.js, which renumbers them
   var _pParts = [r.premAddr1,r.premAddr2,r.premAddr3,r.premPostcode].filter(Boolean);
-  var addr = _pParts.length ? _pParts.join('<br>') : (r.premisesAddress||'').replace(/\n/g,'<br>');
+  var addr = _pParts.length ? _pParts.map(function(l){return esc(l);}).join('<br>') : esc(r.premisesAddress||'').replace(/\n/g,'<br>');
   var modeLabel = r.mode ? r.mode.replace(/ \([XYZ]\)/,'') : '—';
   var modeCode  = r.mode ? (r.mode.match(/\(([XYZ])\)/)||['',''])[1] : '';
   var durCode   = r.ratedDuration==='1 hour' ? 'A' : r.ratedDuration==='2 hours' ? 'B' : r.ratedDuration==='3 hours' ? 'C' : '';
@@ -1420,7 +1420,7 @@ body{background:#e7e4dc;font-family:'Inter',system-ui,sans-serif;padding:32px 24
   /* PAGE 2 — System Purpose, Arrangement & Test Instruments */
   var declText = r.certType==='EL.1'
     ? 'I, the undersigned, being the competent person responsible for the installation described in this certificate, declare that the emergency lighting system has been installed and commissioned in accordance with BS 5266-1:2025 and BS EN 50172:2024, and was found to be SATISFACTORY on the date of issue.'
-    : 'I, the undersigned, being the competent person who carried out the periodic inspection and testing described in this certificate, declare that the system has been inspected and tested in accordance with BS 5266-1:2025 and BS EN 50172:2024, and was found to be '+(r.outcome||'—')+' on the date of issue.';
+    : 'I, the undersigned, being the competent person who carried out the periodic inspection and testing described in this certificate, declare that the system has been inspected and tested in accordance with BS 5266-1:2025 and BS EN 50172:2024, and was found to be '+esc(r.outcome||'—')+' on the date of issue.';
   var _pv=function(v){return v==='✓'?'<span style="font-weight:700;color:#1e7a4c;font-size:14px">✓</span>':'<span style="font-size:10px;color:#8b968f;font-weight:600">N/A</span>';};
   var _pr=function(label,val){return '<div style="display:flex;align-items:center;border-bottom:1px solid #d5e5db"><div style="flex:1;padding:6px 10px;font-size:11px;color:#5a6660">'+label+'</div><div style="width:70px;padding:6px 10px;text-align:center;border-left:1px solid #d5e5db">'+_pv(val||'N/A')+'</div></div>';};
   var p2b = '<div class="cert-page">'
@@ -1604,7 +1604,7 @@ body{background:#e7e4dc;font-family:'Inter',system-ui,sans-serif;padding:32px 24
   +'</div>';
 
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=794,initial-scale=1,maximum-scale=5,user-scalable=yes">'
-    +'<title>'+r.certType+' Certificate — '+r.ref+'</title>'
+    +'<title>'+esc(r.certType)+' Certificate — '+esc(r.ref)+'</title>'
     +'<style>'+certFontCss()+'</style>'
     +'<style>'+css+'</style></head><body>'
     +p1+p2b+p3+p4

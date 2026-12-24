@@ -269,7 +269,7 @@ export function fireBuildCertHTML(r, siteHistory) {
         : '');
 
   var sigImg = enggSigData
-    ? '<img src="'+enggSigData+'" style="max-height:36px;max-width:120px;object-fit:contain;display:block;margin-top:4px">'
+    ? '<img src="'+_esc(enggSigData)+'" style="max-height:36px;max-width:120px;object-fit:contain;display:block;margin-top:4px">'
     : '';
 
   // ── Device counts for stats bar ───────────────────────────────────────────
@@ -758,7 +758,7 @@ export function fireBuildCertHTML(r, siteHistory) {
             +'<div style="font-size:11px;color:#5a3a3a">'+(isComm?(isV2?'Servicing is counted from the date of acceptance. The first service is due about this date; a visit up to one month either side is acceptable.':'Next service due about this date. A visit up to one month either side is acceptable.'):'Next annual inspection due on or before this date.')+'</div>'
           +'</div>'
           +'<div style="text-align:right;flex-shrink:0;margin-left:20px">'
-            +'<div style="font-size:18px;font-weight:800;color:#c01818;white-space:nowrap">'+nextInspFormatted+'</div>'
+            +'<div style="font-size:18px;font-weight:800;color:#c01818;white-space:nowrap">'+_esc(nextInspFormatted)+'</div>'
             +(r.nextInspInterval?'<div style="font-size:10px;color:#7a1010;font-weight:600;margin-top:2px">'+_esc(r.nextInspInterval)+' interval</div>':'')
           +'</div>'
         +'</div>'

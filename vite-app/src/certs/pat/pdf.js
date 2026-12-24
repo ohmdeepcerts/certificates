@@ -73,7 +73,7 @@ function _doPatPreviewNow() {
     if (!cb) cb = '<span style="color:#94a3b8">—</span>';
     leftColHtml = `<div class="a4-box">${cb}</div>`;
   }
-  hdr = `<div class="a4-topbar"><div><strong>Date:</strong> ${testDate}</div><div><strong>Ref:</strong> ${patEsc(ref) || '—'}</div></div>`
+  hdr = `<div class="a4-topbar"><div><strong>Date:</strong> ${patEsc(testDate)}</div><div><strong>Ref:</strong> ${patEsc(ref) || '—'}</div></div>`
     + `<div class="a4-hdr" style="border-bottom-color:${hc}"><div class="a4-logo">${logoHTML}</div>`
     + `<div style="flex:1"><div class="a4-coname" style="color:${hc};font-size:${getSetting('pat_coname_size', '26')}px;font-family:DM Sans,Arial,sans-serif">${patEsc(coName)}</div>`
     + `<div class="a4-cotype" style="color:${hc};font-size:${getSetting('pat_cotype_size', '11')}px">${patEsc(certTitle)}</div></div></div>`
@@ -95,7 +95,7 @@ function _doPatPreviewNow() {
     + (regText ? `<div style="margin-top:4px;font-size:.62rem;color:#64748b;line-height:1.4">${patEsc(regText)}${cop ? ` · ${patEsc(cop)}` : ''}</div>` : '');
   const wmDiv = isDraft ? `<div style="opacity:.06;pointer-events:none;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-30deg);font-size:80px;font-weight:900;color:#1e3a5f;white-space:nowrap;user-select:none">DRAFT</div>` : '';
   const accred = getSetting('pat_accred', '');
-  const dataRow = (app, i) => `<tr style="background:${i % 2 === 0 ? rowBg : ''}"><td style="height:${app._c * 28}px;vertical-align:middle">${patEsc(app.assetId)}</td><td style="height:${app._c * 28}px;vertical-align:middle;white-space:pre-wrap;word-break:break-word">${patEsc(app._d)}</td><td>${patEsc(app.testInstrument)}</td><td>${patFd(app.date)}</td><td>${patEsc(app.retestPeriod)}</td><td>${patFd(app.nextTest)}</td><td><span class="cbadge ${app.result === 'Pass' ? 'pass' : 'fail'}">${patEsc(app.result)}</span></td></tr>`;
+  const dataRow = (app, i) => `<tr style="background:${i % 2 === 0 ? rowBg : ''}"><td style="height:${app._c * 28}px;vertical-align:middle">${patEsc(app.assetId)}</td><td style="height:${app._c * 28}px;vertical-align:middle;white-space:pre-wrap;word-break:break-word">${patEsc(app._d)}</td><td>${patEsc(app.testInstrument)}</td><td>${patEsc(patFd(app.date))}</td><td>${patEsc(app.retestPeriod)}</td><td>${patEsc(patFd(app.nextTest))}</td><td><span class="cbadge ${app.result === 'Pass' ? 'pass' : 'fail'}">${patEsc(app.result)}</span></td></tr>`;
   const blankRow = i => `<tr style="background:${i % 2 === 0 ? rowBg : ''}"><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>`;
   const pageHTML = (hdr, rows, n, total, cols = '') => `<div class="a4">${wmDiv}${hdr}<div style="flex:1 1 0;min-height:0;overflow:hidden"><table class="a4t" style="--a4td:${getSetting('pat_td_font', '12')}px;height:100%;${cols ? 'table-layout:fixed;' : ''}font-family:DM Sans,Arial,sans-serif">${cols}<thead><tr>`
     + `<th style="background:${hc};color:${htc};width:70px;font-family:DM Sans,Arial,sans-serif">Asset ID</th><th style="background:${hc};color:${htc};font-family:DM Sans,Arial,sans-serif">Description</th>`
