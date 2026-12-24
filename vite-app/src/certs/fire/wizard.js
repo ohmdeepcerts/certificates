@@ -2811,11 +2811,12 @@ function renderFireList(certs, page, q) {
           +'<span class="pat-card-addr">'+addrHtml+'</span>'
           +(pill || '<span style="font-size:11px;font-weight:600;color:'+ocCol+';white-space:nowrap">'+esc(ocLabel)+'</span>')
         +'</div>'
-        +'<div class="pat-card-bot">'
+        +'<div class="pat-card-bot" style="flex-wrap:wrap">'
           +'<code class="pat-ref-chip">'+refHtml+'</code>'
           +'<span class="pat-card-date">'+esc(r.test_date||d.testDate||'—')+'</span>'
+          +'<span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap">'
           +(pill?'<span style="font-size:11px;font-weight:600;color:'+ocCol+'">'+esc(ocLabel)+'</span>':'')
-          +'<span class="pat-card-sub">&middot; '+esc(r.cert_type||'—')+'</span>'
+          +'<span class="pat-card-sub">&middot; '+esc(r.cert_type||'—')+'</span></span>'
         +'</div>'
         +'<div class="pat-card-btns" style="margin-top:5px;margin-left:0;justify-content:flex-end">'
           +_ibtn('View','fa-eye','event.stopPropagation();fireShowPreview('+idx+')')

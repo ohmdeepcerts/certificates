@@ -396,8 +396,11 @@ export function elRenderStep() {
     } else {
       html += `<p style="font-size:13px;color:var(--accent);font-weight:600">Ref: ${esc(_w.ref)}</p>`;
     }
-    if ((_w.clientEmail||'').trim()) {
-      html += `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:12px;color:#1e40af;display:flex;align-items:center;gap:8px"><i class="fa-solid fa-envelope"></i><span>Auto-email will be sent to <strong>${esc(_w.clientEmail)}</strong> on issue.</span></div>`;
+    // Same as Fire and AOV: the client's address, or the fallback address from Settings → Email Defaults; nothing is sent on an edit
+    var _autoTo = (_w.clientEmail||'').trim() || getSetting('email_fallback', '');
+    if (!_w._editId && _autoTo) {
+      var _autoNote = (_w.clientEmail||'').trim() ? '' : ' (your fallback email)';
+      html += `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:12px;color:#1e40af;display:flex;align-items:center;gap:8px"><i class="fa-solid fa-envelope"></i><span>Auto-email will be sent to <strong>${esc(_autoTo)}</strong>${_autoNote} on issue.</span></div>`;
     }
     if (_w._editId) {
       html += `<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:12px;color:#9a3412;display:flex;align-items:center;gap:10px"><i class="fa-solid fa-pen-to-square" style="color:#ea580c"></i><span><strong>You are editing an existing certificate.</strong> All details above will replace the original when you click Update.</span></div>`;
@@ -496,18 +499,20 @@ export function elPickFromDirectory() {
   if (!props.length) {
     toast('Property directory is empty. Add properties in Settings → Directory.', 'info'); return;
   }
-  var items = props.map((p,i) => `<div class="dir-item" onclick="window._elDirPick(${i})" style="padding:10px;cursor:pointer;border-bottom:1px solid var(--border)">${esc(p.address||p.name||'')}</div>`).join('');
+  // The directory keeps the first address line in addr1 (as Fire and AOV read it); the list used to look for "address" and showed blank lines
+  var items = props.map((p,i) => `<div class="dir-item" onclick="window._elDirPick(${i})" style="padding:10px;cursor:pointer;border-bottom:1px solid var(--border)">${esc(p.addr1||p.address||p.name||'')}${p.postcode?' <span style="color:var(--muted,#6b7280)">('+esc(p.postcode)+')</span>':''}</div>`).join('');
   var modal = `<div id="el-dir-modal" style="position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center"><div style="background:var(--surface);border-radius:12px;max-width:440px;width:90%;max-height:70vh;display:flex;flex-direction:column"><div style="padding:16px;border-bottom:1px solid var(--border);font-weight:600">Pick Property</div><div style="overflow-y:auto;flex:1">${items}</div><div style="padding:12px;border-top:1px solid var(--border)"><button onclick="document.getElementById('el-dir-modal').remove()" class="btn-sm">Cancel</button></div></div></div>`;
   document.body.insertAdjacentHTML('beforeend', modal);
   window._elDirPick = function(i) {
     var p = props[i];
     if (p) {
-      _w.premisesName = p.name || '';
+      _w.premisesName = p.name || _w.premisesName || '';   // a property saved without a name keeps the name already typed
       _w.premAddr1 = p.addr1 || p.address || '';
       _w.premAddr2 = p.addr2 || '';
       _w.premAddr3 = p.addr3 || p.town || '';
       _w.premPostcode = p.postcode || '';
-      _w.premisesType = p.type || '';
+      if (p.type) _w.premisesType = p.type;
+      _elDirty = true;
     }
     document.getElementById('el-dir-modal').remove();
     elRenderStep();
@@ -767,7 +772,7 @@ export async function elSave() {
   rec.id = savedId;
   toast((isEdit ? 'Certificate updated — ' : 'EL Certificate issued — ')+rec.ref,'success',3000);
   if (isAdmin()) { elOpenCert(rec); } else { navigate('el-history'); }
-  if (!isEdit && (rec.clientEmail||'').trim()) { elAutoEmail(rec, true); }
+  if (!isEdit) { elAutoEmail(rec); }   // goes to the client's address, or the fallback address; says what it did
 }
 
 export function elPreviewCurrent() {
@@ -802,7 +807,7 @@ export function elEmailCert(rec) {
   if (!r2.ref) { toast('Certificate has no reference yet','error'); return; }
   var subject = buildEmailSubject('EL', r2.ref, r2.premAddr1||r2.premisesAddress||'');
   var certHtml = elBuildCertHTML(r2);
-  var modal = `<div id="el-email-modal" style="position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center"><div style="background:var(--surface);border-radius:12px;max-width:560px;width:95%;max-height:85vh;display:flex;flex-direction:column"><div style="padding:16px;border-bottom:1px solid var(--border);font-weight:600;display:flex;justify-content:space-between"><span>Email Certificate</span><button onclick="document.getElementById('el-email-modal').remove()" class="btn-sm">✕</button></div><div style="padding:16px;overflow-y:auto;flex:1"><div class="wiz-field"><label>To</label><input id="el-em-to" value="${esc(r2.clientEmail||getSetting('email_fallback',''))}" type="email"></div><div class="wiz-field"><label>Subject</label><input id="el-em-sub" value="${esc(subject)}"></div><div class="wiz-field"><label>Message</label><textarea id="el-em-msg" rows="4">Please find attached the emergency lighting certificate for the above property.</textarea></div><div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;height:200px"><iframe srcdoc="${certHtml.replace(/"/g,'&quot;')}" style="width:100%;height:100%;border:none"></iframe></div></div><div style="padding:12px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end"><button onclick="document.getElementById('el-email-modal').remove()" class="btn-sm">Cancel</button><button onclick="elSendEmail(${JSON.stringify(r2).replace(/"/g,'&quot;')})" class="btn-primary"><i class='fa-solid fa-paper-plane'></i> Send</button></div></div></div>`;
+  var modal = `<div id="el-email-modal" style="position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center"><div style="background:var(--surface);border-radius:12px;max-width:560px;width:95%;max-height:85vh;display:flex;flex-direction:column"><div style="padding:16px;border-bottom:1px solid var(--border);font-weight:600;display:flex;justify-content:space-between"><span>Email Certificate</span><button onclick="document.getElementById('el-email-modal').remove()" class="btn-sm">✕</button></div><div style="padding:16px;overflow-y:auto;flex:1"><div class="wiz-field"><label>To</label><input id="el-em-to" value="${esc(r2.clientEmail||getSetting('email_fallback',''))}" type="email"></div><div class="wiz-field"><label>Subject</label><input id="el-em-sub" value="${esc(subject)}"></div><div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;height:200px"><iframe srcdoc="${certHtml.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" style="width:100%;height:100%;border:none"></iframe></div></div><div style="padding:12px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end"><button onclick="document.getElementById('el-email-modal').remove()" class="btn-sm">Cancel</button><button onclick="elSendEmail(${JSON.stringify(r2).replace(/"/g,'&quot;')})" class="btn-primary"><i class='fa-solid fa-paper-plane'></i> Send</button></div></div></div>`;
   document.body.insertAdjacentHTML('beforeend', modal);
   var emFrame = document.querySelector('#el-email-modal iframe');
   if (emFrame) emFrame.onload = function() { paginateWhenReady(emFrame.contentDocument); };
@@ -811,7 +816,6 @@ export function elEmailCert(rec) {
 export async function elSendEmail(rec) {
   var to = document.getElementById('el-em-to')?.value?.trim();
   var subject = document.getElementById('el-em-sub')?.value?.trim();
-  var msg = document.getElementById('el-em-msg')?.value?.trim();
   if (!to) { toast('Email address required','error'); return; }
   showOverlay('Generating PDF…');
   var pdfBlob;
@@ -831,7 +835,7 @@ export async function elSendEmail(rec) {
       if (!result) return;
       sb.from('email_sends').insert({
         cert_type: 'el', cert_ref: rec.ref,
-        to_email: to, subject,
+        to_email: to, to_name: rec.clientName || 'Client', subject,
         brevo_message_id: result.messageId || null,
         sent_by: state.currentUser?.id, sent_by_email: state.currentUser?.email
       }).then(({ error }) => { if (error) console.warn('email_sends insert:', error.message); });
@@ -979,35 +983,39 @@ function _buildELEmailHTML(rec) {
     + '</body></html>';
 }
 
-export async function elAutoEmail(rec, silent) {
-  var to = (rec.clientEmail||'').trim();
-  if (!to) return;
-  var co = getSetting('company_name','OHM Electrical Engineering Ltd');
-  var subject = buildEmailSubject('EL', rec.ref, rec.premAddr1||'');
-  var pdfBlob;
-  try { pdfBlob = await elGeneratePDF(rec, true); } catch(e) { if (!silent) toast('PDF error: '+e.message,'error'); return; }
-  var reader = new FileReader();
-  reader.onloadend = async function() {
-    var b64 = reader.result.split(',')[1];
-    var emailHtml = _buildELEmailHTML(rec);
-    var cc = getGlobalCC();
-    try {
-      var bcc2 = getSetting('email_bcc', '') || undefined;
-      var pdfName2 = (rec.ref||'cert').replace(/[\s/\\]+/g,'-') + '.pdf';
-      var result = await sendBrevoEmail(to, rec.clientName||'', subject, emailHtml, b64, pdfName2, bcc2, cc);
-      if (result && !result.error) {
-        try {
-          await sb.from('email_sends').insert({
-            cert_ref: rec.ref, cert_type: 'el',
-            to_email: to, subject, sent_by: state.currentUser?.id,
-            sent_by_email: state.currentUser?.email
-          });
-        } catch(e) {}
-        if (!silent) toast('Auto-email sent to '+to,'success');
-      }
-    } catch(e) { if (!silent) toast('Auto-email failed: '+e.message,'error'); }
-  };
-  reader.readAsDataURL(pdfBlob);
+// Emailing a certificate when it is issued. The same as Fire and AOV: the address is the client's, or the fallback
+// address from Settings → Email Defaults; copies go to the CC and BCC addresses there; the person issuing is told
+// it is being sent, and told if it did not go (it used to say nothing, so a failed email went unnoticed).
+export async function elAutoEmail(rec) {
+  var to = (rec.clientEmail||'').trim() || getSetting('email_fallback', '');
+  if (!to) { toast('Certificate not emailed — add the client email, or a Fallback Email in Settings → Email Defaults', 'warn'); return; }
+  toast('Auto-email being sent to ' + to, 'info', 4000);
+  showOverlay('Sending certificate…');
+  try {
+    var pdfBlob = await elGeneratePDF(rec, true);
+    var b64 = await new Promise(function(resolve, reject) {
+      var reader = new FileReader();
+      reader.onloadend = function() { resolve(String(reader.result).split(',')[1]); };
+      reader.onerror = function() { reject(reader.error || new Error('the PDF could not be read')); };
+      reader.readAsDataURL(pdfBlob);
+    });
+    var subject = buildEmailSubject('EL', rec.ref, rec.premAddr1||'');
+    var client  = rec.clientName || 'Client';
+    var pdfName = (rec.ref||'cert').replace(/[\s/\\]+/g,'-') + '.pdf';
+    var result = await sendBrevoEmail(to, client, subject, _buildELEmailHTML(rec), b64, pdfName, getSetting('email_bcc', '') || undefined, getGlobalCC() || undefined);
+    if (!result) return;
+    sb.from('email_sends').insert({
+      cert_type: 'el', cert_ref: rec.ref,
+      to_email: to, to_name: client, subject,
+      brevo_message_id: result.messageId || null,
+      sent_by: state.currentUser?.id, sent_by_email: state.currentUser?.email
+    }).then(({ error }) => { if (error) console.warn('email_sends insert:', error.message); });
+    toast('Certificate sent to ' + to, 'success', 5000);
+  } catch(e) {
+    toast('Email failed: ' + e.message, 'error');
+  } finally {
+    hideOverlay();
+  }
 }
 
 export function elOpenCert(rec) {
@@ -1755,11 +1763,12 @@ export function renderELList(certs, page, q) {
           +'<span class="pat-card-addr">'+addrHtml+'</span>'
           +(pill || '<span style="font-size:11px;font-weight:600;color:'+ocCol+';white-space:nowrap">'+_escHtml(ocLabel)+'</span>')
         +'</div>'
-        +'<div class="pat-card-bot">'
+        +'<div class="pat-card-bot" style="flex-wrap:wrap">'
           +'<code class="pat-ref-chip">'+refHtml+'</code>'
           +'<span class="pat-card-date">'+_escHtml(r.test_date||d.testDate||'—')+'</span>'
+          +'<span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap">'
           +(pill?'<span style="font-size:11px;font-weight:600;color:'+ocCol+'">'+_escHtml(ocLabel)+'</span>':'')
-          +'<span class="pat-card-sub">&middot; '+_escHtml(r.cert_type||'EL')+'</span>'
+          +'<span class="pat-card-sub">&middot; '+_escHtml(r.cert_type||'EL')+'</span></span>'
         +'</div>'
         +'<div class="pat-card-btns" style="margin-top:5px;margin-left:0;justify-content:flex-end">'
           +_ibtn('View','fa-eye','event.stopPropagation();elShowPreview(\''+r.id+'\')')

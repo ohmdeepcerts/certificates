@@ -1,8 +1,15 @@
 {
-  "v": "2.4.99",
-  "build": 281,
-  "new": 5,
+  "v": "2.4.100",
+  "build": 282,
+  "new": 7,
   "changes": [
+    "Fixed: In the Emergency Lighting list and the Fire Alarm list, the date and the result (for example Satisfactory) of a certificate could run into each other and be hard to read. The result now sits on its own line under the certificate number, the same as in the AOV list.",
+    "Fixed: The box for electrical installation and periodic inspection reports (EICR) on the sign-in page said LIVE, but those certificates are not in the app yet. It now says SOON.",
+    "Fixed: In the Emergency Lighting form, \"Pick from directory\" showed a list of empty lines, so you could not tell which property was which. It now shows each property's address and postcode.",
+    "Fixed: When an Emergency Lighting certificate was issued, the app said nothing about the automatic email, so an email that failed went unnoticed. It now tells you the email is being sent, that it was sent, or that it failed, the same as Fire Alarm and AOV.",
+    "Changed: An Emergency Lighting certificate with no client email is now emailed to your Fallback Email from Settings, the same as Fire Alarm and AOV. If there is no Fallback Email either, you are told it was not emailed.",
+    "Fixed: The Message box in the Emergency Lighting Email window did nothing (the email always used the standard wording), so it has been taken out.",
+    "Fixed: In the Emergency Lighting Email window, anything typed into a certificate, such as an address, could show in the preview as page code instead of exactly as typed. It now shows exactly as typed, the same as everywhere else.",
     "New: Fire Alarm Extension / Modification Certificate (FA.5), for when you add to, change or take out part of an existing system. It lists each device the work touched and what was done to it, the checks made afterwards, and says clearly that the parts of the system you did not work on are not certified by it. If you updated the control panel software, it records the version.",
     "New: Fire Alarm Verification Certificate (FA.6), for checking that an existing system agrees with its documents and the standard. It says whether you checked all of the system or only part of it, whether you were independent of the system, who designed, installed, commissioned and services it, which devices you tested, and has 20 checks.",
     "New: FA.5 and FA.6 use the newer Fire Alarm template. A failed device or a failed check is added to the defects list for you and sets the result to Unsatisfactory. To give Satisfactory anyway you write the reason, and it is printed on the certificate.",
