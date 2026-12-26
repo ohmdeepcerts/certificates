@@ -164,6 +164,9 @@ export var ACCEPT_DOCS = [
   ['battery', 'Battery capacity calculation'],
   ['training','Demonstration of the system and instruction of the responsible person'],
 ];
+// Two of these papers are optional. On the fourth template of FA.3 (formV 4) a row for one of them is left off the Acceptance certificate
+// unless it was Supplied or is To follow, so N/A and "not answered" print nothing. A certificate on an older template prints every row as before.
+export var ACCEPT_OPTIONAL = { ce: true, battery: true };
 
 // ── Third template (formV 3) ─────────────────────────────────────────────────
 // Commercial certificates on the third template have the new checks from BS 5839-1:2025. An older certificate keeps its own list.
@@ -400,6 +403,8 @@ export function fireBuildCertHTML(r, siteHistory) {
   // FA.3 certificates on the third template use the same four-certificate layout as the second.
   var isV3 = Number(r.formV) >= 3;
   var isV2 = r.certType === 'FA.3' && Number(r.formV) >= 2;
+  // The fourth template (FA.3 only) leaves the optional handover papers off the Acceptance certificate when they were not supplied.
+  var isV4 = Number(r.formV) >= 4;
 
   var typeKicker = { 'FA.1':'Form FA.1 · Installation Certificate', 'FA.2':'Form FA.2 · Inspection & Service Certificate', 'FA.3': isV2 ? 'Form FA.3 · Design, Installation, Commissioning & Acceptance' : 'Form FA.3 · Installation / Commissioning Certificate', 'FA.4':'Form FA.4 · Inspection & Servicing Report', 'FA.5':'Form FA.5 · Extension / Modification Certificate', 'FA.6':'Form FA.6 · Verification Certificate' }[r.certType] || 'Fire Alarm Certificate';
   var typeTitle  = { 'FA.1':'Fire Alarm Installation Certificate', 'FA.2':'Fire Alarm Inspection & Service Certificate', 'FA.3': isV2 ? 'Fire Detection & Alarm System Certificates' : 'Fire Alarm Installation / Commissioning Certificate', 'FA.4':'Fire Detection & Alarm System Inspection and Servicing Report', 'FA.5':'Fire Detection & Alarm System Extension / Modification Certificate', 'FA.6':'Fire Detection & Alarm System Verification Certificate' }[r.certType] || 'Fire Alarm Certificate';
@@ -1257,7 +1262,10 @@ export function fireBuildCertHTML(r, siteHistory) {
 
     // 4. Acceptance (signed by the client or their representative, so there is no saved signature to print)
     var _docStat = r.handDocs || {};
-    var _docRows = ACCEPT_DOCS.map(function(d) {
+    var _docRows = ACCEPT_DOCS.filter(function(d) {
+      var v = _docStat[d[0]] || '';
+      return !(isV4 && ACCEPT_OPTIONAL[d[0]] && v !== 'Supplied' && v !== 'To follow');   // optional paper, not supplied: no row at all
+    }).map(function(d) {
       var v = _docStat[d[0]] || '';
       var pill = v === 'Supplied' ? '<span class="ppill">Supplied</span>' : v === 'To follow' ? '<span class="apill">To follow</span>' : v === 'N/A' ? '<span class="napill">N/A</span>' : '<span style="color:#9a7858;font-size:10px">Not recorded</span>';
       return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 10px;border-bottom:1px solid #ede0e0;font-size:11px"><span>'+_esc(d[1])+'</span>'+pill+'</div>';

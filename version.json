@@ -1,8 +1,11 @@
 {
-  "v": "2.4.100",
-  "build": 282,
-  "new": 7,
+  "v": "2.4.101",
+  "build": 283,
+  "new": 3,
   "changes": [
+    "New: On a new Fire Alarm installation and commissioning certificate (FA.3), the battery capacity calculation and the cause and effect chart are now optional. If you do not choose Supplied or To follow for them, they are left off the printed certificate.",
+    "New: On a new FA.3 certificate you no longer have to write a reason for a Satisfactory result when an interface was only marked Not Tested. If you leave the reason empty, nothing about it is printed. A fault or a failed result still needs a reason.",
+    "Changed: An FA.3 certificate you issued earlier prints exactly as before. When you press Edit on one, the app asks whether to move it to the new template or keep it as it is.",
     "Fixed: In the Emergency Lighting list and the Fire Alarm list, the date and the result (for example Satisfactory) of a certificate could run into each other and be hard to read. The result now sits on its own line under the certificate number, the same as in the AOV list.",
     "Fixed: The box for electrical installation and periodic inspection reports (EICR) on the sign-in page said LIVE, but those certificates are not in the app yet. It now says SOON.",
     "Fixed: In the Emergency Lighting form, \"Pick from directory\" showed a list of empty lines, so you could not tell which property was which. It now shows each property's address and postcode.",

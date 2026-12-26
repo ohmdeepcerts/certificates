@@ -8,7 +8,7 @@ import { buildCertRefSeq, NO_NUMBER, _pcScore, _refAddrPart } from '../_core/ref
 import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { mountDateStep, ukToIso, isoToUk, dueIso } from '../../lib/date-step.js';
 import { attachFireFieldAC } from '../../directory/directory.js';
-import { fireBuildCertHTML, GRADE_TEXT, COM_COMMISSIONING_ITEMS, ACCEPT_DOCS, COM_SERVICING_ITEMS_V3, COM_COMMISSIONING_ITEMS_V3, coDetailsNow, falseAlarmInfo, heatInSleepingRoom, EXT_KINDS, EXT_ACTIONS, EXT_CHECKS, VER_SCOPES, VER_CHECKS } from './pdf.js';
+import { fireBuildCertHTML, GRADE_TEXT, COM_COMMISSIONING_ITEMS, ACCEPT_DOCS, ACCEPT_OPTIONAL, COM_SERVICING_ITEMS_V3, COM_COMMISSIONING_ITEMS_V3, coDetailsNow, falseAlarmInfo, heatInSleepingRoom, EXT_KINDS, EXT_ACTIONS, EXT_CHECKS, VER_SCOPES, VER_CHECKS } from './pdf.js';
 import { paginateWhenReady } from '../_core/paginate.js';
 import { fitBadgesForPdf } from '../_core/badges.js';
 import { tryPremiumPdf, saveOrSharePdf, blobToBase64 } from '../_core/premiumPdf.js';
@@ -42,6 +42,9 @@ const CERT_TYPES = [
 // The newest template of each fire type. The first template has no formV. FA.3 had a second (formV 2): separate Design, Installation,
 // Commissioning and Acceptance certificates. The third (formV 3, all four types) adds the 2025 BS 5839-1 checks, a clear statement about
 // variations, and keeps the company details as they were on the day the certificate was issued.
+// FA.3 alone has a fourth (formV 4): the battery calculation and the cause and effect chart are optional handover papers that are left off the
+// Acceptance certificate unless they were supplied or are to follow, and a written reason for a Satisfactory outcome is optional when an
+// interface was only "Not Tested" (a failed result or an interface with a fault still needs one).
 // A certificate keeps the template it was issued with, so an old one still prints as it was issued.
 // Edit asks whether to move an older certificate to the newest template or keep it as it is (clerical corrections only).
 // When a new template is made: add it here, keep the old one in pdf.js, and stamp new certificates with its number.
@@ -49,7 +52,9 @@ const _CO_KEPT = 'keeps your company details as they were on the day it was issu
 const NEWEST_LAYOUT = {
   'FA.1': { formV: 3, what: 'it records which of the design, installation and commissioning you are certifying, states clearly whether there are any variations from the standard, includes a smoke and carbon monoxide alarm record, and ' + _CO_KEPT },
   'FA.2': { formV: 3, what: 'it states clearly whether there are any variations from the standard, records who was given the instructions, includes a smoke and carbon monoxide alarm record, and ' + _CO_KEPT },
-  'FA.3': { formV: 3, what: 'it records any variations in full, adds the remote access security checks and the advice given at handover, and ' + _CO_KEPT },
+  'FA.3': { formV: 4, what: 'it records any variations in full, adds the remote access security checks and the advice given at handover, leaves the battery calculation and the cause and effect chart off the acceptance certificate unless you say they were supplied or are to follow, does not need a written reason when an interface was only not tested, and ' + _CO_KEPT,
+    // a certificate already on the third template has the earlier changes, so the question lists only what is new for it
+    whatFrom3: 'it leaves the battery calculation and the cause and effect chart off the acceptance certificate unless you say they were supplied or are to follow, and does not need a written reason when an interface was only not tested' },
   'FA.4': { formV: 3, what: 'it adds the new BS 5839-1:2025 service checks, works out the false alarm rate, records any variations in full, and ' + _CO_KEPT },
   // FA.5 and FA.6 began on the third template, so there is nothing older for them to move up from
   'FA.5': { formV: 3, what: 'it ' + _CO_KEPT },
@@ -57,6 +62,11 @@ const NEWEST_LAYOUT = {
 };
 // What can decide the category of a new FA.3 system (the old layout asked whether the category matched the risk assessment)
 const V2_CATEGORY_BASIS = ['Fire risk assessment','Fire strategy','Client or insurer requirement','Building control'];
+// What the Edit question says is new on the newest template, for this certificate
+function _newLayoutWhat(d) {
+  var n = d && NEWEST_LAYOUT[d.certType]; if (!n) return '';
+  return (n.whatFrom3 && Number(d.formV) === 3) ? n.whatFrom3 : n.what;
+}
 function _hasNewerLayout(d) {
   var n = d && NEWEST_LAYOUT[d.certType];
   return !!n && (Number(d.formV) || 1) < n.formV;
@@ -931,13 +941,14 @@ export function fireRenderStep() {
     html += `<h2 class="wiz-title">Outcome</h2>`;
     var _hasFail = _hasFailResults();
     var _openIf = _openInterfaces();
-    var _needReason = _hasFail || _openIf.length > 0;
+    var _needReason = _satNeedsReason();                     // a reason is compulsory
+    var _mayExplain = !_needReason && _openIf.length > 0;    // fourth template: only "Not Tested" interfaces, so a reason is optional
     if (_hasFail && !_w.outcome) { _w.outcome = 'UNSATISFACTORY'; }
     if (_hasFail) {
       html += `<div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;gap:9px;align-items:flex-start"><i class="fa-solid fa-triangle-exclamation" style="color:#dc2626;font-size:14px;margin-top:1px;flex-shrink:0"></i><div><div style="font-weight:700;color:#dc2626;font-size:13px;margin-bottom:2px">Failure detected</div><div style="color:#7f1d1d;font-size:12px;line-height:1.5">A device or test has a FAIL result — outcome auto-set to <strong>UNSATISFACTORY</strong>. You can override if needed.</div></div></div>`;
     }
     if (_openIf.length) {
-      html += `<div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;gap:9px;align-items:flex-start"><i class="fa-solid fa-triangle-exclamation" style="color:#b45309;font-size:14px;margin-top:1px;flex-shrink:0"></i><div><div style="font-weight:700;color:#92400e;font-size:13px;margin-bottom:2px">Not everything was tested</div><div style="color:#78350f;font-size:12px;line-height:1.5">${_openIf.map(esc).join('<br>')}<br>A Satisfactory outcome needs a written reason, which is printed on the certificate.</div></div></div>`;
+      html += `<div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;gap:9px;align-items:flex-start"><i class="fa-solid fa-triangle-exclamation" style="color:#b45309;font-size:14px;margin-top:1px;flex-shrink:0"></i><div><div style="font-weight:700;color:#92400e;font-size:13px;margin-bottom:2px">Not everything was tested</div><div style="color:#78350f;font-size:12px;line-height:1.5">${_openIf.map(esc).join('<br>')}<br>${_needReason ? 'A Satisfactory outcome needs a written reason, which is printed on the certificate.' : 'A Satisfactory outcome does not need a written reason for this. If you give one, it is printed on the certificate.'}</div></div></div>`;
     }
     html += `<div class="wiz-field"><label>Overall outcome *</label><div class="chip-row">`;
     var _outCls = {'SATISFACTORY':'chip-sat','UNSATISFACTORY':'chip-unsat','REQUIRES ATTENTION':'chip-attn'};
@@ -951,12 +962,19 @@ export function fireRenderStep() {
     if (_needReason && _w.outcome === 'SATISFACTORY') {
       html += `<div style="margin-top:10px;padding:10px 12px;background:#fef2f2;border:1.5px solid #fca5a5;border-radius:6px">`;
       html += `<div style="font-size:12px;font-weight:700;color:#dc2626;margin-bottom:5px"><i class="fa-solid fa-circle-exclamation" style="margin-right:5px"></i>Justification required</div>`;
-      html += `<div style="font-size:11.5px;color:#7f1d1d;margin-bottom:8px;line-height:1.5">${_hasFail ? 'Failure results recorded' : 'Some interfaces were not tested, or have a fault'} — enter a written justification (minimum 20 characters) to give a Satisfactory outcome. This will be printed on the certificate.</div>`;
+      html += `<div style="font-size:11.5px;color:#7f1d1d;margin-bottom:8px;line-height:1.5">${_hasFail ? 'Failure results recorded' : (_isV4() ? 'An interface has a fault' : 'Some interfaces were not tested, or have a fault')} — enter a written justification (minimum 20 characters) to give a Satisfactory outcome. This will be printed on the certificate.</div>`;
       html += `<textarea rows="3" oninput="fireSet('satJustification',this.value);fireRenderStep()" placeholder="e.g. Failed device at landing replaced during this visit and re-tested — all devices now operational" style="width:100%;font-size:12.5px;resize:vertical;box-sizing:border-box">${esc(_w.satJustification||'')}</textarea>`;
       var _satJLen = (_w.satJustification||'').trim().length;
       html += _satJLen < 20
         ? `<div style="font-size:11px;color:#dc2626;margin-top:4px"><i class="fa-solid fa-xmark" style="margin-right:3px"></i>${_satJLen}/20 characters minimum</div>`
         : `<div style="font-size:11px;color:#1a6b40;margin-top:4px"><i class="fa-solid fa-check" style="margin-right:3px"></i>Justification accepted</div>`;
+      html += `</div>`;
+    }
+    if (_mayExplain && _w.outcome === 'SATISFACTORY') {
+      html += `<div style="margin-top:10px;padding:10px 12px;background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:6px">`;
+      html += `<div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:5px">Reason <span class="lbl-opt">(optional)</span></div>`;
+      html += `<div style="font-size:11.5px;color:#475569;margin-bottom:8px;line-height:1.5">Some interfaces were not tested. If you want the certificate to say why, write it here. If you leave it empty, nothing about it is printed.</div>`;
+      html += `<textarea rows="3" oninput="fireSet('satJustification',this.value)" placeholder="e.g. The door release holders are not connected yet. They will be tested when the doors are fitted." style="width:100%;font-size:12.5px;resize:vertical;box-sizing:border-box">${esc(_w.satJustification||'')}</textarea>`;
       html += `</div>`;
     }
     html += `<div class="wiz-field"><label>System operational at time of leaving</label><div class="chip-row">`;
@@ -1488,6 +1506,7 @@ function _extOutcomeStep() {
 // A new commercial installation has four certificates: Design, Installation, Commissioning and Acceptance.
 // These pieces ask for what each of them needs. Certificates issued earlier are untouched (they have no formV).
 function _isV2() { return _w.certType === 'FA.3' && Number(_w.formV) >= 2; }   // the second and third templates of FA.3 share the four-certificate layout
+function _isV4() { return Number(_w.formV) >= 4; }   // the fourth template (FA.3 only)
 function _isV3() { return Number(_w.formV) >= 3; }                               // the third template, all four types
 
 // The checklist asked on the Schedule step: the commissioning list for a new system, the servicing list otherwise (each with the 2025 checks on the third template)
@@ -1507,16 +1526,18 @@ function _hasFailResults() {
 }
 // A new system with an interface that was not tested, or that has a fault, is not "complete", so Satisfactory needs a reason.
 // On FA.5 and FA.6 an interface that was not tested is simply outside the work, so only a fault counts.
-function _openInterfaces() {
+// On the fourth template of FA.3 a reason is optional for an interface that was only "Not Tested" (pass onlyFaults to leave those out).
+function _openInterfaces(onlyFaults) {
   if (!_isV2() && !_isExtVer()) return [];
   var out = [];
   COM_INTERFACES.forEach(function(f) {
     var st = (_w.interfaces||{})[f.key];
-    if (st === 'Fault Found' || (st === 'Not Tested' && !_isExtVer())) out.push(f.label + ' — ' + st.toLowerCase());
+    if (st === 'Fault Found' || (st === 'Not Tested' && !_isExtVer() && !onlyFaults)) out.push(f.label + ' — ' + st.toLowerCase());
   });
   return out;
 }
-function _satNeedsReason() { return _hasFailResults() || _openInterfaces().length > 0; }
+// Is a written reason compulsory for a Satisfactory outcome? A failed result or an interface with a fault always needs one.
+function _satNeedsReason() { return _hasFailResults() || _openInterfaces(_isV4()).length > 0; }
 
 function _v2Sect(title) {
   return '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)"><div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">' + title + '</div></div>';
@@ -1560,9 +1581,10 @@ function _v2SignoffBlock() {
   h += _v2In('Their position', 'acceptPosition', 'e.g. Building Manager, Director of the management company');
   h += '<div class="wiz-field"><label>Date of acceptance <span class="lbl-opt">(servicing is counted from this date)</span></label><input value="' + esc(_w.acceptDate||'') + '" oninput="fireSetAcceptDate(this.value)" placeholder="DD/MM/YYYY" style="max-width:160px"><div id="fire-accept-next" style="font-size:11px;color:var(--muted);margin-top:4px">' + _acceptNextText() + '</div></div>';
   h += '<div class="wiz-field"><label>Documents handed over</label>';
+  if (_isV4()) h += '<p style="font-size:12px;color:var(--muted);margin:0 0 6px;line-height:1.5">The battery calculation and the cause and effect chart are optional. They are left off the certificate unless you choose Supplied or To follow.</p>';
   ACCEPT_DOCS.forEach(function(d) {
     var cur = (_w.handDocs||{})[d[0]] || '';
-    h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--border)"><span style="font-size:12.5px;flex:1;line-height:1.3">' + esc(d[1]) + '</span><div style="display:flex;gap:3px;flex-shrink:0">';
+    h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--border)"><span style="font-size:12.5px;flex:1;line-height:1.3">' + esc(d[1]) + (_isV4() && ACCEPT_OPTIONAL[d[0]] ? ' <span class="lbl-opt">(optional)</span>' : '') + '</span><div style="display:flex;gap:3px;flex-shrink:0">';
     [['Supplied','Supplied'],['To follow','To follow'],['N/A','N/A']].forEach(function(o) {
       h += '<button class="chip chip-sm' + (cur === o[0] ? ' on' : '') + '" onclick="fireSetHandDoc(\'' + d[0] + '\',\'' + o[0] + '\')">' + o[1] + '</button>';
     });
@@ -2866,7 +2888,7 @@ export function fireEditCert(recStr) {
   var data = r.data || r;
   if (!_hasNewerLayout(data)) { _fireOpenForEdit(r, false); return; }
   // Issued on an older layout while a newer one exists: ask which one to edit it on
-  askTemplateChoice({ ref: r.ref_number || data.ref || '', newDetail: NEWEST_LAYOUT[data.certType].what })
+  askTemplateChoice({ ref: r.ref_number || data.ref || '', newDetail: _newLayoutWhat(data) })
     .then(function(choice) { if (choice) _fireOpenForEdit(r, choice === 'new'); });
 }
 
@@ -2890,7 +2912,8 @@ function _fireOpenForEdit(r, toNew) {
 }
 
 // Moves the certificate in the wizard to the newest layout of its type. Answers that mean something different there are cleared, so an
-// old answer is never printed under a new question; everything else carries over. It opens on the System step, where the new questions start.
+// old answer is never printed under a new question; everything else carries over. It opens on the System step, where the new questions start
+// (on the Outcome step for a certificate that is already on the third template).
 function _moveToNewLayout() {
   var n = NEWEST_LAYOUT[_w.certType]; if (!n) return;
   var from = Number(_w.formV) || 1;
@@ -2914,7 +2937,7 @@ function _moveToNewLayout() {
     if (_w.certType === 'FA.1' && !_w.respFor) _w.respFor = ['Design', 'Installation', 'Commissioning'];   // an FA.1 always took all three
   }
   _w._visited = {};
-  _w.step = STEPS.indexOf('system');
+  _w.step = STEPS.indexOf(from === 3 ? 'outcome' : 'system');   // from the third template only the Outcome step has something new
 }
 
 export function fireDeleteCert(id) {
