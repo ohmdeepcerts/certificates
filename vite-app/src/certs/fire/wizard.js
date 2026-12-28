@@ -17,6 +17,7 @@ import { askTemplateChoice } from '../_core/templateChoice.js';
 import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/search.js';
 import { idbEnqueue, refreshSyncBadge, mustKeepOnDevice } from '../../lib/offline.js';
 import { loadList, latestOrSaved } from '../../lib/saved-copy.js';
+import { createPad } from './sigpad.js';
 
 let _w = {};
 let _dir = { properties: null };
@@ -29,6 +30,14 @@ const STEPS = ['type','dates','premises','client','system','schedule','detectors
 const STEP_LABELS = ['Type','Dates','Premises','Client','System','Schedule','Detectors','Testing','Interfaces','Defects','Outcome','Review'];
 const STEPS_VERSION = 2;   // drafts and certificates saved before the Dates step number their steps one lower from Premises on
 let _previewTimer = null;
+
+// Signatures on the Review step (see "Signatures" further down)
+var _sigCtx = null;           // what "the saved signature" means for this certificate: { pic, owner }
+var _sigPads = {};            // the signature pads on the screen now, by box
+var _sigEngOpen = false;      // the "Change engineer" panel is open
+var _sigOrig = null;          // an older certificate being edited: the picture and engineer name it was issued with
+var _sigGone = null;          // the post and registration number cleared because the engineer was changed (so they can come back): { q, r }
+var _sigCache = {};           // what each box on the screen was last drawn as
 
 const CERT_TYPES = [
   { id:'FA.1', label:'FA.1 — Installation Certificate', sub:'New fire alarm in a home — BS 5839-6 (dwellings)', domestic:true },
@@ -271,6 +280,7 @@ function _fireUpgradeOld(d) {
 // A blank certificate in the wizard (the type is chosen next)
 function _initFire() {
   _fireDirty = false;
+  _sigCtx = null; _sigPads = {}; _sigCache = {}; _sigEngOpen = false; _sigOrig = null; _sigGone = null;
   var _prevSaved = null;
   try {
     var _ps = localStorage.getItem('fire_autosave');
@@ -319,6 +329,7 @@ function _initFire() {
     engineerQual: getSetting('fa_engineer_qual', ''),
     engineerRegNo: getSetting('fa_engineer_reg_no', ''),
     enggSigData: getSetting('fire_engg_sig_data','') || getSetting('el_sig_data',''),
+    sigs: {},
     companyName: getSetting('fire_co_name', getSetting('company_name', 'OHM Electrical Engineering Ltd')),
     // tenant acknowledgment
     tenantName: '', tenantAckDate: '',
@@ -1033,7 +1044,7 @@ export function fireRenderStep() {
     if (!_isV2() && !_isExtVer()) {   // a new commercial system has the Acceptance certificate instead; FA.5 and FA.6 have no acknowledgment
       html += `<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:16px">`;
       html += `<div style="font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--muted);margin-bottom:10px">${_isComm() ? 'RESPONSIBLE PERSON ACKNOWLEDGMENT' : 'TENANT / OCCUPIER ACKNOWLEDGMENT'} <span style="font-weight:400;color:var(--muted)">(optional)</span></div>`;
-      html += `<div class="wiz-field" style="margin-bottom:8px"><label>${_isComm() ? 'Name of responsible person' : 'Tenant / Occupier Name'}</label><input value="${esc(_w.tenantName)}" oninput="fireSet('tenantName',this.value)" placeholder="Leave blank if not applicable"></div>`;
+      html += `<div class="wiz-field" style="margin-bottom:8px"><label>${_isComm() ? 'Name of responsible person' : 'Tenant / Occupier Name'}</label><input value="${esc(_w.tenantName)}" oninput="fireSet('tenantName',this.value)" onchange="fireSigRefresh()" placeholder="Leave blank if not applicable"></div>`;
       html += `<div class="wiz-field" style="margin-bottom:0"><label>Acknowledgment Date</label><input value="${esc(_w.tenantAckDate)}" oninput="fireSet('tenantAckDate',this.value)" placeholder="DD/MM/YYYY" style="max-width:140px"></div>`;
       html += `</div>`;
     }
@@ -1053,13 +1064,14 @@ export function fireRenderStep() {
     html += `<div><span style="color:var(--muted);font-size:12px">Client</span><br>${esc(_w.clientName||'—')}</div>`;
     html += `<div><span style="color:var(--muted);font-size:12px">Devices</span><br>${(_w.detectors||[]).length} device(s)</div>`;
     html += `<div><span style="color:var(--muted);font-size:12px">Outcome</span><br>${esc(_w.outcome||'—')}</div>`;
-    html += `<div><span style="color:var(--muted);font-size:12px">Engineer</span><br>${esc(_w.engineerName||'—')}</div>`;
+    html += `<div><span style="color:var(--muted);font-size:12px">Engineer</span><br><span id="fire-sum-eng">${esc(_w.engineerName||'—')}</span></div>`;
     html += `<div><span style="color:var(--muted);font-size:12px">${_isV2() ? 'First service due' : 'Next inspection'}</span><br>${esc(_w.nextInspDate||'—')}</div>`;
     html += `</div></div>`;
     if (_w._editId) {
       html += `<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:8px 11px;margin-bottom:12px;display:flex;gap:7px;align-items:flex-start"><i class="fa-solid fa-pen-to-square" style="color:#ea580c;font-size:13px;margin-top:1px;flex-shrink:0"></i><span style="font-size:12px;color:#9a3412;line-height:1.5"><strong>You are editing an existing certificate.</strong> All details above will replace the original.${_w._moveToNew ? ' It will be saved on the new template and print in the new layout.' : ''} Use Back to check each step before re-issuing.</span></div>`;
     }
     html += _coChangedBox() + _varWarnings();
+    html += _sigSection();
     var autoTo = (_w.clientEmail||'').trim() || getSetting('email_fallback', '');
     if (!_w._editId && autoTo) {
       var autoNote = (_w.clientEmail||'').trim() ? '' : ' (your fallback email)';
@@ -1072,6 +1084,7 @@ export function fireRenderStep() {
   }
 
   el.innerHTML = html;
+  if (s === 11) _sigMount();
   _fireDirty = true;
   try { localStorage.setItem('fire_autosave', JSON.stringify(_w)); } catch(e) {}
   _schedulePreview();
@@ -1176,6 +1189,7 @@ function _updateLivePreview() {
   try {
     var scrollY = 0;
     try { scrollY = iframe.contentWindow.scrollY || 0; } catch(e) {}
+    _sigEnsure();   // the preview shows what the Signatures section says, on every step
     var html = fireBuildCertHTML(Object.assign({}, _w));
     iframe.contentDocument.open();
     iframe.contentDocument.write(html);
@@ -1947,6 +1961,284 @@ export function fireSetAnnexG(id, val) {
   }
   fireRenderStep();
 }
+// ═════════════════════════════════════════════════════════════════════════════
+// Signatures (the Review step)
+// Every box that is signed on a certificate can take a signature drawn on the screen, the saved signature (the engineer's, from Settings), or be
+// left blank to be signed by hand. The choice is kept in _w.sigs[box] = { m: 'saved' | 'pad' | 'blank', i: picture, t: when, auto: 1 }, where auto
+// means it is still only the starting choice and may change when the engineer's name changes. The engineer's picture stays in _w.enggSigData, where
+// it always was. The boxes: eng (the engineer issuing the certificate), design, install and comm (a named person other than the engineer signs that
+// FA.3 certificate), accept (the client), tenant (the acknowledgment) and outOrg (the outgoing organisation).
+// A certificate with no sigV was issued before this and prints exactly as it did (pdf.js).
+// The section is drawn piece by piece after the first time (_sigUpdate): a box that is being typed in, or a pad that is being signed on, is never
+// replaced, so the cursor and the signature stay where they are.
+// ═════════════════════════════════════════════════════════════════════════════
+function _sigNorm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function _sigSame(a, b) { var x = _sigNorm(a), y = _sigNorm(b); return !!x && x === y; }   // "I. Ahmad", "I AHMAD" and "i ahmad" are one person
+function _sigTrim(v) { return String(v || '').trim(); }
+function _sigSavedOwner() { return getSetting('fire_default_engineer', getSetting('fa_engineer', getSetting('default_engineer', ''))); }
+function _sigSettingsPic() { return getSetting('fire_engg_sig_data', '') || getSetting('el_sig_data', ''); }
+
+// What "the saved signature" is for this certificate: the picture in Settings and the engineer it belongs to. For an older certificate opened to be
+// edited it is the picture that certificate was issued with and the engineer named on it.
+function _sigContext() {
+  if (_sigCtx) return _sigCtx;
+  var old = _w._editId ? _sigOrig : null;
+  _sigCtx = (old && old.pic) ? { pic: old.pic, owner: old.owner, rec: true } : { pic: _sigSettingsPic(), owner: _sigSavedOwner(), rec: false };
+  return _sigCtx;
+}
+
+// The boxes this certificate will print for signing, in order. Follows the same "is it the engineer or someone else" rule as the printed page.
+function _sigList() {
+  var list = [], eName = _sigTrim(_w.engineerName);
+  var joinAnd = function(a) { return a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0]; };
+  var orgIn = _isComm() && _w.changeOfOrg === 'yes';   // the "change of servicing organisation" page has two signature boxes
+  if (_isV2()) {
+    var dOwn = !_w.designerName || _w.designerName === _w.engineerName;
+    var iOwn = !_w.installerName || _w.installerName === _w.engineerName;
+    var cOwn = !_w.commEngName || _w.commEngName === _w.engineerName;
+    var uses = [];
+    if (_w.designBy !== 'others' && dOwn) uses.push('Design');
+    if (_w.installBy !== 'others' && iOwn) uses.push('Installation');
+    if (cOwn) uses.push('Commissioning');
+    if (uses.length || orgIn) {
+      var u = uses.length ? 'Signs the ' + joinAnd(uses) + ' certificate' + (uses.length > 1 ? 's' : '') : 'Signs';
+      list.push({ k: 'eng', title: 'Engineer', name: eName, saved: true, uses: u + (orgIn ? (uses.length ? ' and' : '') + ' for the incoming organisation' : '') + '.' });
+    }
+    if (_w.designBy !== 'others' && !dOwn) list.push({ k: 'design', title: 'Designer \u2014 Design certificate', name: _sigTrim(_w.designerName), saved: true });
+    if (_w.installBy !== 'others' && !iOwn) list.push({ k: 'install', title: 'Installer \u2014 Installation certificate', name: _sigTrim(_w.installerName), saved: true });
+    if (!cOwn) list.push({ k: 'comm', title: 'Commissioning engineer \u2014 Commissioning certificate', name: _sigTrim(_w.commEngName), saved: true });
+    list.push({ k: 'accept', title: 'Client \u2014 Acceptance certificate', name: _sigTrim(_w.acceptName), role: _sigTrim(_w.acceptPosition), saved: false, needName: true, uses: 'Signed by the client or their representative.' });
+  } else {
+    list.push({ k: 'eng', title: 'Engineer', name: eName, saved: true, uses: (_isExtVer() ? 'Signs the certificate' : 'Signs the declaration') + (orgIn ? ' and signs for the incoming organisation' : '') + '.' });
+    if (!_isExtVer() && _sigTrim(_w.tenantName)) list.push({ k: 'tenant', title: _isComm() ? 'Responsible person \u2014 acknowledgment' : 'Tenant / occupier \u2014 acknowledgment', name: _sigTrim(_w.tenantName), saved: false });
+  }
+  if (orgIn) list.push({ k: 'outOrg', title: 'Outgoing organisation', name: _sigTrim(_w.prevOrgName), saved: false, uses: 'Signs for the organisation that is handing the system over.' });
+  return list;
+}
+
+// The starting choice for a box: the saved signature when it is the same person, otherwise the pad
+function _sigDefault(sl, ctx) {
+  var use = !!(sl.saved && ctx.pic && (!ctx.owner || _sigSame(sl.name, ctx.owner)));
+  var d = { m: use ? 'saved' : 'pad', auto: 1 };
+  if (sl.k !== 'eng') d.i = use ? ctx.pic : '';
+  return d;
+}
+
+// Makes sure every box has a choice (the starting one if nothing was chosen) and that the engineer's picture follows it. final: the certificate is
+// being issued, so a box it does not have is dropped, and the engineer's picture goes when nobody signs as the engineer.
+function _sigEnsure(final) {
+  if (!_w.sigs || typeof _w.sigs !== 'object') _w.sigs = {};
+  var ctx = _sigContext(), list = _sigList(), keep = {};
+  list.forEach(function(sl) {
+    keep[sl.k] = true;
+    var cur = _w.sigs[sl.k], d = null;
+    if (!cur || typeof cur !== 'object') d = _sigDefault(sl, ctx);
+    else if (cur.m === 'saved' && !ctx.pic) d = _sigDefault(sl, ctx);   // nothing saved to use any more
+    else if (cur.auto) { d = _sigDefault(sl, ctx); if (d.m === cur.m) d = null; }
+    if (d) { _w.sigs[sl.k] = d; if (sl.k === 'eng' && d.m !== 'saved') _w.enggSigData = ''; }   // what the wizard started with is the saved picture, not one signed here
+    var s = _w.sigs[sl.k];
+    if (s.m === 'saved' && sl.k !== 'eng') s.i = ctx.pic || '';
+  });
+  if (final) {
+    Object.keys(_w.sigs).forEach(function(k) { if (!keep[k]) delete _w.sigs[k]; });
+    if (!keep.eng) _w.enggSigData = '';
+  }
+  _sigSyncEng();
+  _w.sigV = 1;
+}
+function _sigSyncEng() {
+  var e = _w.sigs && _w.sigs.eng; if (!e) return;
+  if (e.m === 'saved') _w.enggSigData = _sigContext().pic || '';
+  else if (e.m === 'blank') _w.enggSigData = '';
+}
+function _sigSigned(sl) { var s = _w.sigs[sl.k]; return sl.k === 'eng' ? !!_w.enggSigData : !!(s && s.i); }
+// Something about the signatures changed: keep it as a draft and show it on the preview
+function _sigTouched() {
+  _fireDirty = true;
+  try { localStorage.setItem('fire_autosave', JSON.stringify(_w)); } catch(e) {}
+  _schedulePreview();
+}
+
+function _sigChip(k, m, label, cur) {
+  // a little bigger than the usual chip, so a finger can hit the right one on a phone
+  return '<button class="chip' + (cur === m ? ' on' : '') + '" style="padding:8px 14px;font-size:13px" onclick="fireSigMode(\'' + k + '\',\'' + m + '\')">' + label + '</button>';
+}
+function _sigStatusHtml(sl) {
+  return _sigSigned(sl)
+    ? '<span style="color:#15803d"><i class="fa-solid fa-circle-check"></i> Signed on screen</span>'
+    : '<span style="color:var(--muted)">Not signed yet. If you leave it empty, the certificate prints a line to sign by hand.</span>';
+}
+// The line under a pad and the "Sign here" hint follow whether something is signed
+function _sigPaint(sl) {
+  var st = document.getElementById('sig-st-' + sl.k); if (st) st.innerHTML = _sigStatusHtml(sl);
+  var hint = document.getElementById('sig-hint-' + sl.k); if (hint) hint.style.display = _sigSigned(sl) ? 'none' : '';
+}
+function _sigAreaHtml(sl) {
+  var s = _w.sigs[sl.k], ctx = _sigContext();
+  if (s.m === 'saved') {
+    var pic = sl.k === 'eng' ? _w.enggSigData : s.i;
+    var other = !!ctx.owner && !_sigSame(sl.name, ctx.owner);
+    return '<div style="border:1px solid var(--border);border-radius:6px;background:#fff;padding:6px 10px;display:inline-block;max-width:100%"><img id="sig-img-' + sl.k + '" src="' + esc(pic) + '" alt="Saved signature" style="max-height:64px;max-width:240px;display:block"></div>'
+      + '<div style="font-size:11.5px;color:var(--muted);margin-top:5px;line-height:1.5">' + (ctx.rec ? 'The signature this certificate was issued with' : 'The saved signature') + (ctx.owner ? ' of <strong>' + esc(ctx.owner) + '</strong>' : '') + '.' + (ctx.rec ? '' : ' It is kept in Settings \u2192 Fire Alarm.') + '</div>'
+      + (other ? '<div style="font-size:11.5px;color:#9a3412;margin-top:4px;line-height:1.5">This saved signature is ' + esc(ctx.owner) + '\'s and this box is for ' + esc(sl.name || 'someone else') + '. Use it only if they are the same person.</div>' : '');
+  }
+  if (s.m === 'blank') {
+    return '<div style="font-size:12px;color:var(--muted);line-height:1.5">Left blank. The certificate prints a line ' + (sl.name ? 'for <strong>' + esc(sl.name) + '</strong> ' : '') + 'to sign by hand.</div>';
+  }
+  // the pad: the same markup every time (what was signed is put back by _sigMountOne), so drawing the section again never wipes a pad
+  return '<div style="position:relative;max-width:520px"><canvas id="sig-cv-' + sl.k + '" width="900" height="360" aria-label="Signature pad. Sign here with a finger, a pen or the mouse." style="display:block;width:100%;height:auto;border:1.5px dashed var(--border);border-radius:8px;background:#fff;touch-action:none;cursor:crosshair"></canvas>'
+    + '<div id="sig-hint-' + sl.k + '" style="position:absolute;left:0;right:0;bottom:28%;text-align:center;color:#b6bcc8;font-size:13px;letter-spacing:.04em;pointer-events:none">Sign here</div></div>'
+    + '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px"><button class="btn-sm" onclick="fireSigUndo(\'' + sl.k + '\')"><i class="fa-solid fa-rotate-left"></i> Undo</button><button class="btn-sm" onclick="fireSigClear(\'' + sl.k + '\')"><i class="fa-solid fa-eraser"></i> Clear</button><span id="sig-st-' + sl.k + '" style="font-size:12px;line-height:1.4"></span></div>';
+}
+function _sigBodyHtml(sl) {
+  var s = _w.sigs[sl.k], ctx = _sigContext();
+  var h = '<div class="chip-row" style="margin:8px 0">';
+  if (sl.saved && ctx.pic) h += _sigChip(sl.k, 'saved', 'Use saved signature', s.m);
+  h += _sigChip(sl.k, 'pad', 'Sign on screen', s.m) + _sigChip(sl.k, 'blank', 'Leave blank', s.m) + '</div>';
+  if (sl.saved && !ctx.pic) h += '<div style="font-size:11.5px;color:var(--muted);margin:-2px 0 8px;line-height:1.5">There is no saved signature yet. You can add one in Settings \u2192 Fire Alarm.</div>';
+  return h + '<div id="sig-area-' + sl.k + '">' + _sigAreaHtml(sl) + '</div>';
+}
+function _sigHeadHtml(sl) {
+  var ctx = _sigContext();
+  var h = '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap"><div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700">' + esc(sl.title) + '</div>';
+  var who = (sl.k === 'eng' ? [sl.name, _w.engineerQual] : [sl.name, sl.role]).map(_sigTrim).filter(Boolean).join(' \u00b7 ');
+  if (who) h += '<div style="font-size:12.5px;color:var(--text);margin-top:2px">' + esc(who) + '</div>';
+  else if (sl.needName) h += '<div style="font-size:12px;color:#9a3412;margin-top:2px">Name not entered yet. <a href="#" onclick="fireJumpStep(10);return false" style="color:var(--accent)">Add it on the Outcome step</a></div>';
+  if (sl.uses) h += '<div style="font-size:11.5px;color:var(--muted);margin-top:2px">' + esc(sl.uses) + '</div>';
+  if (sl.k === 'eng' && _sigGone && ctx.owner && !_sigSame(_w.engineerName, ctx.owner)) h += '<div id="sig-eng-note" style="font-size:11.5px;color:#9a3412;margin-top:4px;line-height:1.5">The post and registration number were cleared because they belong to ' + esc(ctx.owner) + '. Fill them in for ' + esc(_w.engineerName || 'this engineer') + ' if they apply.</div>';
+  h += '</div>';
+  if (sl.k === 'eng') h += '<button class="btn-sm" onclick="fireSigToggleEng()">' + (_sigEngOpen ? 'Hide' : 'Change engineer') + '</button>';
+  return h + '</div>';
+}
+function _sigEngPanel() {
+  var h = '<div id="sig-eng-panel" style="margin:8px 0 2px;padding:9px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface)">';
+  h += '<div class="wiz-field" style="margin-bottom:6px"><label>Engineer name</label><input id="sig-eng-name" value="' + esc(_w.engineerName || '') + '" oninput="fireSigEngInput(\'engineerName\',this.value)" onchange="fireSigEngCommit(\'engineerName\')" placeholder="Full name"></div>';
+  h += '<div class="wiz-field" style="margin-bottom:6px"><label>Post <span class="lbl-opt">(optional)</span></label><input id="sig-eng-qual" value="' + esc(_w.engineerQual || '') + '" oninput="fireSigEngInput(\'engineerQual\',this.value)" onchange="fireSigEngCommit(\'engineerQual\')" placeholder="e.g. Fire Alarm Engineer"></div>';
+  h += '<div class="wiz-field" style="margin-bottom:0"><label>Reg. / Ref. No. <span class="lbl-opt">(optional)</span></label><input id="sig-eng-reg" value="' + esc(_w.engineerRegNo || '') + '" oninput="fireSigEngInput(\'engineerRegNo\',this.value)" onchange="fireSigEngCommit(\'engineerRegNo\')" style="max-width:220px"></div>';
+  return h + '</div>';
+}
+function _sigCardHtml(sl) {
+  return '<div id="sig-card-' + sl.k + '" style="border:1px solid var(--border);border-radius:8px;padding:11px 12px;margin-bottom:10px;background:var(--surface2)">'
+    + '<div id="sig-head-' + sl.k + '">' + _sigHeadHtml(sl) + '</div>'
+    + (sl.k === 'eng' && _sigEngOpen ? _sigEngPanel() : '')
+    + '<div id="sig-body-' + sl.k + '">' + _sigBodyHtml(sl) + '</div></div>';
+}
+function _sigSection() {
+  _sigEnsure();
+  var h = '<div id="sig-section" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:16px">';
+  h += '<div style="font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--muted);margin-bottom:6px">SIGNATURES</div>';
+  h += '<p style="font-size:12px;color:var(--muted);margin:0 0 10px;line-height:1.5">Sign here on the screen with a finger, a pen or the mouse. Anything you leave blank prints as a line to sign by hand.</p>';
+  h += '<div id="sig-cards">';
+  _sigList().forEach(function(sl) { h += _sigCardHtml(sl); });
+  return h + '</div></div>';
+}
+
+// Puts a pad in a box that is set to "Sign on screen" and draws back what was signed earlier
+function _sigMountOne(sl) {
+  var s = _w.sigs && _w.sigs[sl.k];
+  _sigCache[sl.k] = _sigBodyHtml(sl);
+  if (!s || s.m !== 'pad') return;
+  var cv = document.getElementById('sig-cv-' + sl.k); if (!cv) return;
+  var pad = createPad(cv, { onChange: function(pic) { _sigOnDraw(sl.k, pic); } });
+  _sigPads[sl.k] = pad;
+  var pic = sl.k === 'eng' ? _w.enggSigData : s.i;
+  if (pic) pad.load(pic);
+  _sigPaint(sl);
+}
+// After the step is drawn
+function _sigMount() {
+  Object.keys(_sigPads).forEach(function(k) { try { _sigPads[k].destroy(); } catch(e) {} });
+  _sigPads = {}; _sigCache = {};
+  _sigList().forEach(_sigMountOne);
+}
+// Brings the section up to date after a choice or a name changed. Only what changed is drawn again.
+function _sigUpdate() {
+  var cont = document.getElementById('sig-cards'); if (!cont) return;
+  _sigEnsure();
+  var list = _sigList(), want = {};
+  list.forEach(function(sl) { want[sl.k] = true; });
+  Array.prototype.slice.call(cont.children).forEach(function(c) {   // a box this certificate no longer has
+    var k = c.id.replace('sig-card-', '');
+    if (want[k]) return;
+    if (_sigPads[k]) { try { _sigPads[k].destroy(); } catch(e) {} delete _sigPads[k]; }
+    delete _sigCache[k]; cont.removeChild(c);
+  });
+  list.forEach(function(sl, idx) {
+    var card = document.getElementById('sig-card-' + sl.k);
+    if (!card) {   // a new box
+      var w = document.createElement('div'); w.innerHTML = _sigCardHtml(sl); card = w.firstChild;
+      cont.insertBefore(card, cont.children[idx] || null);
+      _sigMountOne(sl);
+      return;
+    }
+    if (cont.children[idx] !== card) cont.insertBefore(card, cont.children[idx] || null);
+    document.getElementById('sig-head-' + sl.k).innerHTML = _sigHeadHtml(sl);
+    if (sl.k === 'eng') {   // the engineer panel is opened and closed here but never redrawn while it is open: the box being typed in keeps the cursor
+      var pn = document.getElementById('sig-eng-panel');
+      if (_sigEngOpen && !pn) document.getElementById('sig-head-eng').insertAdjacentHTML('afterend', _sigEngPanel());
+      else if (!_sigEngOpen && pn) pn.parentNode.removeChild(pn);
+    }
+    var body = _sigBodyHtml(sl);
+    if (body !== _sigCache[sl.k]) {
+      if (_sigPads[sl.k]) { try { _sigPads[sl.k].destroy(); } catch(e) {} delete _sigPads[sl.k]; }
+      document.getElementById('sig-body-' + sl.k).innerHTML = body;
+      _sigMountOne(sl);
+    }
+  });
+}
+// A stroke ended (or Undo / Clear): keep the picture, update the line under the pad, and refresh the preview. Nothing is redrawn.
+function _sigOnDraw(k, pic) {
+  _sigEnsure();
+  var s = _w.sigs[k]; if (!s) return;
+  s.m = 'pad'; s.auto = 0; s.t = pic ? new Date().toISOString() : '';
+  if (k === 'eng') _w.enggSigData = pic || ''; else s.i = pic || '';
+  var sl = _sigList().filter(function(x) { return x.k === k; })[0];
+  if (sl) _sigPaint(sl);
+  _sigTouched();
+}
+export function fireSigMode(k, m) {
+  _sigEnsure();
+  var s = _w.sigs[k]; if (!s) return;
+  var ctx = _sigContext();
+  s.auto = 0; s.m = m; s.t = '';
+  if (m === 'saved') { if (k === 'eng') _w.enggSigData = ctx.pic || ''; else s.i = ctx.pic || ''; }
+  else if (m === 'blank') { if (k === 'eng') _w.enggSigData = ''; else s.i = ''; }
+  else if (m === 'pad') { if (k === 'eng') { if (_w.enggSigData === ctx.pic) _w.enggSigData = ''; } else if (s.i === ctx.pic) s.i = ''; }   // the saved picture is not drawn onto the pad
+  _sigUpdate();
+  _sigTouched();
+}
+// A name typed higher up on the same step (the tenant's) added or removed a box
+export function fireSigRefresh() { if (_w.step === 11) { _sigUpdate(); _sigTouched(); } }
+export function fireSigUndo(k) { var p = _sigPads[k]; if (p) p.undo(); }
+export function fireSigClear(k) { var p = _sigPads[k]; if (p) p.clear(); }
+export function fireSigToggleEng() { _sigEngOpen = !_sigEngOpen; _sigUpdate(); }
+export function fireSigEngInput(field, val) { _w[field] = val; _sigTouched(); }
+// The engineer's name, post or number was changed and the box was left. The saved signature is only offered to the same person, and the post and
+// registration number that belong to the saved engineer do not stay on someone else's name (they come back if the name goes back).
+export function fireSigEngCommit(field) {
+  var ctx = _sigContext();
+  if (field === 'engineerName') {
+    var same = !ctx.owner || _sigSame(_w.engineerName, ctx.owner);
+    var sq = getSetting('fa_engineer_qual', ''), sr = getSetting('fa_engineer_reg_no', '');
+    if (!same) {
+      var gone = _sigGone || { q: '', r: '' };
+      if (sq && _w.engineerQual === sq) { gone.q = sq; _w.engineerQual = ''; }
+      if (sr && _w.engineerRegNo === sr) { gone.r = sr; _w.engineerRegNo = ''; }
+      _sigGone = (gone.q || gone.r) ? gone : null;
+    } else if (_sigGone) {
+      if (!_w.engineerQual && _sigGone.q) _w.engineerQual = _sigGone.q;
+      if (!_w.engineerRegNo && _sigGone.r) _w.engineerRegNo = _sigGone.r;
+      _sigGone = null;
+    }
+    var q = document.getElementById('sig-eng-qual'), r = document.getElementById('sig-eng-reg');
+    if (q) q.value = _w.engineerQual || '';
+    if (r) r.value = _w.engineerRegNo || '';
+    var sum = document.getElementById('fire-sum-eng'); if (sum) sum.textContent = _w.engineerName || '\u2014';
+  }
+  _sigUpdate();
+  _sigTouched();
+}
+
 export function fireLoadSig(evt) {
   var f = evt.target.files[0]; if (!f) return;
   var reader = new FileReader();
@@ -2284,6 +2576,7 @@ export async function fireSave() {
     toast('Engineer name is required — go back to the Engineer step', 'error');
     _w.step = 11; fireRenderStep(); return;
   }
+  _sigEnsure(true);   // the choices on the last step are part of the certificate (and the picture printed follows them)
   if (_satNeedsReason() && (_w.outcome||'').toUpperCase() === 'SATISFACTORY') {
     if (!_w.satJustification || _w.satJustification.trim().length < 20) {
       toast('A justification (minimum 20 characters) is required to issue a Satisfactory certificate when failure results are recorded or interfaces were not tested — go back to the Outcome step', 'error');
@@ -2899,10 +3192,13 @@ function _fireOpenForEdit(r, toNew) {
     _initFire();   // a fresh start: nothing left over from another certificate can come in
     _w._savedDraft = null;
     Object.assign(_w, d);
+    _sigOrig = { pic: d.enggSigData || '', owner: d.engineerName || '' };
     _moveToNewLayout();
   } else {
     Object.keys(_w).forEach(function(k) { delete _w[k]; });   // exactly this certificate: answers from one opened earlier must not be saved into it
     Object.assign(_w, d);
+    _sigCtx = null; _sigPads = {}; _sigCache = {}; _sigEngOpen = false; _sigGone = null;
+    _sigOrig = { pic: d.enggSigData || '', owner: d.engineerName || '' };
     if (d.formV === undefined) delete _w.formV;   // an older certificate keeps the layout it was issued with
     _w.step = STEPS.length - 1;
   }

@@ -422,7 +422,10 @@ export function fireBuildCertHTML(r, siteHistory) {
   var liabilityStatement = _co.liability || '';
   var logoData    = getSetting('fire_logo_data', getSetting('pat_logo_data',''));
   var niceicLogoData = getSetting('fire_niceic_logo', getSetting('pat_logo2_data',''));
-  var enggSigData = r.enggSigData || getSetting('fire_engg_sig_data','') || getSetting('el_sig_data','');
+  // Signatures chosen on the last step of the wizard (a certificate issued from Build 284 has sigV): then nothing is taken from Settings here, the
+  // engineer's picture is what the wizard kept. An older certificate prints as it always did.
+  var _sigsOn = !!(r.sigV && r.sigs && typeof r.sigs === 'object');
+  var enggSigData = _sigsOn ? (r.enggSigData || '') : (r.enggSigData || getSetting('fire_engg_sig_data','') || getSetting('el_sig_data',''));
   var engineerRegNo = isV3 ? (r.engineerRegNo || '') : (r.engineerRegNo || getSetting('fa_engineer_reg_no',''));
 
   var premAddr  = [r.premAddr1, r.premAddr2, r.premAddr3, r.premPostcode].filter(Boolean);
@@ -451,6 +454,13 @@ export function fireBuildCertHTML(r, siteHistory) {
   var sigImg = enggSigData
     ? '<img src="'+_esc(enggSigData)+'" style="max-height:36px;max-width:120px;object-fit:contain;display:block;margin-top:4px">'
     : '';
+  // A signature drawn on the screen by someone other than the engineer (the client, a named designer, the outgoing organisation, ...). Only a picture is printed.
+  var _slotImg = function(k, h, w) {
+    var s = _sigsOn && r.sigs[k];
+    return (s && typeof s.i === 'string' && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(s.i))
+      ? '<img src="'+_esc(s.i)+'" style="max-height:'+(h||36)+'px;max-width:'+(w||120)+'px;object-fit:contain;display:block;margin-top:4px">'
+      : '';
+  };
 
   // ── Device counts for stats bar ───────────────────────────────────────────
   var _hasDetList = (r.detectors||[]).length > 0;
@@ -828,7 +838,7 @@ export function fireBuildCertHTML(r, siteHistory) {
     tenantHtml = '<div class="sec-head" style="margin-top:14px">'+(isComm ? 'Responsible Person Acknowledgment' : 'Tenant / Occupier Acknowledgment')+'</div>'
       +'<div class="note-box" style="margin-bottom:10px">'+_ackText+'</div>'
       +'<div class="sig-row">'
-      +'<div><div class="sig-line"></div><div class="sig-cap">'+(isComm ? 'Responsible person' : 'Tenant / Occupier')+' — '+_esc(r.tenantName)+(r.tenantAckDate?' · '+_esc(r.tenantAckDate):'')+'</div></div>'
+      +'<div><div class="sig-line">'+_slotImg('tenant',30,150)+'</div><div class="sig-cap">'+(isComm ? 'Responsible person' : 'Tenant / Occupier')+' — '+_esc(r.tenantName)+(r.tenantAckDate?' · '+_esc(r.tenantAckDate):'')+'</div></div>'
       +'<div></div>'
       +'</div>';
   }
@@ -1191,7 +1201,7 @@ export function fireBuildCertHTML(r, siteHistory) {
         +'</div>'
         +'<div style="flex:1;padding:10px;display:flex;flex-direction:column;justify-content:flex-end">'
           +'<div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#9a7858;margin-bottom:4px">Signature</div>'
-          +(s.img ? sigImg : '')
+          +(_sigsOn ? (s.slot === 'eng' ? sigImg : _slotImg(s.slot, s.slot === 'accept' ? 44 : 36, s.slot === 'accept' ? 160 : 120)) : (s.img ? sigImg : ''))
           +'<div style="border-bottom:1px solid #1c1010;margin-top:4px;min-height:30px"></div>'
           +(s.forLine ? '<div style="font-size:9px;color:#9a7858;margin-top:3px">'+_esc(s.forLine)+'</div>' : '')
         +'</div>'
@@ -1226,7 +1236,7 @@ export function fireBuildCertHTML(r, siteHistory) {
             + _cRow('Areas protected', r.areasProtected) + _cRow('Design / drawing reference', r.designRef || r.sysDrawingRef)
             + _cRow('Variations from BS 5839-1:2025', _vars),
           _sign({ name: r.designerName || r.engineerName, post: r.designerQual || r.engineerQual || 'Fire Alarm Engineer',
-                  regs: _designOwn ? _ownRegs : [['Reg. / Ref. No.', r.designerRegNo]], date: _designOwn ? _dateRaw : '', img: _designOwn, forLine: _forCo }));
+                  regs: _designOwn ? _ownRegs : [['Reg. / Ref. No.', r.designerRegNo]], date: _designOwn ? _dateRaw : '', img: _designOwn, slot: _designOwn ? 'eng' : 'design', forLine: _forCo }));
 
     // 2. Installation
     var _instOwn = !r.installerName || r.installerName === r.engineerName;
@@ -1241,7 +1251,7 @@ export function fireBuildCertHTML(r, siteHistory) {
             + _cRow('Devices installed', devTotal ? devTotal + ' (' + _devSummary + ')' : '') + _cRow('Cable type', r.cableType)
             + _cRow('Variations from BS 5839-1:2025', _vars),
           _sign({ name: r.installerName || r.engineerName, post: r.installerQual || r.engineerQual || 'Fire Alarm Engineer',
-                  regs: _instOwn ? _ownRegs : [['Reg. / Ref. No.', r.installerRegNo]], date: _instOwn ? _dateRaw : '', img: _instOwn, forLine: _forCo }));
+                  regs: _instOwn ? _ownRegs : [['Reg. / Ref. No.', r.installerRegNo]], date: _instOwn ? _dateRaw : '', img: _instOwn, slot: _instOwn ? 'eng' : 'install', forLine: _forCo }));
 
     // 3. Commissioning
     var _ifLabels = { iface_door:'Door release holders / door closers', iface_aov:'Smoke ventilation / AOV', iface_hvac:'HVAC / air handling shutdown', iface_lift:'Lift recall interface', iface_access:'Access control system', iface_em_light:'Emergency lighting interface', iface_suppression:'Suppression / extinguishing system', iface_pa:'PA / voice alarm link', iface_refuge:'Disabled refuge alarm interface', iface_arc:'Remote monitoring / ARC' };
@@ -1258,9 +1268,9 @@ export function fireBuildCertHTML(r, siteHistory) {
         + (_ifOpen.length ? _cRowHtml('Interfaces not tested, or with a fault', _ifOpen.map(function(t) { return _esc(t); }).join('<br>')) : '')
         + _cRow('Battery', _batText) + _cRow('Variations from BS 5839-1:2025', _vars),
       _sign({ name: r.commEngName || r.engineerName, post: r.commEngQual || r.engineerQual || 'Fire Alarm Engineer',
-              regs: _commOwn ? _ownRegs : [['Reg. / Ref. No.', r.commEngRegNo]], date: _commOwn ? _dateRaw : '', img: _commOwn, forLine: _forCo }));
+              regs: _commOwn ? _ownRegs : [['Reg. / Ref. No.', r.commEngRegNo]], date: _commOwn ? _dateRaw : '', img: _commOwn, slot: _commOwn ? 'eng' : 'comm', forLine: _forCo }));
 
-    // 4. Acceptance (signed by the client or their representative, so there is no saved signature to print)
+    // 4. Acceptance (signed by the client or their representative: a picture is printed only if they signed on the screen)
     var _docStat = r.handDocs || {};
     var _docRows = ACCEPT_DOCS.filter(function(d) {
       var v = _docStat[d[0]] || '';
@@ -1274,7 +1284,7 @@ export function fireBuildCertHTML(r, siteHistory) {
       _cRow('Accepted on behalf of', r.clientName) + _cRow('Premises', [r.premisesName, premAddr.join(', ')].filter(Boolean).join(' — '))
         + '<div style="padding:6px 10px;font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#7a1010;border-bottom:1px solid #e2d4d4;background:#f8f0ee">Documents handed over</div>'
         + _docRows + _cRow('Advice given to the responsible person', adviceTxt) + _cRow('Notes', r.acceptNotes),
-      _sign({ name: r.acceptName, post: r.acceptPosition, regs: [], date: r.acceptDate, img: false, forLine: 'For ' + (r.clientName || 'the client') }));
+      _sign({ name: r.acceptName, post: r.acceptPosition, regs: [], date: r.acceptDate, img: false, slot: 'accept', forLine: 'For ' + (r.clientName || 'the client') }));
 
     certPages = '<div class="cert-page">'
         +contHead('Certificates 1 & 2 — Design and Installation', 5, totalPages)
@@ -1513,7 +1523,7 @@ export function fireBuildCertHTML(r, siteHistory) {
           +'<div class="ob-box">'
             +'<div class="ob-lbl">Outgoing Organisation Signature</div>'
             +'<div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#9a7858;margin-bottom:4px">Signature</div>'
-            +'<div style="border-bottom:1px solid #1c1010;min-height:40px;margin-bottom:4px"></div>'
+            +function(){ var _oi = _slotImg('outOrg',38,170); return '<div style="border-bottom:1px solid #1c1010;min-height:40px;margin-bottom:4px'+(_oi?';display:flex;align-items:flex-end':'')+'">'+_oi+'</div>'; }()
             +'<div style="font-size:9px;color:#9a7858">For '+_esc(r.prevOrgName||'Outgoing Organisation')+'</div>'
             +'<div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#9a7858;margin-top:10px;margin-bottom:4px">Date</div>'
             +'<div style="border-bottom:1px solid #1c1010;min-height:20px"></div>'
