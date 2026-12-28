@@ -3,6 +3,7 @@ import { state } from './state.js';
 import { toast } from './utils.js';
 import { loadAppSettings } from './settings.js';
 import { buildCertRefSeq } from '../certs/_core/refgen.js';
+import { isPlanItem, uploadPlanItem } from './plan/sync.js';
 
 let _idbDb = null;
 
@@ -251,6 +252,8 @@ export async function mustKeepOnDevice() {
   return true;
 }
 
+export function isSyncing() { return _syncing; }
+
 export async function syncQueue() {
   if (_syncing || !state.currentUser) return;
   if (!navigator.onLine) return refreshSyncBadge();
@@ -263,8 +266,9 @@ export async function syncQueue() {
     const items = await idbGetAll();
     if (!items.length) { setSyncBadge(0, 0, false); return; }
     const total = items.length;
-    let done = 0, failed = 0;
+    let done = 0, failed = 0, failedPlans = 0;
     const held = new Set();
+    let planHeld = false;   // a floor plan change did not go up: a certificate that uses plans waits for it
     setSyncBadge(total, total, true);
 
     for (const item of items) {
@@ -272,16 +276,18 @@ export async function syncQueue() {
       // After a failed save, later saves of the same certificate wait, so an older one never lands on top
       const cert = item.supabaseId ? `${item.type}:${item.supabaseId}` : null;
       if (held.has(cert)) { failed++; continue; }
+      if (planHeld && !isPlanItem(item) && item.form?.data?.plans?.length) { failed++; continue; }
       _uploadingId = item.localId;
       setSyncBadge(total - done, total, true);
       try {
-        await _upload(item);
+        await (isPlanItem(item) ? uploadPlanItem(item) : _upload(item));
         await _idbRemoveUploaded(item);
         _uploadingId = null;
         setSyncBadge(total - ++done, total, true);
       } catch (e) {
         failed++;
         if (cert) held.add(cert);
+        if (isPlanItem(item)) { planHeld = true; failedPlans++; }
         console.warn('Offline certificate not uploaded, kept on this device:', item.type, e);
         // Kept with the item so the Waiting to upload list can say why
         await idbPatchById(item.localId, { error: String(e?.message || e) }).catch(() => {});
@@ -292,7 +298,11 @@ export async function syncQueue() {
     const remaining = await idbGetAll();
     if (!remaining.length) _lastSyncTime = Date.now();
     setSyncBadge(remaining.length, total, false, failed);
-    if (failed) toast(`Not uploaded: ${failed} offline certificate${failed > 1 ? 's' : ''} still saved on this device. Tap the badge to see why and try again.`, 'error');
+    if (failed) {
+      toast(failedPlans === failed
+        ? `Not uploaded: ${failed} floor plan change${failed > 1 ? 's' : ''} still saved on this device. Tap the badge to see why and try again.`
+        : `Not uploaded: ${failed} offline certificate${failed > 1 ? 's' : ''} still saved on this device. Tap the badge to see why and try again.`, 'error');
+    }
   } catch (e) {
     console.warn('Offline sync stopped:', e);
   } finally {

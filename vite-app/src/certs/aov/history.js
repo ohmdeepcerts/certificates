@@ -15,6 +15,7 @@ import { PAGE_SIZE, hlText, sortByWordStart, paginationHtml } from '../../lib/se
 import { loadList } from '../../lib/saved-copy.js';
 import { AOV_TYPES, isGoodOutcome, isFailOutcome } from './data.js';
 import { aovBuildCertHTML } from './pdf.js';
+import { planPrep } from '../../lib/plan-bridge.js';
 import { C } from './palette.js';
 import { W, setW, initAov, normaliseW, STEPS, NEWEST_LAYOUT, hasNewerLayout } from './model.js';
 
@@ -27,8 +28,9 @@ const _fileName = rec => 'AOV_' + String(rec.ref || 'certificate').replace(/[^\w
 const _title = rec => ((AOV_TYPES[rec.certType] || {}).title || 'Smoke Ventilation (AOV) Certificate') + ' ' + (rec.ref || '');
 
 // ── Open, print, close ────────────────────────────────────────────────────────
-export function aovOpenCert(rec) {
-  const certHtml = aovBuildCertHTML(rec);
+export async function aovOpenCert(rec) {
+  const withPlans = await planPrep(rec, 'aov', true);
+  const certHtml = aovBuildCertHTML(rec, { plans: withPlans, screen: true });
   const url = URL.createObjectURL(new Blob([certHtml], { type: 'text/html' }));
   window._aovCertRec = rec;
   const btn = (bg, onclick, icon, label) => '<button onclick="' + onclick + '" style="background:' + bg + ';color:#fff;border:none;padding:8px 12px;border-radius:4px;font-size:12px;font-weight:600;cursor:pointer;min-height:36px"><i class="fa-solid ' + icon + '"></i>' + (label ? ' ' + label : '') + '</button>';
@@ -68,7 +70,8 @@ export function aovCloseCert() {
 // ── PDF ───────────────────────────────────────────────────────────────────────
 // The only AOV PDF builder: Save as PDF and email must both use it so clients get what is on screen
 export async function _aovGeneratePDF(rec, asBase64) {
-  const certHtml = aovBuildCertHTML(rec);
+  const withPlans = await planPrep(rec, 'aov', false);
+  const certHtml = aovBuildCertHTML(rec, { plans: withPlans });
   // real text; the picture version below is the fallback
   const pdfBlob = await tryPremiumPdf(certHtml, {
     title: _title(rec),
@@ -124,6 +127,17 @@ export async function _aovGeneratePDF(rec, asBase64) {
         logging: false, windowWidth: 794, scrollX: 0, scrollY: 0
       });
       pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, 210, 297);
+    }
+    // floor plan sheets, each on its own A4 page (landscape or portrait)
+    const planEls = iDoc.querySelectorAll('.plan-sheet');
+    for (let k = 0; k < planEls.length; k++) {
+      const land = planEls[k].getAttribute('data-orient') === 'l';
+      pdf.addPage('a4', land ? 'landscape' : 'portrait');
+      const pc = await html2canvas(planEls[k], {
+        scale: 2, useCORS: true, allowTaint: true, backgroundColor: '#ffffff',
+        logging: false, windowWidth: land ? 1122 : 794, scrollX: 0, scrollY: 0
+      });
+      pdf.addImage(pc.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, land ? 297 : 210, land ? 210 : 297);
     }
     document.body.removeChild(iframe);
     if (asBase64) return pdf.output('datauristring').split(',')[1];
@@ -191,7 +205,8 @@ export async function aovShowPreview(idx) {
     + _ibtn('Email', 'fa-envelope', 'aovCertEmailBtn()')
     + (isAdmin() ? _ibtn('Edit', 'fa-pen', 'aovEditCert(window._aovHistRec)') : '')
     + _ibtn('Delete', 'fa-trash', "aovDeleteCert('" + r.id + "')", true);
-  const html = aovBuildCertHTML(certData);
+  const withPlans = await planPrep(certData, 'aov', true);
+  const html = aovBuildCertHTML(certData, { plans: withPlans, screen: true });
   const blob = new Blob([html], { type: 'text/html' });
   if (ifr._blobUrl) URL.revokeObjectURL(ifr._blobUrl);
   const blobUrl = URL.createObjectURL(blob);

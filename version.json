@@ -1,8 +1,15 @@
 {
-  "v": "2.4.102",
-  "build": 284,
-  "new": 3,
+  "v": "2.4.103",
+  "build": 285,
+  "new": 7,
   "changes": [
+    "New: Floor Plans. There is a new Floor Plans tab in Settings, right after AOV Panel. Bring in a floor plan from a PDF or a photo, or start a blank one, set its scale by drawing over a length you know, and mark detectors, call points, sounders, the control panel, cables and zones on it. It works on a phone and on a computer, and a property can have a separate plan for each floor, area or part.",
+    "New: A Fire Alarm installation certificate (FA.3), a Fire Alarm extension certificate (FA.5) and an AOV installation certificate (AOV.1) can now carry your floor plans. Each plan prints on its own A4 page after the certificate, with a key and a title block. The certificate keeps its own frozen copy of the plan, so changing a plan later never changes a certificate you already issued.",
+    "New: A zone plan for the control panel, always on one A4 page. It is turned so the panel is at the top, as you see it standing in front of it, with a You are here mark and a list of the zones.",
+    "New: Before a certificate is issued, the app checks the device numbers on the plans against the device list on the certificate. A number on a plan that is not in the list stops the certificate being issued. A device missing from the plans, a number used twice, or a plan with no scale only asks you whether to issue anyway.",
+    "New: Floor plans work with no signal. Your changes are saved on the device and sent when the signal comes back.",
+    "New: Coverage circles can be switched on for a plan. They are for information only, and the printed plan says that the designer must confirm them against the design standard.",
+    "Changed: A certificate with no floor plans, and every certificate you issued before this update, prints exactly as before.",
     "New: Fire Alarm certificates now have a Signatures box on the last step. You can sign on the screen with a finger, a pen or the mouse, or press Use saved signature. For the engineer the saved signature belongs to, it is already switched on.",
     "New: On a new installation certificate (FA.3), the designer, installer, commissioning engineer and the client who accepts the system can each sign on the screen. So can the tenant or responsible person, and the outgoing organisation when a servicing organisation changes.",
     "Changed: Anything you leave unsigned still prints an empty line to sign by hand. Fire Alarm certificates you issued earlier print exactly as before.",

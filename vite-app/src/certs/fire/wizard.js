@@ -9,6 +9,8 @@ import { attachAddressAutocomplete } from '../../lib/address-autocomplete.js';
 import { mountDateStep, ukToIso, isoToUk, dueIso } from '../../lib/date-step.js';
 import { attachFireFieldAC } from '../../directory/directory.js';
 import { fireBuildCertHTML, GRADE_TEXT, COM_COMMISSIONING_ITEMS, ACCEPT_DOCS, ACCEPT_OPTIONAL, COM_SERVICING_ITEMS_V3, COM_COMMISSIONING_ITEMS_V3, coDetailsNow, falseAlarmInfo, heatInSleepingRoom, EXT_KINDS, EXT_ACTIONS, EXT_CHECKS, VER_SCOPES, VER_CHECKS } from './pdf.js';
+import { planPrep, planIssues, freezePlans, hasPlans } from '../../lib/plan-bridge.js';
+import { plansCardHtml, plansOpen, plansOpt, plansRemove, plansStatus, plansSummaryHtml } from '../../lib/plan-card.js';
 import { paginateWhenReady } from '../_core/paginate.js';
 import { fitBadgesForPdf } from '../_core/badges.js';
 import { tryPremiumPdf, saveOrSharePdf, blobToBase64 } from '../_core/premiumPdf.js';
@@ -737,6 +739,7 @@ export function fireRenderStep() {
     _dets4.forEach(function(det, i) { html += _detCard(det, i); });
     html += `</div>`;
     html += `<button onclick="fireAddDetector()" class="fire-det-add-btn"><i class="fa-solid fa-plus"></i> Add device</button>`;
+    if (_plansOn()) html += plansCardHtml(_w, 'fire');
     html += `<div class="wiz-nav"><button onclick="fireBack()" class="btn-sm"><i class="fa-solid fa-arrow-left"></i> Back</button><button onclick="fireNext()" class="btn-primary">Continue <i class="fa-solid fa-arrow-right"></i></button></div>`;
 
   // ── Step 7: Testing results ───────────────────────────────────────────────
@@ -1066,6 +1069,7 @@ export function fireRenderStep() {
     html += `<div><span style="color:var(--muted);font-size:12px">Outcome</span><br>${esc(_w.outcome||'—')}</div>`;
     html += `<div><span style="color:var(--muted);font-size:12px">Engineer</span><br><span id="fire-sum-eng">${esc(_w.engineerName||'—')}</span></div>`;
     html += `<div><span style="color:var(--muted);font-size:12px">${_isV2() ? 'First service due' : 'Next inspection'}</span><br>${esc(_w.nextInspDate||'—')}</div>`;
+    if (_plansOn() && hasPlans(_w)) html += `<div style="grid-column:1/-1"><span style="color:var(--muted);font-size:12px">Floor plans</span><br>${plansSummaryHtml(_w)}</div>`;
     html += `</div></div>`;
     if (_w._editId) {
       html += `<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:8px 11px;margin-bottom:12px;display:flex;gap:7px;align-items:flex-start"><i class="fa-solid fa-pen-to-square" style="color:#ea580c;font-size:13px;margin-top:1px;flex-shrink:0"></i><span style="font-size:12px;color:#9a3412;line-height:1.5"><strong>You are editing an existing certificate.</strong> All details above will replace the original.${_w._moveToNew ? ' It will be saved on the new template and print in the new layout.' : ''} Use Back to check each step before re-issuing.</span></div>`;
@@ -1084,6 +1088,7 @@ export function fireRenderStep() {
   }
 
   el.innerHTML = html;
+  if (s === 6 && _plansOn()) plansStatus(_w, 'fire');
   if (s === 11) _sigMount();
   _fireDirty = true;
   try { localStorage.setItem('fire_autosave', JSON.stringify(_w)); } catch(e) {}
@@ -1397,6 +1402,7 @@ function _extDevicesStep() {
   dets.forEach(function(det, i) { h += _extDevCard(det, i); });
   h += '</div>';
   h += '<button onclick="fireExtAddDevice()" class="fire-det-add-btn"><i class="fa-solid fa-plus"></i> Add device</button>';
+  if (_plansOn()) h += plansCardHtml(_w, 'fire');
   return h + _extNav();
 }
 export function fireExtAddDevice() {
@@ -1408,6 +1414,11 @@ export function fireExtAddDevice() {
   _w.detectors.push({ location: '', action: _w.certType === 'FA.5' ? lastAct : '', type: (last && last.type) || 'Smoke (optical)', model: '', serialNo: '', zone: (last && last.zone) || '', result: '' });
   fireRenderStep();
 }
+// The floor plans card (lib/plan-card.js): the plans of this property, what each prints, and whether they match the device list
+function _planWhere() { return { addr1: _w.premAddr1, postcode: _w.premPostcode, address: [_w.premAddr1, _w.premAddr2, _w.premAddr3, _w.premPostcode].filter(Boolean).join(', ') }; }
+export function firePlansOpen() { return plansOpen(_w, 'fire', _planWhere(), fireRenderStep); }
+export function firePlansOpt(i, key) { plansOpt(_w, i, key, fireRenderStep); }
+export function firePlansRemove(i) { plansRemove(_w, i, fireRenderStep); }
 // A device that was taken out was not tested. Choosing another action clears that result so it is not left behind by mistake.
 export function fireExtAction(i, val) {
   var d = _w.detectors && _w.detectors[i]; if (!d) return;
@@ -1522,6 +1533,8 @@ function _extOutcomeStep() {
 function _isV2() { return _w.certType === 'FA.3' && Number(_w.formV) >= 2; }   // the second and third templates of FA.3 share the four-certificate layout
 function _isV4() { return Number(_w.formV) >= 4; }   // the fourth template (FA.3 only)
 function _isV3() { return Number(_w.formV) >= 3; }                               // the third template, all four types
+// The floor plans card is on the newest template of FA.3 and FA.5 only: an older certificate keeps the layout it was issued with
+function _plansOn() { return (_w.certType === 'FA.3' && Number(_w.formV) >= 4) || (_w.certType === 'FA.5' && Number(_w.formV) >= 3); }
 
 // The checklist asked on the Schedule step: the commissioning list for a new system, the servicing list otherwise (each with the 2025 checks on the third template)
 function _comSchedDefs() {
@@ -2597,6 +2610,15 @@ export async function fireSave() {
     _w.coSnap = Object.assign(coDetailsNow(), { at: new Date().toISOString() });
     if (!(_w.engineerRegNo || '').trim()) _w.engineerRegNo = getSetting('fa_engineer_reg_no', '');   // an older certificate never stored it
   }
+  // Floor plans: a marker that is not in the device list stops the certificate, other mismatches are asked about, and the plan revisions are frozen
+  if (_plansOn() && hasPlans(_w)) {
+    try {
+      var _pi = await planIssues(_w, 'fire');
+      if (_pi.block) { toast(_pi.block + ' — go back to the Devices step', 'error'); _w.step = 6; fireRenderStep(); return; }
+      if (_pi.warn.length && !await confirm2('The floor plans do not match the device list — ' + esc(_pi.warn.join('; ')) + '. Issue the certificate anyway?')) return;
+      await freezePlans(_w);
+    } catch (e) { toast((e && e.message) || 'The floor plans could not be checked. Connect once and try again.', 'error'); return; }
+  }
   if (await mustKeepOnDevice()) {
     var _ofRec = Object.assign({}, _w, { savedAt: new Date().toISOString() });
     delete _ofRec._editId; delete _ofRec.step; delete _ofRec._moveToNew;
@@ -2773,7 +2795,8 @@ let _historyNoteAt = 0;
 
 export async function fireOpenCert(rec) {
   var siteHistory = await _fetchSiteHistory(rec);
-  var certHtml = fireBuildCertHTML(rec, siteHistory);
+  var withPlans = await planPrep(rec, 'fire', true);
+  var certHtml = fireBuildCertHTML(rec, siteHistory, { plans: withPlans, screen: true });
   var blob = new Blob([certHtml], { type:'text/html' });
   var url = URL.createObjectURL(blob);
   window._fireCertRec = rec;
@@ -2847,7 +2870,8 @@ function _showFirePrintHint() {
 // The only fire PDF builder: Save as PDF and email must both use it so clients get what is on screen
 export async function _fireGeneratePDF(rec, asBase64) {
   var siteHistory = await _fetchSiteHistory(rec);
-  var certHtml = fireBuildCertHTML(rec, siteHistory);
+  var withPlans = await planPrep(rec, 'fire', false);
+  var certHtml = fireBuildCertHTML(rec, siteHistory, { plans: withPlans });
   // real text; the picture version below is the fallback
   var pdfBlob = await tryPremiumPdf(certHtml, {
     title: (rec.certType === 'FA.5' ? 'Fire Alarm Extension / Modification Certificate' : rec.certType === 'FA.6' ? 'Fire Alarm Verification Certificate' : 'Fire Alarm Certificate') + ' ' + (rec.ref || ''),
@@ -2904,6 +2928,17 @@ export async function _fireGeneratePDF(rec, asBase64) {
       });
       var imgData = canvas.toDataURL('image/jpeg', 0.95);
       pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297);
+    }
+    // floor plan sheets, each on its own A4 page (landscape or portrait)
+    var planSheetEls = iDoc.querySelectorAll('.plan-sheet');
+    for (var k = 0; k < planSheetEls.length; k++) {
+      var land = planSheetEls[k].getAttribute('data-orient') === 'l';
+      pdf.addPage('a4', land ? 'landscape' : 'portrait');
+      var pc = await html2canvas(planSheetEls[k], {
+        scale: 2, useCORS: true, allowTaint: true, backgroundColor: '#ffffff',
+        logging: false, windowWidth: land ? 1122 : 794, scrollX: 0, scrollY: 0
+      });
+      pdf.addImage(pc.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, land ? 297 : 210, land ? 210 : 297);
     }
     document.body.removeChild(iframe);
     if (asBase64) return pdf.output('datauristring').split(',')[1];
@@ -2978,7 +3013,8 @@ export async function fireShowPreview(idx) {
     +(isAdmin()?_ibtn('Edit','fa-pen','fireEditCert(window._fireHistRec)'):'')
     +_ibtn('Delete','fa-trash',"fireDeleteCert('"+r.id+"')",true);
   var siteHistory = await _fetchSiteHistory(certData);
-  var html = fireBuildCertHTML(certData, siteHistory);
+  var withPlans = await planPrep(certData, 'fire', true);
+  var html = fireBuildCertHTML(certData, siteHistory, { plans: withPlans, screen: true });
   var blob = new Blob([html], {type:'text/html'});
   if (ifr._blobUrl) URL.revokeObjectURL(ifr._blobUrl);
   var blobUrl = URL.createObjectURL(blob);

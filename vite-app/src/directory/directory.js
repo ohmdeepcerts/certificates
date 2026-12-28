@@ -960,6 +960,7 @@ export function openDirDetail(type, id) {
   const rec = (_dir[type] || []).find(r => r.id === id); if (!rec) return;
   const { dr, ov } = _getDirDetailDrawer();
   dr.innerHTML = _buildDetailHtml(type, rec);
+  if (type === 'properties') import('../lib/plan-dir.js').then(m => m.dirPlansFill()).catch(e => console.warn('Floor plans section:', e));
   ov.style.display = 'block';
   requestAnimationFrame(() => { ov.style.opacity = '1'; dr.style.transform = 'translateX(0)'; });
 }
@@ -1057,7 +1058,15 @@ function _detailEntity(type, r) {
   return contactHtml + _detailSectionTitle(`${isLandlord ? 'Properties' : 'Managed Properties'} (${props.length})`) + propsHtml;
 }
 
+// The certificate history of a property, then its floor plans (filled in by lib/plan-dir.js)
 function _detailProperty(p) {
+  const _a = v => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const addr = [p.addr1, p.addr2, p.town, p.postcode].filter(Boolean).join(', ');
+  return _detailPropertyCerts(p)
+    + `<div style="margin-top:20px">${_detailSectionTitle('Floor plans')}<div id="dir-plans" data-a1="${_a(p.addr1)}" data-pc="${_a(p.postcode)}" data-addr="${_a(addr)}"><div style="padding:14px;background:var(--bg);border-radius:8px;font-size:13px;color:var(--muted);text-align:center">Loading floor plans…</div></div></div>`;
+}
+
+function _detailPropertyCerts(p) {
   const _e = v => (v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   if (!_dirCerts) return '<p style="color:var(--muted);font-size:13px;text-align:center;padding:20px">' + (_dirCertsFailed ? 'Certificate history could not be loaded. Check your signal, then open the Directory again.' : 'Loading certificate history…') + '</p>';
   const pc = _dn(p.postcode); const a1 = _dn(p.addr1);

@@ -14,9 +14,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script src="./assets/jspdf-2.5.1.umd.min.js"></script>
 <script src="./assets/html2canvas-1.4.1.min.js"></script>
-  <script type="module" crossorigin src="./assets/index-Dd_r2Fpw.js"></script>
+  <script type="module" crossorigin src="./assets/index-oXuDyH1h.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/supabase-7KcKRj6y.js">
-  <link rel="modulepreload" crossorigin href="./assets/cert-pat-Dc0rhIWz.js">
+  <link rel="modulepreload" crossorigin href="./assets/cert-pat-WRhS51mL.js">
   <link rel="stylesheet" crossorigin href="./assets/index-Ha6I5-CD.css">
 </head>
 <body>
@@ -840,6 +840,7 @@
         <button class="settings-tab" onclick="switchSettingsTab('el')">⚡ Emergency Lighting</button>
         <button class="settings-tab" onclick="switchSettingsTab('fire')">🔥 Fire Alarm</button>
         <button class="settings-tab" onclick="switchSettingsTab('aov')">🌀 AOV Panel</button>
+        <button class="settings-tab" onclick="switchSettingsTab('plans')">📐 Floor Plans</button>
         <button class="settings-tab" onclick="switchSettingsTab('ref')">🔢 Reference</button>
         <button class="settings-tab" onclick="switchSettingsTab('email')">Email</button>
         <button class="settings-tab" onclick="switchSettingsTab('integrations')">🔗 Integrations</button>
@@ -1340,6 +1341,36 @@
             <div class="field-group"><label>Instrument 2 — Brand <small style="font-weight:400;color:var(--muted)">(if any)</small></label><input type="text" id="s-aov-inst2-brand" placeholder="Optional"></div>
             <div class="field-group"><label>Instrument 2 — Model</label><input type="text" id="s-aov-inst2-model" placeholder="Optional"></div>
           </div>
+        </div>
+      </div>
+
+      <div class="settings-pane" id="pane-plans">
+        <div class="form-section">
+          <div class="form-section-title">📐 Floor Plans</div>
+          <div style="background:var(--accent-dim);border:1px solid var(--accent);border-radius:6px;padding:10px 14px;font-size:13px;margin-bottom:14px;color:var(--accent)">
+            <strong>Mark up a floor plan once and use it on every certificate for that property.</strong> A property can have several plans: one for each floor, area or part. Add them from the <em>Floor plans</em> box on a Fire Alarm or AOV installation certificate, from the property in the Directory, or from here. A certificate keeps the exact plan it was issued with, even if the plan is changed later.
+          </div>
+          <div class="field-grid">
+            <div class="field-group">
+              <label>Coverage circles on a new certificate</label>
+              <select id="s-plan-cov" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:13px">
+                <option value="no">Off — tick them plan by plan when wanted</option>
+                <option value="yes">On — ticked for every plan you add</option>
+              </select>
+            </div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:8px">Circles show typical maximum coverage, for information only: smoke detector 7.5 m, heat detector 5.3 m, manual call point 30 m. Each plan says so in print, and the designer must confirm them against the design standard. The size of a circle can be changed on each device in the plan editor. This setting only decides what is ticked when a plan is added to a certificate; it can be changed on every certificate.</div>
+        </div>
+        <div class="form-section">
+          <div class="form-section-title">All floor plans</div>
+          <div style="font-size:13px;margin-bottom:10px">Every plan for every property: open and mark it up, rename it, or delete it (a deleted plan goes to the Recycle Bin and can be restored there).</div>
+          <button class="btn btn-primary" onclick="planSettingsLibrary()">📐 Open all floor plans</button>
+        </div>
+        <div class="form-section">
+          <div class="form-section-title">On this device</div>
+          <div id="plan-device-info" style="font-size:13px;color:var(--muted)">Open this tab to see what is kept on this device.</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:8px">Plans are kept on the device so they open with no signal, and anything changed is sent up by itself when the signal is back. The first time the pictures of a property's plans are needed on a device, it needs a signal once.</div>
+          <button class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="planSettingsUpload()">Upload now</button>
         </div>
       </div>
 

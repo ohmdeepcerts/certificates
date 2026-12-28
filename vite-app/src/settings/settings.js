@@ -234,6 +234,7 @@ export function loadSettingsUI() {
   document.getElementById('s-aov-ref-prefix').value = getSetting('aov_ref_prefix', 'AOV');
   document.getElementById('s-aov-ref-start').value  = getSetting('aov_ref_start', '1001');
   document.getElementById('s-aov-auto-email').checked = aovAutoEmailOn();
+  document.getElementById('s-plan-cov').value = getSetting('plan_cov_default', 'no') === 'yes' ? 'yes' : 'no';
   [['logo_data', 'pr-aov-logo'], ['body_logo_data', 'pr-aov-body-logo'], ['engg_sig_data', 'pr-aov-sig']].forEach(([key, previewId]) => {
     const d = aovSetting(key);
     const el = document.getElementById(previewId);
@@ -334,6 +335,7 @@ export async function saveSettings() {
     ['aov_ref_prefix',    (document.getElementById('s-aov-ref-prefix').value || 'AOV').toUpperCase()],
     ['aov_ref_start',     document.getElementById('s-aov-ref-start').value || '1001'],
     ['aov_auto_email',    document.getElementById('s-aov-auto-email').checked ? 'on' : 'off'],
+    ['plan_cov_default',  document.getElementById('s-plan-cov').value === 'yes' ? 'yes' : 'no'],
     ['gas_co_name',       document.getElementById('s-gas-co-name').value],
     ['gas_default_engineer', document.getElementById('s-gas-engineer').value],
     ['gas_co_address',    document.getElementById('s-gas-co-address').value],
@@ -422,7 +424,12 @@ export function switchSettingsTab(tab) {
   event.target.classList.add('active');
   document.getElementById(`pane-${tab}`).classList.add('active');
   if (tab === 'ref') { updateRefPreview(); loadRefStats(); }
+  if (tab === 'plans') import('../lib/plan-settings.js').then(m => m.planSettingsShow()).catch(e => console.warn('Floor plans tab:', e));
 }
+
+// The Floor Plans tab: its code is loaded only when it is used
+window.planSettingsLibrary = () => import('../lib/plan-settings.js').then(m => m.planSettingsLibrary()).catch(e => toast('Floor plans could not be opened: ' + (e && e.message || e), 'error'));
+window.planSettingsUpload  = () => import('../lib/plan-settings.js').then(m => m.planSettingsUpload()).catch(e => toast('Upload could not start: ' + (e && e.message || e), 'error'));
 
 export function updateRefPreview() {
   const gPrefix = ((document.getElementById('s-gas-ref-prefix') || {}).value || 'OHM').toUpperCase();

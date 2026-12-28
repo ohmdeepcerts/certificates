@@ -1,5 +1,6 @@
 import { getSetting } from '../../lib/settings.js';
 import { certFontCss } from '../../lib/cert-fonts.js';
+import { planSheets } from '../../lib/plan-bridge.js';
 
 function _esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function _field(label, val) {
@@ -392,7 +393,9 @@ function _buildSchedulePdf(schedDefs, schedItems) {
   return html;
 }
 
-export function fireBuildCertHTML(r, siteHistory) {
+// opts.plans: add the floor plan pages after the certificate's own (their pictures were drawn first, see _planPrep in wizard.js);
+// opts.screen: this page is for a screen, so the landscape plan sheets are made to fit the width of a page
+export function fireBuildCertHTML(r, siteHistory, opts) {
   // FA.5 (extension or modification) and FA.6 (verification) are for non-domestic systems, so they share the BS 5839-1 parts of the
   // layout (the interfaces and defects tables, the severity key). Their own pages are built further down.
   var isExtVer = r.certType === 'FA.5' || r.certType === 'FA.6';
@@ -1660,5 +1663,8 @@ a{color:inherit;text-decoration:none}
 .ag-grp{background:#f8edcc;padding:6px 10px;font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#7a1010;border-top:1px solid #e08830}`;
 
   var fitScript = '<scr'+'ipt>(function(){function f(){document.querySelectorAll(\'.ch-cert-title\').forEach(function(el){var maxW=el.parentElement?el.parentElement.offsetWidth:0;if(!maxW)return;el.style.whiteSpace=\'nowrap\';el.style.display=\'inline-block\';var fs=12;el.style.fontSize=fs+\'px\';while(fs<42&&el.offsetWidth<maxW-2){fs+=0.25;el.style.fontSize=fs+\'px\';}if(el.offsetWidth>maxW){fs-=0.25;el.style.fontSize=fs+\'px\';}el.style.display=\'block\';});}(document.fonts?document.fonts.ready:Promise.resolve()).then(f);})()<\/scr'+'ipt>';
-  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>'+_esc(r.certType||'FA')+' Certificate — '+ref+'</title><style>'+css+'</style></head><body>'+(isExtVer ? extAll : page1+page2+domSchedPage+page3+page4+certPages+page5)+fitScript+'</body></html>';
+  // Floor plans, when the certificate has them: extra pages after the certificate's own, so the certificate's pages are the same with or without them
+  var planPages = (opts && opts.plans) ? planSheets(r, { ref: r.ref || '', date: r.testDate || issued, client: r.clientName || '', address: [r.premisesName, premAddr.join(', ')].filter(Boolean).join(', '),
+    engineer: r.engineerName || '', company: company, logo: logoData, status: (r.certType === 'FA.3' || r.certType === 'FA.5') ? 'As installed' : 'As found', system: 'fire', screen: !!opts.screen }) : '';
+  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>'+_esc(r.certType||'FA')+' Certificate — '+ref+'</title><style>'+css+'</style></head><body>'+(isExtVer ? extAll : page1+page2+domSchedPage+page3+page4+certPages+page5)+planPages+fitScript+'</body></html>';
 }

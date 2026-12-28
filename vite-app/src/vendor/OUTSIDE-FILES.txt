@@ -18,6 +18,11 @@ src/vendor/cally/   Cally 0.10.1 (MIT) with the Atomico library it is built on (
   Installed from npm (cally@0.10.1) and bundled into one file, cally.js; no other change. Licences in LICENSE.
   https://www.npmjs.com/package/cally
 
+src/vendor/pdfjs/   pdf.js 6.5.438 (pdfjs-dist, Apache 2.0), reads a PDF drawing when a floor plan is brought in
+  Installed from npm (pdfjs-dist@6.5.438); pdf.min.mjs and pdf.worker.min.mjs are the two files of its build folder, with no change.
+  Licence in LICENSE. They are loaded only when a PDF is chosen, and kept on the device with the app (about 1.7 MB, once per device).
+  https://www.npmjs.com/package/pdfjs-dist
+
 From 2026-12-15 the app also asks gov.uk once a week for the bank holidays (https://www.gov.uk/bank-holidays.json),
   only to mark them on the calendar. It has the dates up to 2029 built in (src/lib/bank-holidays.js), so it works the same with no signal.
 

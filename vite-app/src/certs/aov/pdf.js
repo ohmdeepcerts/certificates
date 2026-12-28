@@ -13,6 +13,7 @@
 // ============================================================
 import { certFontCss } from '../../lib/cert-fonts.js';
 import { aovCompany } from '../../lib/aov-settings.js';
+import { planSheets } from '../../lib/plan-bridge.js';
 import { C } from './palette.js';
 import {
   AOV_TYPES, STD_LINE, PURPOSES, EXTENT, SERVICE_CHECKS, INSTALL_CHECKS, COMM_TESTS, HAND_DOCS, INTERFACES, SEVERITIES
@@ -151,7 +152,8 @@ a{color:inherit;text-decoration:none}
 const fitScript = '<scr' + 'ipt>(function(){function f(){document.querySelectorAll(\'.ch-cert-title\').forEach(function(el){var maxW=el.parentElement?el.parentElement.offsetWidth:0;if(!maxW)return;el.style.whiteSpace=\'nowrap\';el.style.display=\'inline-block\';var fs=12;el.style.fontSize=fs+\'px\';while(fs<42&&el.offsetWidth<maxW-2){fs+=0.25;el.style.fontSize=fs+\'px\';}if(el.offsetWidth>maxW){fs-=0.25;el.style.fontSize=fs+\'px\';}el.style.display=\'block\';});}(document.fonts?document.fonts.ready:Promise.resolve()).then(f);})()<\/scr' + 'ipt>';
 
 // ── The certificate ──────────────────────────────────────────────────────
-export function aovBuildCertHTML(r) {
+// opts.plans: add the floor plan pages after the certificate's own (drawn first, see planPrep in lib/plan-bridge.js); opts.screen: this page is for a screen
+export function aovBuildCertHTML(r, opts) {
   r = r || {};
   const type = AOV_TYPES[r.certType] ? r.certType : 'AOV.2';
   const T = AOV_TYPES[type];
@@ -469,5 +471,9 @@ export function aovBuildCertHTML(r) {
   // The footers were written before the total was known
   pages = pages.replace(/Page (\d+) of \d+/g, 'Page $1 of ' + totalPages);
 
-  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>' + esc(type) + ' Certificate ' + ref + '</title><style>' + css() + '</style></head><body>' + pages + fitScript + '</body></html>';
+  // Floor plans, when the certificate has them: extra pages after the certificate's own, so its own pages are the same with or without them
+  const planPages = (opts && opts.plans) ? planSheets(r, { ref: r.ref || '', date: r.testDate || new Date().toLocaleDateString('en-GB'), client: r.clientName || '',
+    address: [r.premisesName, premLines.join(', ')].filter(has).join(', '), engineer: r.engineerName || co.engineer || '', company, logo: co.logo || '',
+    status: 'As installed', system: 'aov', palette: C, screen: !!opts.screen }) : '';
+  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>' + esc(type) + ' Certificate ' + ref + '</title><style>' + css() + '</style></head><body>' + pages + planPages + fitScript + '</body></html>';
 }

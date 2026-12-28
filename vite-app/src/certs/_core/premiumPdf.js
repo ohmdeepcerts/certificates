@@ -13,6 +13,7 @@ import cormorant600 from '../../vendor/fonts/cormorant-garamond-600.ttf?url';
 import cormorant700 from '../../vendor/fonts/cormorant-garamond-700.ttf?url';
 import { certFontCss } from '../../lib/cert-fonts.js';
 import { paginateWhenReady } from './paginate.js';
+import { appendPdfPages } from '../../lib/plan/pdfjoin.js';
 
 const FONTS = [
   ['Inter', inter400, 400], ['Inter', inter600, 600], ['Inter', inter700, 700], ['Inter', inter900, 900],
@@ -30,20 +31,41 @@ let _fontBytes = null;
 // The PDF as a Blob, or null if it could not be made here (the caller then makes the picture version)
 export async function tryPremiumPdf(source, options) {
   try {
-    return await Promise.race([
-      premiumPdf(source, options),
-      wait(30000).then(() => { throw new Error('timed out'); })
-    ]);
+    return await premiumPdf(source, options);
   } catch (e) {
     console.warn('Real-text PDF failed, making the picture version instead:', e);
     return null;
   }
 }
 
+const within = (ms, work) => Promise.race([work, wait(ms).then(() => { throw new Error('timed out'); })]);
+
 // source: a whole certificate document (string), or a function that fills an empty one
 // pages:  selector for the sheets; .cert-page documents are split into A4 pages first
 // finish: last changes to the laid-out document before it is drawn
-export async function premiumPdf(source, { title = '', subject = '', author = '', pages = '.cert-page', landscape = false, finish } = {}) {
+// Floor plan sheets (.plan-sheet), when the document has them, are not made with the certificate's pages: the engine loses a
+// pixel or so on every page whose height is not exactly its own, and the words of the later pages then slip down. The
+// certificate is made as it always was, each plan sheet is made on its own, and the pages are joined (lib/plan/pdfjoin.js).
+export async function premiumPdf(source, options = {}) {
+  const made = await within(30000, _makePdf(source, options));
+  if (!made) return null;
+  let bytes = made.bytes;
+  if (made.plans.length) {
+    const more = [];
+    for (const [at, sheet] of made.plans.entries()) {
+      const html = '<!doctype html><html><head><meta charset="utf-8"><style id="plan-css">' + made.planCss + '</style></head><body>' + sheet.html + '</body></html>';
+      let one;
+      try { one = await within(30000, _makePdf(html, { ...options, finish: undefined, pages: '.plan-sheet', landscape: sheet.landscape })); }
+      catch (e) { throw new Error(e.message + ' (floor plan page ' + (at + 1) + ' of ' + made.plans.length + ')'); }
+      if (!one) return null;
+      more.push(one.bytes);
+    }
+    bytes = appendPdfPages(bytes, more);
+  }
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+
+async function _makePdf(source, { title = '', subject = '', author = '', pages = '.cert-page', landscape = false, finish } = {}) {
   const size = landscape ? SIZE.landscape : SIZE.portrait;
   // The service worker goes to sleep after half a minute, and requests from a hidden frame do not wake it:
   // with no signal the frame's fonts and engine then fail. A request from the app's own page wakes it.
@@ -61,6 +83,18 @@ export async function premiumPdf(source, { title = '', subject = '', author = ''
     doc.body.style.width = size.w + 'px';
 
     const sheets = () => Array.from(doc.querySelectorAll(pages));
+    // The plan sheets come out of the certificate's own document, so it is laid out exactly as one without plans is
+    const plans = [];
+    let planCss = '';
+    if (pages !== '.plan-sheet') {
+      doc.getElementById('plan-screen-css')?.remove();   // the on-screen scaling of the sheets is not for the PDF
+      planCss = doc.getElementById('plan-css')?.textContent || '';
+      doc.getElementById('plan-css')?.remove();
+      Array.from(doc.querySelectorAll('.plan-sheet')).forEach(sheet => {
+        plans.push({ html: sheet.outerHTML, landscape: sheet.dataset.orient === 'l' });
+        sheet.remove();
+      });
+    }
     if (!sheets().length) throw new Error('no pages');
     if (sheets().some(p => UNDRAWABLE.test(p.textContent))) return null;
     // before the page split, so that lines are measured in the fonts they will be drawn in
@@ -71,9 +105,11 @@ export async function premiumPdf(source, { title = '', subject = '', author = ''
     _browserText(doc);   // after the split, which finds text as written ("Page 2 of 5")
     if (finish) finish(doc);
     _oneSheetEach(doc, sheets(), size);
+    if (pages === '.plan-sheet') _planWords(sheets());
     // nothing may fall off a sheet or depend on shrinking: the picture version handles those
-    const bad = sheets().findIndex(p => p.querySelector('[style*="zoom:"]') || _cutOff(p));
-    if (bad >= 0) throw new Error('sheet ' + (bad + 1) + ' would be cut off');
+    let why = '';
+    const bad = sheets().findIndex(p => { why = p.querySelector('[style*="zoom:"]') ? 'it depends on shrinking' : _cutOff(p); return !!why; });
+    if (bad >= 0) throw new Error('sheet ' + (bad + 1) + ' would be cut off (' + why + ')');
 
     await new Promise((done, fail) => {
       const s = doc.createElement('script');
@@ -91,7 +127,7 @@ export async function premiumPdf(source, { title = '', subject = '', author = ''
       backgroundColor: '#ffffff', pageConfig: { header: blank, footer: blank }, fontConfig,
       pdfA: '2b', lang: 'en-GB', metadata: { title, subject, author, creator: 'OHM Certificates' }
     });
-    return new Blob([bytes], { type: 'application/pdf' });
+    return { bytes, plans, planCss };
   } finally {
     frame.remove();
   }
@@ -216,18 +252,18 @@ function _browserText(doc) {
   });
 }
 
-// True when text or a picture runs past the right or bottom edge of its sheet
+// What runs past the right or bottom edge of its sheet ('' when nothing does): the first picture or piece of text, in words for the log
 function _cutOff(sheet) {
   const box = sheet.getBoundingClientRect(), doc = sheet.ownerDocument, range = doc.createRange();
   const past = r => r.width > 0 && r.height > 0 && (r.bottom > box.bottom + 1.5 || r.right > box.right + 1.5);
-  if (Array.from(sheet.querySelectorAll('img')).some(img => past(img.getBoundingClientRect()))) return true;
+  if (Array.from(sheet.querySelectorAll('img')).some(img => past(img.getBoundingClientRect()))) return 'a picture';
   const walker = doc.createTreeWalker(sheet, 4 /* text nodes */);
   while (walker.nextNode()) {
     if (!walker.currentNode.nodeValue.trim()) continue;
     range.selectNodeContents(walker.currentNode);
-    if (Array.from(range.getClientRects()).some(past)) return true;
+    if (Array.from(range.getClientRects()).some(past)) return 'the words \u201c' + walker.currentNode.nodeValue.trim().slice(0, 40) + '\u201d';
   }
-  return false;
+  return '';
 }
 
 function _oneSheetEach(doc, sheets, size) {
@@ -237,4 +273,14 @@ function _oneSheetEach(doc, sheets, size) {
     Object.assign(sheet.style, { margin: '0', boxShadow: 'none', width: size.w + 'px', height: size.h + 'px', minHeight: size.h + 'px', maxHeight: size.h + 'px' });
     sheet.style.breakAfter = i < sheets.length - 1 ? 'page' : 'auto';
   });
+}
+
+// The engine sets a line of text about a twelfth of its size higher than the browser lays it out. The words over a plan picture
+// (names in pills, numbers in badges) are moved down by that much, so that they sit in the middle of their pills again.
+const WORD_DROP = 0.08;
+function _planWords(sheets) {
+  sheets.forEach(sheet => sheet.querySelectorAll('.pl-frame > span').forEach(span => {
+    const px = parseFloat(sheet.ownerDocument.defaultView.getComputedStyle(span).fontSize) || 0;
+    span.style.top = (parseFloat(span.style.top) + WORD_DROP * px).toFixed(2) + 'px';
+  }));
 }

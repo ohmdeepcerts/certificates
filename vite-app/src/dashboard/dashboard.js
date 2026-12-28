@@ -33,17 +33,22 @@ export async function loadRecycleBin() {
       gone(sb.from('gas_certs').select('id,ref_number,status,cert_date,install_address,deleted_at,deleted_by')),
       gone(sb.from('el_certs').select('id,ref_number,premises_name,test_date,deleted_at,deleted_by,created_at')),
       gone(sb.from('fire_certs').select('id,ref_number,premises_address,cert_type,outcome,test_date,deleted_at,deleted_by')),
-      gone(sb.from('aov_certs').select('id,ref_number,premises_address,cert_type,outcome,test_date,deleted_at,deleted_by'))
+      gone(sb.from('aov_certs').select('id,ref_number,premises_address,cert_type,outcome,test_date,deleted_at,deleted_by')),
+      gone(sb.from('plans').select('id,title,address,deleted_at,deleted_by'))
     ]);
     // Say so when a list could not be read, rather than showing a bin that looks emptier than it is
-    const failed = results.map((r, n) => r.error ? ['PAT', 'Gas', 'EL', 'Fire alarm', 'AOV'][n] + ' (' + r.error.message + ')' : null).filter(Boolean);
-    const [{ data: pats }, { data: gases }, { data: els }, { data: fires }, { data: aovs }] = results;
+    // (a database with no floor plan tables yet simply has no floor plans in the bin)
+    const noPlanTable = e => /does not exist|schema cache|PGRST205|42P01/.test((e.code || '') + ' ' + (e.message || ''));
+    const failed = results.map((r, n) => r.error && !(n === 5 && noPlanTable(r.error)) ? ['PAT', 'Gas', 'EL', 'Fire alarm', 'AOV', 'Floor plans'][n] + ' (' + r.error.message + ')' : null).filter(Boolean);
+    const [{ data: pats }, { data: gases }, { data: els }, { data: fires }, { data: aovs }, { data: planBin }] = results;
     const items = [
       ...(pats || []).map(r => ({ tbl: 'pat_reports', type: 'PAT', id: r.id, label: r.ref_number || '(no number)', sub: [firstLine(r.property_address), when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
       ...(gases || []).map(r => ({ tbl: 'gas_certs', type: 'Gas CP12', id: r.id, label: r.ref_number || firstLine(r.install_address).slice(0, 40) || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? firstLine(r.install_address) : '', when(r.cert_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
       ...(els || []).map(r => ({ tbl: 'el_certs', type: 'EL', id: r.id, label: r.ref_number || r.premises_name || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? r.premises_name : '', when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
       ...(fires || []).map(r => ({ tbl: 'fire_certs', type: 'Fire Alarm', id: r.id, label: r.ref_number || firstLine(r.premises_address).slice(0, 40) || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? firstLine(r.premises_address) : '', when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
-      ...(aovs || []).map(r => ({ tbl: 'aov_certs', type: 'AOV', id: r.id, label: r.ref_number || firstLine(r.premises_address).slice(0, 40) || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? firstLine(r.premises_address) : '', when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by }))
+      ...(aovs || []).map(r => ({ tbl: 'aov_certs', type: 'AOV', id: r.id, label: r.ref_number || firstLine(r.premises_address).slice(0, 40) || r.id.slice(-6).toUpperCase(), sub: [r.ref_number ? firstLine(r.premises_address) : '', when(r.test_date)].filter(Boolean).join(' · '), deleted_at: r.deleted_at, deleted_by: r.deleted_by })),
+      // A floor plan stays in the database for good, so the certificates made with it can always be reprinted
+      ...(planBin || []).map(r => ({ tbl: 'plans', type: 'Floor plan', id: r.id, label: r.title || 'Floor plan', sub: r.address || '', deleted_at: r.deleted_at, deleted_by: r.deleted_by }))
     ].sort((a, b) => new Date(b.deleted_at) - new Date(a.deleted_at));
     _binItems = items;
 
@@ -60,7 +65,8 @@ export async function loadRecycleBin() {
       : '';
     if (!items.length) { el.innerHTML = warning || '<div class="empty-state"><div class="empty-icon">🗑️</div><p>Recycle Bin is empty</p></div>'; return; }
 
-    const purgeAllBtn = failed.length ? '' : `<button class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border-color:#fca5a5;margin-bottom:14px" onclick="recycleBinPurgeAll()"><i class="fa-solid fa-trash" style="margin-right:6px"></i>Delete All (${items.length})</button>`;
+    const purgeable = items.filter(i => i.tbl !== 'plans').length;
+    const purgeAllBtn = failed.length || !purgeable ? '' : `<button class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border-color:#fca5a5;margin-bottom:14px" onclick="recycleBinPurgeAll()"><i class="fa-solid fa-trash" style="margin-right:6px"></i>Delete All (${purgeable})</button>`;
 
     el.innerHTML = warning + `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
         <div style="font-size:13px;color:var(--muted)">${items.length} deleted item${items.length === 1 ? '' : 's'}</div>
@@ -69,7 +75,7 @@ export async function loadRecycleBin() {
       + items.map(i => {
         const deletedBy = i.deleted_by ? (nameMap[i.deleted_by] || 'Unknown') : 'Unknown';
         const deletedDate = new Date(i.deleted_at).toLocaleDateString('en-GB');
-        const typeColor = i.type === 'PAT' ? '#1d4ed8' : i.type === 'Gas CP12' ? '#b45309' : i.type === 'EL' ? '#15803d' : '#7c3aed';
+        const typeColor = i.type === 'PAT' ? '#1d4ed8' : i.type === 'Gas CP12' ? '#b45309' : i.type === 'EL' ? '#15803d' : i.type === 'Floor plan' ? '#0e7490' : '#7c3aed';
         return `<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:8px;background:var(--surface)">
           <div style="flex:1;min-width:0">
             <div style="font-weight:600;font-size:13px">${esc(i.label)} <span style="font-size:11px;background:${typeColor}1a;color:${typeColor};padding:2px 7px;border-radius:999px;margin-left:4px;font-weight:600">${i.type}</span></div>
@@ -77,7 +83,7 @@ export async function loadRecycleBin() {
             <div style="font-size:11px;color:var(--muted);margin-top:2px">Deleted ${deletedDate} by <strong>${esc(deletedBy)}</strong></div>
           </div>
           <button class="btn btn-secondary btn-sm" onclick="recycleBinRestore('${i.tbl}','${i.id}')">↩ Restore</button>
-          <button class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border-color:#fca5a5" onclick="recycleBinPurge('${i.tbl}','${i.id}')">🗑 Delete</button>
+          ${i.tbl === 'plans' ? '' : `<button class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border-color:#fca5a5" onclick="recycleBinPurge('${i.tbl}','${i.id}')">🗑 Delete</button>`}
         </div>`;
       }).join('');
   } catch (e) { el.innerHTML = '<div class="empty-state"><p>Error: ' + esc(e.message) + '</p></div>'; }
@@ -99,7 +105,7 @@ export function recycleBinPurge(tbl, id) {
 }
 
 export function recycleBinPurgeAll() {
-  const shown = _binItems.slice();   // the items on screen; never anything hidden from the list
+  const shown = _binItems.filter(i => i.tbl !== 'plans');   // the items on screen (floor plans are never deleted for good); never anything hidden from the list
   confirm2('Delete All', `Permanently delete the ${shown.length} item${shown.length === 1 ? '' : 's'} listed here? This cannot be undone.`, async () => {
     const errs = [];
     for (const tbl of ['pat_reports', 'gas_certs', 'el_certs', 'fire_certs', 'aov_certs']) {

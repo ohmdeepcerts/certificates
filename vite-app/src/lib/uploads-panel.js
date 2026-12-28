@@ -7,10 +7,14 @@ import { state } from './state.js';
 import { esc } from './utils.js';
 import { savedWhen } from './saved-copy.js';
 
-const KINDS = { pat_upsert: 'PAT', gas_upsert: 'Gas CP12', el_upsert: 'Emergency Lighting', fire_upsert: 'Fire Alarm', aov_upsert: 'AOV / Smoke Control' };
+const KINDS = { pat_upsert: 'PAT', gas_upsert: 'Gas CP12', el_upsert: 'Emergency Lighting', fire_upsert: 'Fire Alarm', aov_upsert: 'AOV / Smoke Control',
+  plan_upsert: 'Floor plan', planrev_upsert: 'Floor plan', planimg_upsert: 'Floor plan' };
 
 function _address(item) {
   const f = item.form || {}, d = f.data || {};
+  if (item.type === 'plan_upsert') return [f.title, f.address].filter(Boolean).join(' · ') || 'Floor plan';
+  if (item.type === 'planrev_upsert') return 'Drawing, revision ' + f.rev + (f.status === 'issued' ? ' (issued)' : '');
+  if (item.type === 'planimg_upsert') return 'Picture of the drawing';
   const parts = item.type === 'pat_upsert' ? [f.property_address]
     : item.type === 'gas_upsert' ? [f.install_address, (f.install_address || '').includes(f.install_postcode) ? '' : f.install_postcode]
     : [d.premisesName, d.premAddr1, d.premAddr2, d.premAddr3, d.premPostcode];
@@ -18,6 +22,7 @@ function _address(item) {
 }
 
 function _what(item) {
+  if (/^plan/.test(item.type)) return 'saved on this device';
   const isNew = !item.supabaseId || !!item.newId;   // saved with no signal as a new certificate
   const issue = item.type === 'pat_upsert' && (item.status === 'completed' || item.form?.status === 'completed');
   if (!isNew) return 'change to a saved certificate';

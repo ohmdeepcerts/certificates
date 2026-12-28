@@ -33,6 +33,9 @@ const KEPT = [
   'aov_liability_statement', 'aov_inst1_brand', 'aov_inst1_model', 'aov_inst2_brand', 'aov_inst2_model',
   'aov_client_email_default', 'aov_auto_email',
 
+  // Floor plans: whether coverage circles are ticked on a new certificate
+  'plan_cov_default',
+
   // Logos and signatures last: they are large
   'pat_logo_data', 'pat_logo2_data', 'pat_logo3_data', 'pat_sig_data',
   'gas_logo_data', 'gas_engg_sig_data',
