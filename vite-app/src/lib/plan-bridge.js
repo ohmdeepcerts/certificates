@@ -15,6 +15,10 @@ let _impl = null;
 
 export const hasPlans = rec => !!(rec && Array.isArray(rec.plans) && rec.plans.length);
 
+// FA.4, FA.5 and FA.6 list only the devices that were tested or worked on, not every device of the system. On those, a device is placed on a plan
+// without a number unless the engineer taps its row in the list (see plan/editor.js). Every other certificate numbers its plans from its list.
+export const isPartialList = rec => !!rec && (rec.certType === 'FA.4' || rec.certType === 'FA.5' || rec.certType === 'FA.6');
+
 // Loads and draws the plans of a certificate. Throws a PlanLoadError (with words to show) if one cannot be had.
 export async function preparePlans(rec, system) {
   if (!hasPlans(rec)) return;

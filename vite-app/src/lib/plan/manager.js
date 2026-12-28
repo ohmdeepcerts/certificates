@@ -12,6 +12,7 @@ import { importDialog, docFromImport } from './import.js';
 import { askTextIn, confirmIn, noticeIn } from './ui.js';
 import { openEditor } from './editor.js';
 import { scheduleOf, PRESETS } from './index.js';
+import { isPartialList } from '../plan-bridge.js';
 
 export async function openPlanManager(opts = {}) {
   addEditorCss();
@@ -82,7 +83,7 @@ export async function openPlanManager(opts = {}) {
   async function ctxFor(pid) {
     const otherDocs = [];
     for (const a of attached) if (a.pid !== pid) { try { const r = await getRevision(a.rid); if (r) otherDocs.push(cleanDoc(r.doc)); } catch (_) { /* not on this device */ } }
-    return { system, schedule: rec ? scheduleOf(rec, system) : [], otherDocs, subtitle: address || addr1 };
+    return { system, schedule: rec ? scheduleOf(rec, system) : [], partial: isPartialList(rec), otherDocs, subtitle: address || addr1 };
   }
 
   async function edit(plan) {

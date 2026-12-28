@@ -474,6 +474,6 @@ export function aovBuildCertHTML(r, opts) {
   // Floor plans, when the certificate has them: extra pages after the certificate's own, so its own pages are the same with or without them
   const planPages = (opts && opts.plans) ? planSheets(r, { ref: r.ref || '', date: r.testDate || new Date().toLocaleDateString('en-GB'), client: r.clientName || '',
     address: [r.premisesName, premLines.join(', ')].filter(has).join(', '), engineer: r.engineerName || co.engineer || '', company, logo: co.logo || '',
-    status: 'As installed', system: 'aov', palette: C, screen: !!opts.screen }) : '';
+    status: isInstall ? 'As installed' : 'As found', system: 'aov', palette: C, screen: !!opts.screen }) : '';
   return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>' + esc(type) + ' Certificate ' + ref + '</title><style>' + css() + '</style></head><body>' + pages + planPages + fitScript + '</body></html>';
 }

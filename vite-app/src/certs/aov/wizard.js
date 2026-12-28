@@ -374,7 +374,7 @@ function stepVents() {
   const pass = v.filter(x => x.result === 'PASS').length, fail = v.filter(x => x.result === 'FAIL').length, adv = v.filter(x => x.result === 'ADVISORY').length;
   h += '<div style="font-size:12px;color:var(--muted);margin-bottom:10px">' + v.length + ' vent' + (v.length === 1 ? '' : 's') + ' · <span style="color:#16a34a">' + pass + ' passed</span> · <span style="color:#d97706">' + adv + ' advisory</span> · <span style="color:#dc2626">' + fail + ' failed</span></div>';
   h += fld('Notes on the vents', 'ventNotes', { opt: true, area: true, ph: 'e.g. Vents on level 5 were not accessible; tested from the stair-head' });
-  if (inst) h += plansCardHtml(W, 'aov');
+  h += plansCardHtml(W, 'aov');
   if (inst) {
     h += sub('Equipment installed') + '<datalist id="aov-eq-types">' + EQUIPMENT_TYPES.map(t => '<option value="' + esc(t) + '">').join('') + '</datalist>';
     h += W.equipment.map(equipCard).join('');
@@ -545,7 +545,7 @@ function stepReview() {
     + cell('Type', esc(T.label || W.certType)) + cell('Date', esc(W.testDate)) + cell('Premises', esc(addr)) + cell('Client', esc(W.clientName))
     + cell('Vents', v.length + ' (' + v.filter(x => x.result === 'PASS').length + ' passed, ' + v.filter(x => x.result === 'FAIL').length + ' failed)') + cell('Result', esc(W.outcome))
     + cell('Engineer', esc(W.engineerName)) + cell(W.certType === 'AOV.1' ? 'First service due' : W.certType === 'AOV.3' ? 'Next inspection due' : 'Next service due', esc(W.nextServiceDate))
-    + (isInstall() && hasPlans(W) ? '<div style="grid-column:1/-1"><span style="color:var(--muted);font-size:12px">Floor plans</span><br>' + plansSummaryHtml(W, 'aov') + '</div>' : '') + '</div></div>';
+    + (hasPlans(W) ? '<div style="grid-column:1/-1"><span style="color:var(--muted);font-size:12px">Floor plans</span><br>' + plansSummaryHtml(W, 'aov') + '</div>' : '') + '</div></div>';
   if (!W._editId) {
     const to = (W.clientEmail || '').trim() || getSetting('email_fallback', '');
     if (!aovAutoEmailOn()) h += note('Automatic email is switched off for AOV certificates (Settings → AOV Panel). Use the Email button after issuing.', 'info');
@@ -583,7 +583,7 @@ export function aovRenderStep() {
   }
   html += STEP_FN[s]();
   el.innerHTML = html;
-  if (s === 5 && isInstall()) plansStatus(W, 'aov');
+  if (s === 5) plansStatus(W, 'aov');
   if (s !== _lastStep) el.scrollTop = 0;
   _lastStep = s;
   aovUpdateSubtitle();
@@ -968,7 +968,7 @@ export async function aovSave() {
   const clean = rec => { delete rec._editId; delete rec.step; delete rec._moveToNew; delete rec._savedDraft; delete rec._missingAck; delete rec._prevAddrChecked; return rec; };
 
   // Floor plans: a marker that is not in the vent list stops the certificate, other mismatches are asked about, and the plan revisions are frozen
-  if (isInstall() && hasPlans(W)) {
+  if (hasPlans(W)) {
     try {
       const pi = await planIssues(W, 'aov');
       if (pi.block) { toast(pi.block + ': go back to the Vents step', 'error'); W.step = 5; aovRenderStep(); return; }

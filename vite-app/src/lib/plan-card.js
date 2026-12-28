@@ -1,5 +1,5 @@
 // ============================================================
-//  plan-card.js: the "Floor plans" card on the Devices step of a certificate (Fire FA.3 and FA.5, AOV installation).
+//  plan-card.js: the "Floor plans" card on the Devices step of a certificate (Fire FA.3, FA.4, FA.5 and FA.6, and the three AOV certificates).
 //
 //  Small and always loaded. The plans themselves are only loaded when someone uses them (see plan-bridge.js).
 //  A certificate keeps small references to its plans in rec.plans (see plan/index.js); the card edits that list.
@@ -7,7 +7,7 @@
 // ============================================================
 import { esc, toast } from './utils.js';
 import { getSetting } from './settings.js';
-import { hasPlans, openPlanManager, planIssues } from './plan-bridge.js';
+import { hasPlans, isPartialList, openPlanManager, planIssues } from './plan-bridge.js';
 
 const OPTS = [['sheet', 'Plan sheet'], ['zone', 'Zone plan'], ['cov', 'Coverage circles']];
 const isOn = (a, key) => key === 'sheet' ? a.sheet !== false : !!a[key];
@@ -25,6 +25,7 @@ export function plansCardHtml(rec, prefix) {
     h += '<button type="button" class="btn-sm" onclick="' + prefix + 'PlansRemove(' + i + ')"><i class="fa-solid fa-xmark"></i> Take off this certificate</button></div>';
   });
   if (list.length) h += '<div id="plan-status" style="margin:2px 0 10px"></div>';
+  if (isPartialList(rec)) h += '<div style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:10px">Devices on the plan that are not in the list above can be marked without a number: only numbered devices are checked against the list.</div>';
   h += '<button type="button" class="btn-sm" onclick="' + prefix + 'PlansOpen()"><i class="fa-solid fa-draw-polygon"></i> ' + (list.length ? 'Add, choose or mark up plans' : 'Add or choose a floor plan') + '</button>';
   return h + '</div>';
 }

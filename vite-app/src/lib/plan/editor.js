@@ -8,6 +8,7 @@
 //    rev: the draft revision to change (store.draftFor makes one when the newest is frozen)
 //    ctx: { system: 'fire' | 'aov' | null, schedule: [{ no, type, location, zone, skip }], otherDocs: [sheet, ...], subtitle }
 //         schedule is the certificate's device list: marker n on the plan is row n of the list.
+//         partial: the list holds only some of the devices (FA.4, FA.5, FA.6), so a device is numbered only when its row is tapped or a number is typed.
 // ============================================================
 import {
   C, CABLES, SYMBOLS, SYMBOL_GROUPS, LAYERS, ALL_LAYERS, COVERAGE, SCALES, FS, cleanDoc, copyDoc, copyObj, frameOf, uid, round, clamp, dist,
@@ -122,6 +123,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   const schedule = () => (S.ctx.schedule || []);
   function usedNumbers() { const u = new Set(); [S.doc, ...(S.ctx.otherDocs || [])].forEach(d => numbersIn(d).forEach(n => u.add(n))); return u; }
   function nextFree() {
+    if (S.ctx.partial) return null;   // the list holds only some of the devices, so a new device is not given the number of a row it may not be
     const u = usedNumbers(), rows = schedule(), open = rows.find(r => !r.skip && !u.has(r.no));
     if (open) return open.no;
     let n = rows.length ? rows.length + 1 : 1;
@@ -299,7 +301,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     const t = S.tool, d = S.draft;
     let h = '';
     if (t === 'select') h = S.sel ? 'Drag to move. Use the handles to reshape or turn it.' : 'Tap a mark to change it. Drag the background to move around. Pinch to zoom.';
-    else if (t === 'device') { const a = S.armed; h = `Tap the plan to place: ${SYMBOLS[a.k].label}${SYMBOLS[a.k].numbered ? ' no. ' + (a.num != null ? a.num : nextFree()) : ''}`; }
+    else if (t === 'device') { const a = S.armed, n = a.num != null ? a.num : nextFree(); h = `Tap the plan to place: ${SYMBOLS[a.k].label}${SYMBOLS[a.k].numbered ? (n != null ? ' no. ' + n : ' (no number)') : ''}`; }
     else if (t === 'cable') h = d ? 'Tap to add points. Press Finish when the run ends.' : 'Tap where the cable starts.';
     else if (t === 'zone') h = d ? 'Tap the corners of the zone. Tap the first dot or press Close shape to finish.' : 'Tap the first corner of the zone.';
     else if (t === 'outline') h = 'Tap the corners of the building. Coverage circles are cut off at this line.';
@@ -343,7 +345,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     const k = S.armed.k, def = SYMBOLS[k];
     const o = { id: uid(), t: 'sym', k, x: p[0], y: p[1], rot: 0, sz: 1 };
     if (def.sized) { o.w = 6; o.h = 4; }
-    if (def.numbered) o.num = S.armed.num != null && !usedNumbers().has(S.armed.num) ? S.armed.num : nextFree();
+    if (def.numbered) { const n = S.armed.num != null && !usedNumbers().has(S.armed.num) ? S.armed.num : nextFree(); if (n != null) o.num = n; }
     if (def.cov && k !== 'mcp') o.cov = true;
     const lay = layerOf(o);
     if (lay in S.layers && !S.layers[lay]) S.layers[lay] = true;   // a mark must never land on a hidden layer
@@ -581,7 +583,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     let h = `<h3>Place a device</h3>`;
     if (schedule().length) h += `<p>Tap a row to place that device. The number and kind come from the list.</p>${scheduleHtml(true)}`;
     h += SYMBOL_GROUPS.map(g => `<h3>${esc(g.label)}</h3><div class="pe-pal">${g.keys.filter(k => relevant(k)).map(k => `<button class="pe-sym${S.armed.k === k ? ' on' : ''}" data-act="sym" data-v="${k}">${symIcon(k)}<span>${esc(SYMBOLS[k].label.replace(/ \(.*\)/, ''))}</span></button>`).join('')}</div>`).join('');
-    if (SYMBOLS[S.armed.k].numbered) h += `<div class="pe-row"><label>Next number</label><input class="pe-in" type="number" min="1" max="9999" data-f="armnum" value="${S.armed.num != null ? S.armed.num : nextFree()}"></div>`;
+    if (SYMBOLS[S.armed.k].numbered) h += `<div class="pe-row"><label>Next number</label><input class="pe-in" type="number" min="1" max="9999" data-f="armnum" placeholder="none" value="${S.armed.num != null ? S.armed.num : (nextFree() || '')}"></div>`;
     return h;
   }
   const relevant = () => true;   // every symbol stays in the palette, whichever layers are switched on

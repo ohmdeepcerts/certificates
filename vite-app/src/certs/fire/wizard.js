@@ -1533,8 +1533,8 @@ function _extOutcomeStep() {
 function _isV2() { return _w.certType === 'FA.3' && Number(_w.formV) >= 2; }   // the second and third templates of FA.3 share the four-certificate layout
 function _isV4() { return Number(_w.formV) >= 4; }   // the fourth template (FA.3 only)
 function _isV3() { return Number(_w.formV) >= 3; }                               // the third template, all four types
-// The floor plans card is on the newest template of FA.3 and FA.5 only: an older certificate keeps the layout it was issued with
-function _plansOn() { return (_w.certType === 'FA.3' && Number(_w.formV) >= 4) || (_w.certType === 'FA.5' && Number(_w.formV) >= 3); }
+// The floor plans card is on the newest template of FA.3 (the fourth) and of FA.4, FA.5 and FA.6 (the third) only: an older certificate keeps the layout it was issued with
+function _plansOn() { return (_w.certType === 'FA.3' && Number(_w.formV) >= 4) || ((_w.certType === 'FA.4' || _w.certType === 'FA.5' || _w.certType === 'FA.6') && Number(_w.formV) >= 3); }
 
 // The checklist asked on the Schedule step: the commissioning list for a new system, the servicing list otherwise (each with the 2025 checks on the third template)
 function _comSchedDefs() {
