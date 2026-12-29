@@ -5,7 +5,7 @@
 // ============================================================
 import { buildScene, makeView } from './scene.js';
 import { sceneToCanvas } from './draw-canvas.js';
-import { bgSize, boundsOf, frameOf, isPanel, ALL_LAYERS, round, MM_PX } from './model.js';
+import { bgSize, boundsOf, frameOf, isPanel, isWall, ALL_LAYERS, round, MM_PX } from './model.js';
 
 export const loadImage = src => new Promise((done, fail) => {
   const img = new Image();
@@ -73,7 +73,7 @@ export function zoneView(doc, frame, margin = 3) {
 
 // The sheet for the zone plan: the zones, the walls under them and where the panel is; no devices
 export function zoneDoc(doc) {
-  const keep = o => o.t === 'zone' || o.t === 'outline' || o.t === 'north' || isPanel(o);
+  const keep = o => o.t === 'zone' || o.t === 'outline' || o.t === 'north' || isPanel(o) || isWall(o);   // (the walls drawn with the Walls and Room tools come too, so the rooms can be read)
   return Object.assign({}, doc, { objs: doc.objs.filter(keep) });
 }
 

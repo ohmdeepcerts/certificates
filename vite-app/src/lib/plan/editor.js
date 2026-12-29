@@ -12,7 +12,7 @@
 // ============================================================
 import {
   C, CABLES, SYMBOLS, SYMBOL_GROUPS, LAYERS, ALL_LAYERS, COVERAGE, SCALES, FS, cleanDoc, copyDoc, copyObj, frameOf, uid, round, clamp, dist,
-  isVisible, layerOf, mmPerM, scaleFromLine, scaleFromRatio, scaleText, fitBox, bgSize, orientFor, isNumbered, numbersIn, guessKind, esc, moveObj,
+  isVisible, isWall, isClosedWall, layerOf, mmPerM, scaleFromLine, scaleFromRatio, scaleText, fitBox, bgSize, orientFor, isNumbered, numbersIn, guessKind, esc, moveObj,
 } from './model.js';
 import { buildScene, textWidth } from './scene.js';
 import { sceneToSvg } from './draw-svg.js';
@@ -23,9 +23,12 @@ import { loadImage, prepareBg, zoneSceneArgs, ZONE_FRAME_MM } from './render.js'
 import { addEditorCss } from './editor-css.js';
 
 const GRID = 0.5;                 // mm on the sheet
+const svgIc = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">${d}</svg>`;
+// The tools in the order they are needed when a plan is drawn from nothing: walls first, then the devices, the cables and the rest
 const TOOLS = [
-  ['select', '\u2196', 'Select'], ['device', '\u25c9', 'Devices'], ['cable', '\u3030', 'Cables'], ['zone', '\u25a6', 'Zones'], ['outline', '\u2b1a', 'Outline'],
-  ['text', 'Aa', 'Words'], ['dim', '\u2194', 'Measure'], ['pen', '\u270e', 'Pencil'], ['north', '\u21e7', 'North'], ['scale', '\u2696', 'Scale'], ['drawing', '\u25a3', 'Drawing'],
+  ['select', '\u2196', 'Select'], ['wall', svgIc('<path d="M4 20V5h10v7h6"/>'), 'Walls'], ['room', svgIc('<rect x="4" y="6" width="16" height="12"/>'), 'Room'],
+  ['device', '\u25c9', 'Devices'], ['cable', '\u3030', 'Cables'], ['zone', '\u25a6', 'Zones'], ['text', 'Aa', 'Words'], ['dim', '\u2194', 'Measure'],
+  ['pen', '\u270e', 'Pencil'], ['north', '\u21e7', 'North'], ['scale', '\u2696', 'Scale'], ['outline', '\u2b1a', 'Coverage limit'], ['drawing', '\u25a3', 'Drawing'],
 ];
 const DIR_ORDER = ['nw', 'n', 'ne', 'w', '', 'e', 'sw', 's', 'se'];
 const DIR_ARROW = { nw: '\u2196', n: '\u2191', ne: '\u2197', w: '\u2190', e: '\u2192', sw: '\u2199', s: '\u2193', se: '\u2198' };
@@ -48,7 +51,10 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     cable: ctx.system === 'aov' ? 'aov' : 'std', ortho: false, zoneNo: 1, zoneName: '', textStyle: 'label', textSize: 1,
     layers: { ...ALL_LAYERS }, cov: 'off', zoneFill: true, snapTo: true, grid: true, view: null, hist: [], hi: 0, dirty: false, timer: null, saving: Promise.resolve(),
     bgUrl: '', srcImg: null, pointers: new Map(), g: null, pinch: null, cursor: null, scaleDraft: null, dimDraft: null, changed: false, trashed: false, menu: false,
+    wallW: 0.9, wallOrtho: true, touch: false, panelOpen: window.innerWidth > 820, scaleAsked: false, space: false, panMoved: false, guides: [],
   };
+  if (!S.doc.objs.length) S.tool = S.doc.bg ? 'device' : 'wall';   // an empty plan starts with the tool that is needed first
+  if (S.tool === 'device') S.panelOpen = true;                     // the kinds of device are in the panel
   S.hist = [JSON.stringify(S.doc)];
 
   // ── The page ──────────────────────────────────────────────────────────────
@@ -75,18 +81,20 @@ export async function openEditor({ plan, rev, ctx = {} }) {
           <g data-role="hit"></g>
           <g data-role="ui" pointer-events="none"></g>
         </svg>
-        <div class="pe-zoom"><button class="pe-btn" data-act="zin" aria-label="Zoom in">+</button><button class="pe-btn" data-act="zout" aria-label="Zoom out">\u2212</button><button class="pe-btn small" data-act="fit" aria-label="Fit to the screen">Fit</button></div>
+        <div class="pe-zoom"><button class="pe-btn" data-act="zin" aria-label="Zoom in">+</button><button class="pe-btn" data-act="zout" aria-label="Zoom out">\u2212</button><button class="pe-btn small" data-act="fit" aria-label="Fit to the screen">Fit</button><button class="pe-btn small" data-act="panel" aria-label="Show or hide the options" aria-pressed="true" data-role="panelbtn">Options</button></div>
         <div class="pe-hint" data-role="hint"></div>
+        <div class="pe-draftbar" data-role="draftbar" hidden></div>
       </div>
       <div class="pe-panel" data-role="panel"></div>
     </div>`;
   document.body.appendChild(root);
   const $ = r => root.querySelector(`[data-role="${r}"]`);
-  const el = { svg: $('svg'), page: $('page'), bg: $('bg'), marks: $('marks'), hit: $('hit'), ui: $('ui'), panel: $('panel'), hint: $('hint'), tools: $('tools'), stage: $('stage'), save: $('save'), title: $('title'), sub: $('sub') };
+  const el = { svg: $('svg'), page: $('page'), bg: $('bg'), marks: $('marks'), hit: $('hit'), ui: $('ui'), panel: $('panel'), hint: $('hint'), tools: $('tools'), stage: $('stage'), draftbar: $('draftbar'), panelbtn: $('panelbtn'), save: $('save'), title: $('title'), sub: $('sub') };
   el.title.value = plan.title || '';
   const prevOverflow = document.body.style.overflow;
   document.body.style.overflow = 'hidden';
 
+  const isPhone = () => window.innerWidth <= 820;
   const frame = () => frameOf(S.doc);
   const pxPerMm = () => { const m = el.svg.getScreenCTM(); return m ? m.a : 3; };
   const toMm = e => { const m = el.svg.getScreenCTM().inverse(), p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return [p.x, p.y]; };
@@ -106,10 +114,12 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     const wByW = f.w + 2 * m, wByH = (f.h + 2 * m) * (r.width / Math.max(1, r.height));
     const w = Math.max(wByW, wByH), h = w * r.height / Math.max(1, r.width);
     S.view = { x: f.w / 2 - w / 2, y: f.h / 2 - h / 2, w, h };
+    S.fitted = true;   // the whole sheet is in view: it is fitted again when the panel opens or the window changes size
     applyView();
   }
   function zoomAt(factor, cx, cy) {
     const f = frame(), before = xyToMm(cx, cy);
+    S.fitted = false;
     S.view.w = clamp(S.view.w * factor, 12, Math.max(f.w, f.h) * 4);
     applyView();
     const after = xyToMm(cx, cy);
@@ -117,7 +127,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     applyView(); renderUi();
   }
   function zoomCentre(factor) { const r = el.stage.getBoundingClientRect(); zoomAt(factor, r.left + r.width / 2, r.top + r.height / 2); }
-  function panBy(dxPx, dyPx) { const k = 1 / pxPerMm(); S.view.x -= dxPx * k; S.view.y -= dyPx * k; applyView(); }
+  function panBy(dxPx, dyPx) { S.fitted = false; const k = 1 / pxPerMm(); S.view.x -= dxPx * k; S.view.y -= dyPx * k; applyView(); }
 
   // ── Numbers and the certificate's device list ─────────────────────────────
   const schedule = () => (S.ctx.schedule || []);
@@ -134,13 +144,27 @@ export async function openEditor({ plan, rev, ctx = {} }) {
 
   // ── Snapping ──────────────────────────────────────────────────────────────
   S.snapHit = null;
-  function snap(p, { exclude = null, from = null } = {}) {
-    const f = frame();
-    let q = [clamp(p[0], 0, f.w), clamp(p[1], 0, f.h)];
-    S.snapHit = null;
-    if (from && S.ortho) {
+  const wallsOf = skip => S.doc.objs.filter(o => isWall(o) && o.id !== skip);
+  function nearestOnSeg(p, a, b) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    const t = l2 ? clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2, 0, 1) : 0;
+    return [a[0] + t * dx, a[1] + t * dy];
+  }
+  // soft: walls and rooms. A line that is nearly level, upright or at 45 degrees is made exact, a corner lines up with other corners, and a point can sit on another wall.
+  function snap(p, { exclude = null, from = null, soft = false, skip = null, walls } = {}) {
+    const f = frame(), wantWalls = soft || walls === true || (walls === undefined && ['cable', 'zone', 'outline', 'dim', 'scale'].includes(S.tool));
+    let q = [clamp(p[0], 0, f.w), clamp(p[1], 0, f.h)], lockX = false, lockY = false;
+    S.snapHit = null; S.guides = [];
+    if (from && S.ortho && !soft) {
       const dx = q[0] - from[0], dy = q[1] - from[1], len = Math.hypot(dx, dy), a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
-      q = [from[0] + Math.cos(a) * len, from[1] + Math.sin(a) * len];
+      q = [from[0] + Math.cos(a) * len, from[1] + Math.sin(a) * len]; lockX = lockY = true;
+    } else if (from && soft && S.wallOrtho) {
+      const dx = q[0] - from[0], dy = q[1] - from[1], len = Math.hypot(dx, dy), a = Math.atan2(dy, dx), r = Math.round(a / (Math.PI / 4)) * (Math.PI / 4);
+      if (len > 0.4 && Math.abs(a - r) < 0.14) {
+        q = [from[0] + Math.cos(r) * len, from[1] + Math.sin(r) * len];
+        const level = Math.abs(Math.sin(r)) < 0.01, upright = Math.abs(Math.cos(r)) < 0.01;
+        lockY = level || !upright; lockX = upright || !level;   // a level line keeps its height, an upright one its place, a slanted one both
+      }
     }
     if (S.snapTo) {
       const tol = 11 / pxPerMm();
@@ -149,13 +173,32 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       S.doc.objs.forEach(o => {
         if (o.id === exclude || !isVisible(o, S.layers)) return;
         if (o.t === 'sym' || o.t === 'txt' || o.t === 'north') consider([o.x, o.y]);
+        else if (isWall(o)) { if (wantWalls) o.pts.forEach((c, i) => { if (!skip || !skip.has(o.id + ':' + i)) consider(c); }); }
         else if (o.t === 'cab' || o.t === 'zone' || o.t === 'outline') o.pts.forEach(consider);
         else if (o.t === 'dim') { consider(o.a); consider(o.b); }
       });
       if (S.draft) S.draft.pts.forEach(consider);
       if (best) { S.snapHit = best.slice(); return best.slice(); }
+      if (soft) {
+        // onto the line of another wall (where one wall meets the middle of another)
+        let onWall = null, be = 9 / pxPerMm();
+        wallsOf(exclude).forEach(o => { for (let i = 0; i < o.pts.length - 1; i++) { if (skip && (skip.has(o.id + ':' + i) || skip.has(o.id + ':' + (i + 1)))) continue; const c = nearestOnSeg(q, o.pts[i], o.pts[i + 1]), d = dist(q, c); if (d < be) { be = d; onWall = c; } } });
+        if (onWall) { S.snapHit = onWall.slice(); return [round(onWall[0], 2), round(onWall[1], 2)]; }
+        // lined up with a corner that is already there
+        const ta = 7 / pxPerMm(), pool = [];
+        wallsOf(exclude).forEach(o => o.pts.forEach((v, i) => { if (!skip || !skip.has(o.id + ':' + i)) pool.push(v); }));
+        if (S.draft) S.draft.pts.forEach(v => pool.push(v));
+        let ax = null, ay = null;
+        pool.forEach(v => {
+          if (!lockX && Math.abs(v[0] - q[0]) < ta && (!ax || Math.abs(v[0] - q[0]) < Math.abs(ax[0] - q[0]))) ax = v;
+          if (!lockY && Math.abs(v[1] - q[1]) < ta && (!ay || Math.abs(v[1] - q[1]) < Math.abs(ay[1] - q[1]))) ay = v;
+        });
+        if (ax) { q[0] = ax[0]; lockX = true; }
+        if (ay) { q[1] = ay[1]; lockY = true; }
+        S.guides = [ax && [ax, q], ay && [ay, q]].filter(Boolean);
+      }
     }
-    if (S.grid && !(from && S.ortho)) q = [Math.round(q[0] / GRID) * GRID, Math.round(q[1] / GRID) * GRID];
+    if (S.grid) { if (!lockX) q[0] = Math.round(q[0] / GRID) * GRID; if (!lockY) q[1] = Math.round(q[1] / GRID) * GRID; }
     return [round(clamp(q[0], 0, f.w), 2), round(clamp(q[1], 0, f.h), 2)];
   }
 
@@ -235,10 +278,10 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   function pathOf(pts, close) { return 'M' + pts.map(p => round(p[0], 2) + ' ' + round(p[1], 2)).join('L') + (close ? 'Z' : ''); }
   function hitMarkup() {
     const objs = S.doc.objs.filter(o => isVisible(o, S.layers)), out = [];
-    const stroke = 'fill="none" stroke="transparent" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" pointer-events="stroke"';
+    const px = pxPerMm(), stroke = `fill="none" stroke="transparent" stroke-width="${round(Math.max(3.6, (S.touch ? 26 : 13) / px), 2)}" stroke-linecap="round" stroke-linejoin="round" pointer-events="stroke"`;
     ['zone', 'outline', 'dim', 'cab', 'pen', 'txt', 'sym', 'north'].forEach(t => objs.filter(o => o.t === t).forEach(o => {
       const id = `data-oid="${esc(o.id)}"`;
-      if (o.t === 'sym') out.push(`<circle ${id} cx="${o.x}" cy="${o.y}" r="${Math.max(3.4, symbolReach(o) + 1)}" fill="transparent" pointer-events="all"/>`);
+      if (o.t === 'sym') out.push(`<circle ${id} cx="${o.x}" cy="${o.y}" r="${round(Math.max(3.4, symbolReach(o) + 1, (S.touch ? 17 : 10) / px), 2)}" fill="transparent" pointer-events="all"/>`);
       else if (o.t === 'txt') { const w = textWidth(o.s, FS.label * (o.size || 1), 600) + 3; out.push(`<rect ${id} x="${o.x - w / 2}" y="${o.y - 2.8}" width="${w}" height="5.6" fill="transparent" pointer-events="all"/>`); }
       else if (o.t === 'north') out.push(`<circle ${id} cx="${o.x}" cy="${o.y}" r="7" fill="transparent" pointer-events="all"/>`);
       else if (o.t === 'dim') out.push(`<path ${id} d="${pathOf([o.a, o.b], false)}" ${stroke}/>`);
@@ -246,8 +289,15 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     }));
     return out.join('');
   }
+  // The real length of a line, in metres, when the scale is known: only on the screen, never printed
+  function lenLabel(a, b, up = 5) {
+    const m = mmPerM(S.doc), d = dist(a, b);
+    if (!m || d < 0.8) return '';
+    const k = 1 / pxPerMm(), fs = 11 * k;
+    return `<text x="${round((a[0] + b[0]) / 2, 2)}" y="${round((a[1] + b[1]) / 2 - up * k, 2)}" font-size="${round(fs, 2)}" font-weight="700" text-anchor="middle" fill="#7a1010" stroke="#fff" stroke-width="${round(fs * 0.3, 2)}" paint-order="stroke" stroke-linejoin="round">${(d / m).toFixed(2)} m</text>`;
+  }
   function uiMarkup() {
-    const hr = 8 / pxPerMm(), sw = 1.3 / Math.max(1, pxPerMm() / 3);
+    const hr = (S.touch ? 12 : 8) / pxPerMm(), sw = 1.3 / Math.max(1, pxPerMm() / 3);
     let s = '';
     const o = selObj();
     if (o && isVisible(o, S.layers)) {
@@ -265,31 +315,43 @@ export async function openEditor({ plan, rev, ctx = {} }) {
         s += `<path d="${pathOf([o.a, o.b], false)}" ${hi}/>`;
         [o.a, o.b].forEach((p, i) => { s += `<circle data-h="v" data-i="${i}" pointer-events="all" cx="${p[0]}" cy="${p[1]}" r="${round(hr, 2)}" fill="#fff" stroke="#c46a10" stroke-width="0.4"/>`; });
       } else {
-        const close = o.t === 'zone' || o.t === 'outline';
+        const close = o.t === 'zone' || o.t === 'outline', wall = isWall(o), nv = isClosedWall(o) ? o.pts.length - 1 : o.pts.length;
         s += `<path d="${pathOf(o.pts, close)}" ${hi}/>`;
-        if (o.t !== 'pen') {
-          o.pts.forEach((p, i) => { s += `<circle data-h="v" data-i="${i}" pointer-events="all" cx="${p[0]}" cy="${p[1]}" r="${round(hr, 2)}" fill="${i === S.selV ? '#c46a10' : '#fff'}" stroke="#c46a10" stroke-width="0.4"/>`; });
+        if (o.t !== 'pen' || wall) {
+          o.pts.slice(0, nv).forEach((p, i) => { s += `<circle data-h="v" data-i="${i}" pointer-events="all" cx="${p[0]}" cy="${p[1]}" r="${round(hr, 2)}" fill="${i === S.selV ? '#c46a10' : '#fff'}" stroke="#c46a10" stroke-width="0.4"/>`; });
           const n = close ? o.pts.length : o.pts.length - 1;
           for (let i = 0; i < n; i++) {
             const a = o.pts[i], b = o.pts[(i + 1) % o.pts.length];
-            s += `<circle data-h="mid" data-i="${i}" pointer-events="all" cx="${round((a[0] + b[0]) / 2, 2)}" cy="${round((a[1] + b[1]) / 2, 2)}" r="${round(hr * 0.62, 2)}" fill="rgba(224,136,48,0.35)" stroke="#c46a10" stroke-width="0.25"/>`;
+            s += `<circle data-h="mid" data-i="${i}" pointer-events="all" cx="${round((a[0] + b[0]) / 2, 2)}" cy="${round((a[1] + b[1]) / 2, 2)}" r="${round(hr * (S.touch ? 0.85 : 0.7), 2)}" fill="rgba(224,136,48,0.35)" stroke="#c46a10" stroke-width="0.25"/>`;
           }
+          if (wall) for (let i = 0; i < o.pts.length - 1; i++) s += lenLabel(o.pts[i], o.pts[i + 1], 11);
         }
       }
     }
     if (S.draft) {
-      const d = S.draft, closed = d.t !== 'cab', col = d.t === 'cab' ? CABLES[d.k].color : d.t === 'pen' ? C.ink : C.zoneLine;
-      const pts = S.cursor && d.t !== 'pen' && d.pts.length ? d.pts.concat([S.cursor]) : d.pts;
-      if (pts.length > 1) s += `<path d="${pathOf(pts, false)}" fill="none" stroke="${col}" stroke-width="0.5" stroke-dasharray="1.6 1" stroke-linecap="round" stroke-linejoin="round"/>`;
-      d.pts.forEach((p, i) => { s += `<circle cx="${p[0]}" cy="${p[1]}" r="${round(hr * (i === 0 && closed ? 0.9 : 0.5), 2)}" fill="${i === 0 && closed ? '#fff' : col}" stroke="${col}" stroke-width="0.35"/>`; });
+      const d = S.draft, closed = d.t !== 'cab', col = d.t === 'cab' ? CABLES[d.k].color : d.t === 'pen' ? C.ink : (d.t === 'wall' || d.t === 'room') ? C.wall : C.zoneLine;
+      if (d.t === 'room') {
+        const a = d.pts[0], b = d.b || S.cursor;
+        if (a && b) {
+          s += `<path d="${pathOf([a, [b[0], a[1]], b, [a[0], b[1]]], true)}" fill="rgba(61,53,53,0.08)" stroke="${col}" stroke-width="${S.wallW}" stroke-linejoin="miter"/>`;
+          s += lenLabel(a, [b[0], a[1]], 7) + lenLabel(a, [a[0], b[1]], 0).replace('text-anchor="middle"', 'text-anchor="end"');
+        }
+        if (a) s += `<circle cx="${a[0]}" cy="${a[1]}" r="${round(hr * 0.5, 2)}" fill="${col}"/>`;
+      } else {
+        const pts = S.cursor && d.t !== 'pen' && d.pts.length ? d.pts.concat([S.cursor]) : d.pts;
+        if (pts.length > 1) s += `<path d="${pathOf(pts, false)}" fill="none" stroke="${col}" stroke-width="${d.t === 'wall' ? S.wallW : 0.5}" stroke-dasharray="${d.t === 'wall' ? '' : '1.6 1'}" stroke-linecap="round" stroke-linejoin="round"${d.t === 'wall' ? ' stroke-opacity="0.75"' : ''}/>`;
+        d.pts.forEach((p, i) => { s += `<circle cx="${p[0]}" cy="${p[1]}" r="${round(hr * (i === 0 && closed ? 0.9 : 0.5), 2)}" fill="${i === 0 && closed ? '#fff' : col}" stroke="${col}" stroke-width="0.35"/>`; });
+        if ((d.t === 'wall' || d.t === 'cab') && S.cursor && d.pts.length) s += lenLabel(d.pts[d.pts.length - 1], S.cursor, 6);
+      }
     }
+    (S.draft || (S.g && S.g.kind === 'handle')) && S.guides.forEach(([a, b]) => { s += `<path d="M${round(a[0], 2)} ${round(a[1], 2)}L${round(b[0], 2)} ${round(b[1], 2)}" stroke="#d6249f" stroke-width="${round(0.9 / pxPerMm(), 3)}" stroke-dasharray="${round(4 / pxPerMm(), 2)} ${round(3 / pxPerMm(), 2)}" fill="none"/>`; });
     if (S.scaleDraft) {
       const a = S.scaleDraft.a, b = S.scaleDraft.b || S.cursor;
       s += `<circle cx="${a[0]}" cy="${a[1]}" r="${round(hr * 0.6, 2)}" fill="#d6249f"/>`;
       if (b) s += `<path d="${pathOf([a, b], false)}" stroke="#d6249f" stroke-width="0.45" stroke-dasharray="1.4 0.8" fill="none"/>`;
     }
     if (S.dimDraft) s += `<circle cx="${S.dimDraft[0]}" cy="${S.dimDraft[1]}" r="${round(hr * 0.6, 2)}" fill="#1c1010"/>`;
-    if (S.snapHit) s += `<circle cx="${S.snapHit[0]}" cy="${S.snapHit[1]}" r="${round(hr * 0.75, 2)}" fill="none" stroke="#d6249f" stroke-width="0.35"/>`;
+    if (S.snapHit && (S.draft || S.scaleDraft || S.dimDraft || (S.g && S.g.kind === 'handle') || ['wall', 'room', 'cable', 'zone', 'outline', 'dim', 'scale', 'pen'].includes(S.tool))) s += `<circle cx="${S.snapHit[0]}" cy="${S.snapHit[1]}" r="${round(hr * 0.75, 2)}" fill="none" stroke="#d6249f" stroke-width="0.35"/>`;
     return s;
   }
 
@@ -300,7 +362,9 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   function updateHint() {
     const t = S.tool, d = S.draft;
     let h = '';
-    if (t === 'select') h = S.sel ? 'Drag to move. Use the handles to reshape or turn it.' : 'Tap a mark to change it. Drag the background to move around. Pinch to zoom.';
+    if (t === 'select') { const o = selObj(); h = o ? (o.t === 'pen' && !isWall(o) ? 'Drag to move it. A pencil line cannot be reshaped: press Make it a wall in the panel to reshape it.' : 'Drag to move. Use the handles to reshape or turn it.') : 'Tap a mark to change it. Drag the background to move around. Pinch or scroll to zoom.'; }
+    else if (t === 'wall') h = d ? (d.pts.length >= 3 ? 'Tap the next corner. Tap the first corner to close the room, or the last corner to end.' : 'Tap the next corner. Tap the last corner again to end.') : (S.doc.objs.length ? 'Tap where the wall starts.' : 'Tap where the first wall starts, then tap each corner.');
+    else if (t === 'room') h = d ? 'Tap the opposite corner.' : 'Drag from one corner to the opposite corner, or tap the two corners.';
     else if (t === 'device') { const a = S.armed, n = a.num != null ? a.num : nextFree(); h = `Tap the plan to place: ${SYMBOLS[a.k].label}${SYMBOLS[a.k].numbered ? (n != null ? ' no. ' + n : ' (no number)') : ''}`; }
     else if (t === 'cable') h = d ? 'Tap to add points. Press Finish when the run ends.' : 'Tap where the cable starts.';
     else if (t === 'zone') h = d ? 'Tap the corners of the zone. Tap the first dot or press Close shape to finish.' : 'Tap the first corner of the zone.';
@@ -360,14 +424,49 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     if (d.t === 'cab' && d.pts.length >= 2) { const o = { id: uid(), t: 'cab', k: d.k, pts: d.pts.map(p => p.slice()) }; if (S.ctx.system === 'aov' && d.k === 'aov') o.sys = 'aov'; S.doc.objs.push(o); S.sel = o.id; }
     else if (d.t === 'zone' && d.pts.length >= 3) { const o = { id: uid(), t: 'zone', z: S.zoneNo, name: S.zoneName, pts: d.pts.map(p => p.slice()) }; S.doc.objs.push(o); S.sel = o.id; S.zoneNo = Math.min(99, S.zoneNo + 1); S.zoneName = ''; }
     else if (d.t === 'outline' && d.pts.length >= 3) { S.doc.objs = S.doc.objs.filter(o => o.t !== 'outline'); const o = { id: uid(), t: 'outline', pts: d.pts.map(p => p.slice()), vis: false }; S.doc.objs.push(o); S.sel = o.id; }
+    else if (d.t === 'wall' && d.pts.length >= 2) {
+      const pts = d.pts.map(p => p.slice());
+      if (close && pts.length >= 3) pts.push(pts[0].slice());   // a closed room repeats its first corner, so an older app still draws it closed
+      const o = { id: uid(), t: 'pen', k: 'wall', pts, col: C.wall, w: S.wallW };
+      S.doc.objs.push(o); S.sel = null;
+      S.draft = null; S.selV = -1; commit(); refresh();
+      offerScale(o);
+      return;
+    }
     else { S.draft = null; refresh(); return; }
     S.draft = null; S.selV = -1; commit(); refresh();
+  }
+  // A room from two opposite corners
+  function finishRoom(a, b) {
+    S.draft = null; S.cursor = null;
+    if (Math.abs(b[0] - a[0]) < 1 || Math.abs(b[1] - a[1]) < 1) { refresh(); toastMsg('That room is too small. Drag or tap two corners that are further apart.'); return; }
+    const pts = [a, [b[0], a[1]], b, [a[0], b[1]], a].map(p => [round(p[0], 2), round(p[1], 2)]);
+    const o = { id: uid(), t: 'pen', k: 'wall', pts, col: C.wall, w: S.wallW };
+    S.doc.objs.push(o); S.sel = null; S.selV = -1; commit(); refresh();
+    offerScale(o);
+  }
+  function roomTap(q) {
+    if (!S.draft || S.draft.t !== 'room') { S.draft = { t: 'room', pts: [q] }; refresh(); return; }
+    finishRoom(S.draft.pts[0], q);
+  }
+  // After the first wall of a plan that has no drawing under it and no scale: ask how long that wall really is, once. Cancel leaves it for the Scale tool.
+  async function offerScale(o) {
+    if (S.scaleAsked || mmPerM(S.doc) || S.doc.bg) return;
+    S.scaleAsked = true;
+    let a = null, b = null;
+    for (let i = 0; i < o.pts.length - 1; i++) if (!a || dist(o.pts[i], o.pts[i + 1]) > dist(a, b)) { a = o.pts[i]; b = o.pts[i + 1]; }
+    if (!a || dist(a, b) < 3) return;
+    S.scaleDraft = { a, b }; renderUi(true);
+    const v = await askText('How long is the pink line in real life?', '', { ok: 'Set the scale', type: 'number', placeholder: 'metres', note: 'Type its length in metres, for example 5.2. Then lengths and coverage circles work. Press Cancel to do this later with the Scale tool.' });
+    S.scaleDraft = null;
+    const m = parseFloat(String(v || '').replace(',', '.')), sc = m > 0 ? scaleFromLine(a, b, m, true) : null;
+    if (sc) { S.doc.scale = sc; commit(); refresh(); toastMsg(scaleText(S.doc)); } else refresh();
   }
   function addDraftPoint(p) {
     if (!S.draft) S.draft = { t: S.tool === 'cable' ? 'cab' : S.tool, k: S.cable, pts: [] };
     const d = S.draft, closed = d.t !== 'cab';
     if (closed && d.pts.length >= 3 && dist(p, d.pts[0]) < 9 / pxPerMm()) { finishDraft(true); return; }
-    if (d.pts.length && dist(p, d.pts[d.pts.length - 1]) < 0.6) { if (d.t === 'cab') finishDraft(); return; }
+    if (d.pts.length && dist(p, d.pts[d.pts.length - 1]) < 0.6) { if (d.t === 'cab' || d.t === 'wall') finishDraft(); return; }
     d.pts.push(p);
     refresh();
   }
@@ -377,6 +476,8 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     if (S.menu) { S.menu = false; closeMenu(); }
     try { el.svg.setPointerCapture(e.pointerId); } catch (_) { /* fine */ }
     S.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const touch = e.pointerType !== 'mouse';
+    if (touch !== S.touch) { S.touch = touch; renderUi(); }   // handles and touch areas are bigger for a finger
     if (S.pointers.size === 2) {
       const [a, b] = [...S.pointers.values()];
       S.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
@@ -386,16 +487,31 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     if (S.pointers.size > 2 || (S.g && S.g.kind === 'pinch')) return;
     const p = toMm(e), hit = e.target.closest ? e.target.closest('[data-oid],[data-h]') : null;
     const g = S.g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, p0: p, moved: false, mouse: e.pointerType === 'mouse', kind: 'tap', hit };
-    if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) { g.kind = 'pan'; return; }
+    S.panMoved = false;
+    if ((e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) || S.space) { g.kind = 'pan'; return; }
     const t = S.tool;
     if (t === 'select') {
-      if (hit && hit.dataset.h) { g.kind = 'handle'; g.h = hit.dataset.h; g.i = +hit.dataset.i; g.orig = copyObj(selObj()); if (g.h === 'mid') { insertMid(g); } }
+      if (hit && hit.dataset.h) {
+        g.kind = 'handle'; g.h = hit.dataset.h; g.i = +hit.dataset.i; g.orig = copyObj(selObj());
+        if (g.h === 'mid') { if (isWall(selObj())) startSide(g, selObj()); else insertMid(g); }   // a wall's faint dot: a drag pushes that side, a tap adds a corner
+        else if (g.h === 'v' && isWall(selObj())) {
+          // a corner shared with other walls takes them along, so a drawn building stays joined up
+          const so = selObj(), at = so.pts[g.i]; g.linked = []; g.skip = new Set();
+          wallsOf(null).forEach(w => w.pts.forEach((v, i) => { if (dist(v, at) < 0.05) { g.skip.add(w.id + ':' + i); if (w.id !== so.id) g.linked.push({ id: w.id, i }); } }));
+        }
+      }
       else if (hit && hit.dataset.oid) { S.sel = hit.dataset.oid; S.selV = -1; g.kind = 'move'; g.orig = copyObj(selObj()); refresh(); }
       else g.kind = 'pan';
     } else if (t === 'pen') {
       g.kind = 'pen'; S.draft = { t: 'pen', pts: [snapPlain(p)] };
     } else if (t === 'drawing') {
       g.kind = 'moveAll'; g.orig = copyDoc(S.doc);
+    } else if (t === 'room') {
+      g.a = snap(p, { soft: true });   // a drag from here to the opposite corner makes a room; a plain tap starts the two-tap way
+    } else if ((t === 'wall' || t === 'cable') && g.mouse) {
+      // with a mouse, pressing here and dragging to the next corner draws that wall (or cable); with a finger a drag moves the sheet
+      const last = S.draft && S.draft.pts.length ? S.draft.pts[S.draft.pts.length - 1] : null;
+      g.a = snap(p, { from: last, soft: t === 'wall' }); g.had = !!S.draft;
     }
   }
   const snapPlain = p => { const f = frame(); return [round(clamp(p[0], 0, f.w), 2), round(clamp(p[1], 0, f.h), 2)]; };
@@ -405,6 +521,12 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     o.pts.splice(g.i + 1, 0, m);
     g.h = 'v'; g.i = g.i + 1; g.orig = copyObj(o); g.inserted = true; S.selV = g.i;
     refresh();
+  }
+  // The faint dot in the middle of a wall's side. Dragging it pushes that side in or out; tapping it adds a corner there.
+  function startSide(g, so) {
+    const a = so.pts[g.i], b = so.pts[g.i + 1];
+    g.side = true; g.a0 = a.slice(); g.b0 = b.slice(); g.moves = []; g.skip = new Set();
+    wallsOf(null).forEach(w => w.pts.forEach((v, i) => { if (dist(v, a) < 0.05 || dist(v, b) < 0.05) { g.moves.push({ id: w.id, i, start: v.slice() }); g.skip.add(w.id + ':' + i); } }));   // both corners, and the corners of other walls that meet them
   }
   function onMove(e) {
     const pt = S.pointers.get(e.pointerId);
@@ -418,14 +540,25 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     }
     const g = S.g;
     if (!g || g.id !== e.pointerId) {
-      if (e.pointerType === 'mouse' && S.pointers.size === 0 && (S.draft || S.scaleDraft)) { S.cursor = snap(toMm(e), { from: S.draft && S.draft.pts.length ? S.draft.pts[S.draft.pts.length - 1] : null }); render(); }
+      const drawing = S.tool === 'wall' || S.tool === 'room';
+      if (e.pointerType === 'mouse' && S.pointers.size === 0 && (S.draft || S.scaleDraft || drawing)) {
+        const last = S.draft && S.draft.pts.length ? S.draft.pts[S.draft.pts.length - 1] : null;
+        S.cursor = snap(toMm(e), { from: S.tool === 'cable' || S.tool === 'wall' ? last : null, soft: drawing });
+        renderUi();
+      }
       return;
     }
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
     if (!g.moved && Math.hypot(dx, dy) > (g.mouse ? 3 : 7)) g.moved = true;
-    if (g.kind === 'tap' && g.moved) g.kind = 'pan';
+    if (g.kind === 'tap' && g.moved) g.kind = S.tool === 'room' ? 'roomdrag' : (g.a && (S.tool === 'wall' || S.tool === 'cable')) ? 'pull' : 'pan';
     const p = toMm(e);
-    if (g.kind === 'pan') { if (g.moved) panBy(e.clientX - g.lx, e.clientY - g.ly); }
+    if (g.kind === 'pan') { if (g.moved) { panBy(e.clientX - g.lx, e.clientY - g.ly); S.panMoved = true; } }
+    else if (g.kind === 'roomdrag') { S.draft = { t: 'room', pts: [g.a], b: snap(p, { soft: true }) }; renderUi(); }
+    else if (g.kind === 'pull') {
+      if (!S.draft) S.draft = { t: S.tool === 'cable' ? 'cab' : 'wall', k: S.cable, pts: [g.a] };
+      const last = S.draft.pts[S.draft.pts.length - 1];
+      S.cursor = snap(p, { from: last, soft: S.tool === 'wall' }); renderUi();
+    }
     else if (g.kind === 'move' && g.moved) {
       const o = selObj(); if (!o) return;
       const k = copyObj(g.orig);
@@ -437,9 +570,13 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     } else if (g.kind === 'handle' && g.moved) {
       const o = selObj(); if (!o) return;
       if (g.h === 'rot') { const deg = Math.atan2(p[1] - o.y, p[0] - o.x) * 180 / Math.PI + 90; o.rot = ((Math.round(deg / 15) * 15) % 360 + 360) % 360; }
+      else if (g.h === 'mid' && g.side) moveWallSide(g, p);
       else if (g.h === 'v') {
-        const q = snap(p, { exclude: o.id }), prev = o.t === 'dim' ? null : o.pts[g.i - 1] || null;
-        if (o.t === 'dim') { const key = g.i === 0 ? 'a' : 'b'; o[key] = q; } else o.pts[g.i] = prev && o.t === 'cab' ? snap(p, { exclude: o.id, from: prev }) : q;
+        if (isWall(o)) moveWallPoint(o, g, p);
+        else {
+          const q = snap(p, { exclude: o.id, walls: true }), prev = o.t === 'dim' ? null : o.pts[g.i - 1] || null;
+          if (o.t === 'dim') { const key = g.i === 0 ? 'a' : 'b'; o[key] = q; } else o.pts[g.i] = prev && o.t === 'cab' ? snap(p, { exclude: o.id, from: prev, walls: true }) : q;
+        }
       }
       render();
     } else if (g.kind === 'pen') {
@@ -451,23 +588,55 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     }
     g.lx = e.clientX; g.ly = e.clientY;
   }
+  // Dragging one corner of a wall or room: it lines up with the corners around it, and the corners of other walls that met it here come along
+  function moveWallPoint(o, g, p) {
+    const n = o.pts.length, closed = isClosedWall(o), end = closed && (g.i === 0 || g.i === n - 1);
+    const prev = closed ? (end ? o.pts[n - 2] : o.pts[g.i - 1]) : (o.pts[g.i - 1] || o.pts[g.i + 1] || null);
+    const q = snap(p, { from: prev, soft: true, skip: g.skip });
+    o.pts[g.i] = q.slice();
+    if (end) { o.pts[0] = q.slice(); o.pts[n - 1] = q.slice(); }
+    (g.linked || []).forEach(l => { const w = S.doc.objs.find(x => x.id === l.id); if (w) w.pts[l.i] = q.slice(); });
+  }
+  // Pushing one side of a wall or room in or out: the two corners of the side move together across it, the sides next to it stretch,
+  // and the corners of other walls that met them come along. A level or upright side lines up with the corners that are already there.
+  function moveWallSide(g, p) {
+    const A = g.a0, B = g.b0, dx = B[0] - A[0], dy = B[1] - A[1], len = Math.hypot(dx, dy), f = frame();
+    let v = [p[0] - g.p0[0], p[1] - g.p0[1]];
+    if (len > 0.01) { const nx = -dy / len, ny = dx / len, c = v[0] * nx + v[1] * ny; v = [nx * c, ny * c]; }   // across the side only: it keeps its direction and its length
+    const level = len > 0.01 && Math.abs(dy) < 0.01, upright = len > 0.01 && Math.abs(dx) < 0.01;
+    S.guides = [];
+    if (level || upright) {
+      const k = level ? 1 : 0, want = A[k] + v[k], ta = 7 / pxPerMm();
+      let hit = null;
+      if (S.snapTo) wallsOf(null).forEach(w => w.pts.forEach((c, i) => { if (!g.skip.has(w.id + ':' + i) && Math.abs(c[k] - want) < ta && (!hit || Math.abs(c[k] - want) < Math.abs(hit[k] - want))) hit = c; }));
+      if (hit) { v[k] = hit[k] - A[k]; S.guides = [[hit, [round((A[0] + B[0]) / 2 + v[0], 2), round((A[1] + B[1]) / 2 + v[1], 2)]]]; }
+      else if (S.grid) v[k] = Math.round(want / GRID) * GRID - A[k];
+    } else if (S.grid) v = [Math.round(v[0] / GRID) * GRID, Math.round(v[1] / GRID) * GRID];
+    g.moves.forEach(m => { const w = S.doc.objs.find(x => x.id === m.id); if (w) w.pts[m.i] = [round(clamp(m.start[0] + v[0], 0, f.w), 2), round(clamp(m.start[1] + v[1], 0, f.h), 2)]; });
+  }
   function onUp(e) {
     S.pointers.delete(e.pointerId);
     try { el.svg.releasePointerCapture(e.pointerId); } catch (_) { /* fine */ }
     const g = S.g;
     if (g && g.kind === 'pinch') { if (S.pointers.size === 0) { S.g = null; S.pinch = null; } return; }
     if (!g || g.id !== e.pointerId) return;
-    S.g = null;
+    S.g = null; S.guides = [];
     const p = toMm(e);
     if (g.kind === 'tap' && !g.moved && e.type !== 'pointercancel') tapAction(p);
-    else if (g.kind === 'pan' && !g.moved && S.tool === 'select' && e.type !== 'pointercancel') { S.sel = null; S.selV = -1; refresh(); }
+    else if (g.kind === 'pan' && !g.moved && S.tool === 'select' && e.type !== 'pointercancel') { S.sel = null; S.selV = -1; refresh(); phonePanel(false); }
+    else if (g.kind === 'handle' && g.side && !g.moved && e.type !== 'pointercancel') { insertMid(g); commit(); refresh(); }
     else if ((g.kind === 'move' || g.kind === 'handle' || g.kind === 'moveAll') && (g.moved || g.inserted)) { commit(); refresh(); }
     else if (g.kind === 'handle' && !g.moved && g.h === 'v') { S.selV = g.i; refresh(); }
+    else if (g.kind === 'pull') {
+      if (e.type === 'pointercancel') { if (!g.had) S.draft = null; S.cursor = null; refresh(); }
+      else { const last = S.draft && S.draft.pts.length ? S.draft.pts[S.draft.pts.length - 1] : null, q = snap(p, { from: last, soft: S.tool === 'wall' }); S.guides = []; addDraftPoint(q); }
+    }
+    else if (g.kind === 'roomdrag') { if (e.type === 'pointercancel') { S.draft = null; refresh(); } else { const b = snap(p, { soft: true }); S.guides = []; finishRoom(g.a, b); } }
     else if (g.kind === 'pen') {
       const pts = simplify(S.draft.pts, 0.3); S.draft = null;
       if (pts.length >= 2) { const o = { id: uid(), t: 'pen', pts, col: C.ink, w: 0.5 }; S.doc.objs.push(o); S.sel = o.id; commit(); }
       refresh();
-    } else if (g.kind === 'move' && !g.moved) refresh();
+    } else if (g.kind === 'move' && !g.moved) { refresh(); phonePanel(true); }
   }
   function shiftAll(dx, dy) {
     const d = S.doc;
@@ -488,6 +657,8 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   async function tapAction(p) {
     const t = S.tool;
     if (t === 'device') { placeSymbol(snap(p)); }
+    else if (t === 'wall') { const last = S.draft && S.draft.pts.length ? S.draft.pts[S.draft.pts.length - 1] : null, q = snap(p, { from: last, soft: true }); S.guides = []; addDraftPoint(q); }
+    else if (t === 'room') { const q = snap(p, { soft: true }); S.guides = []; roomTap(q); }
     else if (t === 'cable' || t === 'zone' || t === 'outline') { const last = S.draft && S.draft.pts.length ? S.draft.pts[S.draft.pts.length - 1] : null; addDraftPoint(snap(p, { from: t === 'cable' ? last : null })); }
     else if (t === 'text') {
       const q = snap(p), s = await askText('Words on the plan', '', { placeholder: S.textStyle === 'exit' ? 'e.g. FIRE EXIT' : 'e.g. Plant room' });
@@ -515,29 +686,38 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     }
   }
   function onWheel(e) { e.preventDefault(); zoomAt(Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), e.clientX, e.clientY); }
-  function onDbl() { if (S.draft && S.draft.t === 'cab') finishDraft(); }
+  function onDbl(e) {
+    if (S.draft && (S.draft.t === 'cab' || S.draft.t === 'wall')) { finishDraft(); return; }
+    if (S.tool === 'select' && !(e.target.closest && e.target.closest('[data-oid],[data-h]'))) zoomAt(0.5, e.clientX, e.clientY);   // a double click on the background zooms in
+  }
   function onKey(e) {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
     const mod = e.ctrlKey || e.metaKey;
+    if (e.code === 'Space' && !mod) { e.preventDefault(); if (!S.space) { S.space = true; el.svg.style.cursor = 'grab'; } return; }   // hold Space and drag to move around, in any tool
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
     else if (e.key === 'Escape') { if (S.draft || S.scaleDraft || S.dimDraft) { S.draft = null; S.scaleDraft = null; S.dimDraft = null; refresh(); } else if (S.sel) { S.sel = null; refresh(); } }
     else if (e.key === 'Enter') { if (S.draft) finishDraft(); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && S.draft && S.draft.pts.length) { e.preventDefault(); onAct('undopt'); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selObj() && S.tool === 'select') { e.preventDefault(); if (S.selV >= 0) deletePoint(); else remove(S.sel); }
     else if (e.key.startsWith('Arrow') && selObj()) {
       e.preventDefault();
       const step = e.shiftKey ? 2 : 0.5, o = selObj();
       moveObj(o, e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
       commit(); render();
-    } else if (e.key === '+' || e.key === '=') zoomCentre(0.8);
+    } else if (e.key === '0') { fit(); render(true); }
+    else if (e.key === '+' || e.key === '=') zoomCentre(0.8);
     else if (e.key === '-') zoomCentre(1.25);
   }
+  function onKeyUp(e) { if (e.code === 'Space' && S.space) { S.space = false; el.svg.style.cursor = ''; } }
   function deletePoint() {
     const o = selObj();
     if (!o || S.selV < 0 || !o.pts) return;
-    const min = o.t === 'zone' || o.t === 'outline' ? 3 : 2;
-    if (o.pts.length <= min) { toastMsg('A ' + (o.t === 'cab' ? 'cable' : 'shape') + ' needs at least ' + min + ' points. Delete the whole thing instead.'); return; }
-    o.pts.splice(S.selV, 1); S.selV = -1; commit(); refresh();
+    const closed = isClosedWall(o), min = o.t === 'zone' || o.t === 'outline' ? 3 : closed ? 4 : 2;
+    if (o.pts.length <= min) { toastMsg('A ' + (o.t === 'cab' ? 'cable' : closed ? 'room' : o.t === 'pen' ? 'wall' : 'shape') + ' needs at least ' + (closed ? 3 : min) + ' corners. Delete the whole thing instead.'); return; }
+    if (closed && S.selV === 0) { o.pts.shift(); o.pts[o.pts.length - 1] = o.pts[0].slice(); }   // the room's first corner is also its last point
+    else o.pts.splice(S.selV, 1);
+    S.selV = -1; commit(); refresh();
   }
 
   // ── Panels ─────────────────────────────────────────────────────────────────
@@ -551,19 +731,43 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   function panelHtml() {
     const o = selObj(), t = S.tool;
     let h = '';
+    if (!S.doc.objs.length && !S.doc.bg && (t === 'wall' || t === 'room' || t === 'select')) h += `<div class="pe-note"><b>Start your plan</b><ol class="pe-steps"><li><b>Draw the walls:</b> tap the corners with Walls, or drag a box with Room.</li><li><b>Set the scale:</b> it asks how long the first wall is.</li><li><b>Place the devices</b>, then the cables and the zones.</li></ol></div>`;
     if (t === 'select') h += o ? objectPanel(o) : `<h3>Plan</h3><p>Tap a mark to change it. Drag it to move it. Use the tools on the ${window.innerWidth > 820 ? 'left' : 'bottom'} to add more.</p>${summaryHtml()}`;
     else if (t === 'device') h += devicePanel();
     else if (t === 'cable') h += cablePanel();
     else if (t === 'zone') h += zonePanel();
-    else if (t === 'outline') h += `<h3>Building outline</h3><p>Trace the outside walls. Coverage circles are cut off at this line, so they do not show outside the building. It is not printed unless you tick Show the line.</p>${S.draft ? `<div class="pe-row"><button class="pe-btn on" data-act="finish">Close shape</button><button class="pe-btn" data-act="undopt">Undo point</button><button class="pe-btn" data-act="cancel">Cancel</button></div>` : ''}`;
+    else if (t === 'wall') h += wallPanel();
+    else if (t === 'room') h += roomPanel();
+    else if (t === 'outline') h += `<h3>Coverage limit</h3><p>Optional. Trace round the outside of the building and the coverage circles are cut off at this line, so they do not spill outside. It is not printed unless you tick Show the line. To draw walls use Walls or Room.</p>${S.draft ? `<div class="pe-row"><button class="pe-btn on" data-act="finish">Close shape</button><button class="pe-btn" data-act="undopt">Undo point</button><button class="pe-btn" data-act="cancel">Cancel</button></div>` : ''}`;
     else if (t === 'text') h += `<h3>Words</h3><div class="pe-row">${chip('tstyle', 'label', 'Label', S.textStyle === 'label')}${chip('tstyle', 'exit', 'Fire exit', S.textStyle === 'exit')}${chip('tstyle', 'plain', 'Plain', S.textStyle === 'plain')}</div><div class="pe-row"><label>Size</label>${[[0.8, 'S'], [1, 'M'], [1.3, 'L']].map(([v, l]) => chip('tsize', v, l, S.textSize === v)).join('')}</div><p>Tap the plan, then type the words.</p>`;
     else if (t === 'dim') h += `<h3>Measure</h3><p>${mmPerM(S.doc) ? 'Tap both ends. The length is worked out from the scale.' : 'Set the scale first (the Scale tool), then the length is worked out for you. You can also type your own length afterwards.'}</p>`;
-    else if (t === 'pen') h += `<h3>Pencil</h3><p>Draw freehand notes. Two fingers move and zoom the plan.</p>`;
+    else if (t === 'pen') h += `<h3>Pencil</h3><p>Draw freehand notes. Two fingers move and zoom the plan. For walls use the Walls or Room tool: they join up and can be reshaped.</p>`;
     else if (t === 'north') h += `<h3>North arrow</h3><p>Tap the plan to put the north arrow there. Then select it to turn it.</p>`;
     else if (t === 'scale') h += scalePanel();
     else if (t === 'drawing') h += drawingPanel();
     h += layerRow();
-    el.panel.innerHTML = h;
+    const title = o && t === 'select' ? objTitle(o) : (TOOLS.find(x => x[0] === t) || [0, 0, 'Options'])[2];
+    el.panel.innerHTML = `<button class="pe-phead" data-act="panel" aria-expanded="${S.panelOpen}"><span>${esc(title)}</span><span class="chev">${S.panelOpen ? '\u25be' : '\u25b4'}</span></button>` + h;
+  }
+  const thickChips = (act, cur) => [[0.5, 'Thin'], [0.9, 'Normal'], [1.4, 'Thick']].map(([v, l]) => chip(act, v, l, Math.abs(cur - v) < 0.01)).join('');
+  function wallPanel() {
+    return `<h3>Walls</h3><p>Tap each corner of the wall (with a mouse you can also press and drag from one corner to the next). Tap the last corner again, or press Finish, to end it. Tap the first corner to close a room. Each wall can be reshaped afterwards: choose Select, tap it, then drag its round handles.</p>
+      <div class="pe-row"><label>Thickness</label>${thickChips('wallw', S.wallW)}</div>
+      <div class="pe-row">${chip('wallortho', '', 'Keep walls straight', S.wallOrtho)}</div>
+      ${isPhone() ? '' : '<p>To move around while you draw, hold Space and drag, or drag with the right mouse button.</p>'}
+      ${S.draft ? `<div class="pe-row"><button class="pe-btn on" data-act="finish">Finish</button><button class="pe-btn" data-act="undopt">Undo point</button><button class="pe-btn" data-act="cancel">Cancel</button></div>` : ''}`;
+  }
+  function roomPanel() {
+    return `<h3>Room</h3><p>Drag from one corner to the opposite corner. Or tap the two corners. A room is walls you can reshape afterwards: choose Select, tap it, then drag a corner.</p>
+      <div class="pe-row"><label>Thickness</label>${thickChips('wallw', S.wallW)}</div>
+      ${S.draft ? `<div class="pe-row"><button class="pe-btn" data-act="cancel">Cancel</button></div>` : ''}`;
+  }
+  function objTitle(o) {
+    if (o.t === 'sym') return SYMBOLS[o.k].label.replace(/ \(.*\)/, '');
+    if (o.t === 'cab') return 'Cable';
+    if (o.t === 'zone') return 'Zone ' + o.z;
+    if (isWall(o)) return isClosedWall(o) ? 'Room' : 'Wall';
+    return ({ txt: 'Words', pen: 'Pencil mark', dim: 'Measurement', north: 'North arrow', outline: 'Coverage limit' })[o.t] || 'Options';
   }
   function summaryHtml() {
     const d = S.doc, nums = numbersIn(d).length, sc = mmPerM(d) ? scaleText(d) : 'Scale not set';
@@ -605,7 +809,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   }
   function scalePanel() {
     const sc = S.doc.scale;
-    return `<h3>Scale</h3><div class="pe-note ${sc ? '' : 'pe-warn'}">${sc ? esc(scaleText(S.doc)) + (sc.how === 'line' ? ' \u00b7 taken from a known length of ' + sc.line.m + ' m' : ' \u00b7 chosen') : 'Not set yet'}</div>
+    return `<h3>Scale</h3><div class="pe-note ${sc ? '' : 'pe-warn'}">${sc ? esc(scaleText(S.doc)) + (sc.how === 'line' ? ' \u00b7 taken from a known length of ' + sc.line.m + (sc.line.w ? ' m (a wall)' : ' m') : ' \u00b7 chosen') : 'Not set yet'}</div>
       <p>The best way: tap the two ends of a length you know (a wall or a door), then type how long it is.</p>
       <div class="pe-row"><button class="pe-btn on" data-act="scaleline">Draw over a known length</button></div>
       <p>Or, for a drawing made at a printed scale, choose it. Tick this only if the plan fills the page at this scale.</p>
@@ -668,23 +872,70 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     if (o.t === 'txt') return `<h3>Words</h3><div class="pe-row"><input class="pe-in" data-f="s" maxlength="120" value="${esc(o.s)}"></div><div class="pe-row">${chip('txtstyle', 'label', 'Label', o.style === 'label')}${chip('txtstyle', 'exit', 'Fire exit', o.style === 'exit')}${chip('txtstyle', 'plain', 'Plain', o.style === 'plain')}</div><div class="pe-row"><label>Size</label>${[[0.8, 'S'], [1, 'M'], [1.3, 'L']].map(([v, l]) => chip('txtsize', v, l, Math.abs((o.size || 1) - v) < 0.01)).join('')}</div>${del}`;
     if (o.t === 'dim') return `<h3>Measurement</h3><div class="pe-row"><label>Shows</label><input class="pe-in" data-f="lab" maxlength="30" value="${esc(o.lab || '')}" placeholder="${mmPerM(S.doc) ? 'worked out from the scale' : 'type a length, e.g. 4.2 m'}"></div>${del}`;
     if (o.t === 'north') return `<h3>North arrow</h3><div class="pe-row"><label>Turn</label><button class="pe-btn small" data-act="nrot" data-v="-45">\u21ba 45\u00b0</button><button class="pe-btn small" data-act="nrot" data-v="45">\u21bb 45\u00b0</button><input class="pe-in" style="max-width:80px" type="number" step="5" data-f="nrotf" value="${Math.round(o.rot || 0)}"></div>${del}`;
-    if (o.t === 'pen') return `<h3>Pencil mark</h3><div class="pe-row"><label>Thickness</label>${[[0.3, 'Thin'], [0.5, 'Normal'], [1, 'Thick']].map(([v, l]) => chip('pensize', v, l, Math.abs(o.w - v) < 0.01)).join('')}</div>${del}`;
+    if (isWall(o)) {
+      const closed = isClosedWall(o);
+      return `<h3>${closed ? 'Room' : 'Wall'}</h3><div class="pe-row"><label>Thickness</label>${thickChips('pensize', o.w)}</div>
+        ${!closed && o.pts.length < 3 ? '' : `<div class="pe-row">${chip('wallclose', '', closed ? 'Closed room' : 'Close it into a room', closed)}</div>`}
+        <div class="pe-row">${chip('wallortho', '', 'Keep walls straight', S.wallOrtho)}</div>
+        <p>Drag a round handle to move a corner. Drag a faint dot to push that side in or out. Tap a faint dot to add a corner. Drag the line itself to move it all. Tap a handle, then Delete point, to remove a corner. Walls that meet at a corner move together.</p>${S.selV >= 0 ? `<div class="pe-row"><button class="pe-btn small danger" data-act="delpt">Delete point</button></div>` : ''}${del}`;
+    }
+    if (o.t === 'pen') return `<h3>Pencil mark</h3><div class="pe-row"><label>Thickness</label>${[[0.3, 'Thin'], [0.5, 'Normal'], [1, 'Thick']].map(([v, l]) => chip('pensize', v, l, Math.abs(o.w - v) < 0.01)).join('')}</div><p>A pencil line can be moved but not reshaped. To change its shape, turn it into a wall.</p><div class="pe-row"><button class="pe-btn small" data-act="makewall">Make it a wall</button></div>${del}`;
     return del;
   }
   const countNumber = n => [S.doc, ...(S.ctx.otherDocs || [])].reduce((a, d) => a + numbersIn(d).filter(x => x === n).length, 0);
 
   // ── Panel events ────────────────────────────────────────────────────────────
   function setTool(t) {
-    S.tool = t; S.draft = null; S.scaleDraft = null; S.dimDraft = null; S.cursor = null;
-    if (t !== 'select' && t !== 'device') { /* keep the selection so its handles stay while you look */ }
+    S.tool = t; S.draft = null; S.scaleDraft = null; S.dimDraft = null; S.cursor = null; S.guides = []; S.snapHit = null;
+    if (t === 'wall' || t === 'room') { S.sel = null; S.selV = -1; }   // nothing stays highlighted while walls are drawn
+    if (isPhone()) showPanel(t === 'device' || t === 'drawing' || t === 'cable');   // on a phone the panel is only open for the tools that need it
+    else if ((t === 'device' || t === 'drawing') && !S.panelOpen) showPanel(true);  // the kinds of device are in the panel
     if (t === 'device') { S.sel = null; S.selV = -1; if (SYMBOLS[S.armed.k].numbered && S.armed.num == null) S.armed.num = nextFree(); }
     refresh();
   }
-  function refresh() { renderTools(); panelHtml(); updateHint(); render(true); }
+  function refresh() { root.dataset.tool = S.tool; renderTools(); panelHtml(); updateHint(); renderOverlays(); render(true); }
+  // A line or room being drawn gets Finish, Undo and Cancel on the drawing itself
+  function renderOverlays() {
+    const d = S.draft, bar = !!(d && d.pts.length && d.t !== 'pen');
+    el.draftbar.hidden = !bar;
+    if (bar) {
+      const key = d.t + d.pts.length;
+      if (el.draftbar.dataset.k !== key) {
+        el.draftbar.dataset.k = key;
+        el.draftbar.innerHTML = d.t === 'room' ? `<button class="pe-btn" data-act="cancel">Cancel</button>`
+          : `<button class="pe-btn on" data-act="finish">${d.t === 'cab' || d.t === 'wall' ? 'Finish' : 'Close shape'}</button><button class="pe-btn" data-act="undopt">Undo point</button><button class="pe-btn" data-act="cancel">Cancel</button>`;
+      }
+    }
+  }
+  function showPanel(on) {
+    if (S.panelOpen === on) return;
+    S.panelOpen = on;
+    root.classList.toggle('pe-nopanel', !on);
+    el.panelbtn.setAttribute('aria-pressed', String(on));
+    panelHtml();
+    requestAnimationFrame(() => { if (S.fitted) fit(); else applyView(); render(true); });
+  }
+  // On a phone the panel folds away while the plan is worked on, and opens when it is needed
+  const phonePanel = on => { if (isPhone()) { showPanel(on); if (on) revealSel(); } };
+  function revealSel() {
+    const o = selObj(); if (!o) return;
+    requestAnimationFrame(() => {   // once the panel has changed the size of the plan
+      applyView();
+      const pts = o.t === 'dim' ? [o.a, o.b] : o.pts ? o.pts : [[o.x - 3, o.y - 3], [o.x + 3, o.y + 3]];
+      const x1 = Math.min(...pts.map(q => q[0])), x2 = Math.max(...pts.map(q => q[0])), y1 = Math.min(...pts.map(q => q[1])), y2 = Math.max(...pts.map(q => q[1]));
+      const m = 22 / pxPerMm(), vy2 = S.view.y + S.view.h - 60 / pxPerMm(), vy1 = S.view.y + m, vx2 = S.view.x + S.view.w - 60 / pxPerMm(), vx1 = S.view.x + m;
+      let dx = 0, dy = 0;
+      if (y2 > vy2) dy = Math.min(y2 - vy2, y1 - vy1); else if (y1 < vy1) dy = y1 - vy1;
+      if (x2 > vx2) dx = Math.min(x2 - vx2, x1 - vx1); else if (x1 < vx1) dx = x1 - vx1;
+      if (dx || dy) { S.view.x += dx; S.view.y += dy; applyView(); renderUi(); }
+    });
+  }
+  function updateToolsFade() { const t = el.tools; t.classList.toggle('more', t.scrollWidth > t.clientWidth + t.scrollLeft + 6 || t.scrollHeight > t.clientHeight + t.scrollTop + 6); }
   function renderTools() {
     el.tools.innerHTML = TOOLS.map(([id, ic, label]) => `<button class="pe-tool${S.tool === id ? ' on' : ''}" data-act="tool" data-v="${id}" aria-label="${label}" aria-pressed="${S.tool === id}"><span class="ic">${ic}</span>${label}</button>`).join('');
     root.querySelector('[data-act="undo"]').disabled = S.hi <= 0;
     root.querySelector('[data-act="redo"]').disabled = S.hi >= S.hist.length - 1;
+    updateToolsFade();
   }
   async function onAct(act, v, btn) {
     const o = selObj(), d = S.doc;
@@ -702,10 +953,15 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       case 'zonefill': S.zoneFill = !S.zoneFill; refresh(); return;
       case 'snapto': S.snapTo = !S.snapTo; refresh(); return;
       case 'grid': S.grid = !S.grid; refresh(); return;
-      case 'sym': S.armed.k = v; S.armed.num = SYMBOLS[v].numbered ? (S.armed.num != null ? S.armed.num : nextFree()) : null; if (S.tool !== 'device') S.tool = 'device'; refresh(); return;
-      case 'row': { const r = rowOf(+v); if (!r) return; S.armed.num = r.no; S.armed.k = guessKind(r.type, S.ctx.system) || (SYMBOLS[S.armed.k].numbered ? S.armed.k : 'smoke'); refresh(); return; }
-      case 'cable': S.cable = v; if (S.draft && S.draft.t === 'cab') S.draft.k = v; refresh(); return;
+      case 'sym': S.armed.k = v; S.armed.num = SYMBOLS[v].numbered ? (S.armed.num != null ? S.armed.num : nextFree()) : null; if (S.tool !== 'device') S.tool = 'device'; refresh(); phonePanel(false); return;
+      case 'row': { const r = rowOf(+v); if (!r) return; S.armed.num = r.no; S.armed.k = guessKind(r.type, S.ctx.system) || (SYMBOLS[S.armed.k].numbered ? S.armed.k : 'smoke'); refresh(); phonePanel(false); return; }
+      case 'cable': S.cable = v; if (S.draft && S.draft.t === 'cab') S.draft.k = v; refresh(); phonePanel(false); return;
       case 'ortho': S.ortho = !S.ortho; refresh(); return;
+      case 'wallw': S.wallW = +v; refresh(); return;
+      case 'wallortho': S.wallOrtho = !S.wallOrtho; refresh(); return;
+      case 'wallclose': if (o && isWall(o)) { if (isClosedWall(o)) o.pts.pop(); else if (o.pts.length >= 3) o.pts.push(o.pts[0].slice()); S.selV = -1; commit(); refresh(); } return;
+      case 'makewall': if (o && o.t === 'pen' && !isWall(o)) { const pts = simplify(o.pts, 0.8); if (pts.length >= 2) { o.pts = pts; o.k = 'wall'; o.col = C.wall; o.w = S.wallW; S.selV = -1; commit(); refresh(); } } return;
+      case 'panel': showPanel(!S.panelOpen); return;
       case 'finish': finishDraft(); return;
       case 'undopt': if (S.draft) { S.draft.pts.pop(); if (!S.draft.pts.length) S.draft = null; refresh(); } return;
       case 'cancel': S.draft = null; refresh(); return;
@@ -857,7 +1113,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       if (b.dataset.m === 'zone') previewZone();
       else if (b.dataset.m === 'fit') { fit(); render(true); }
       else if (b.dataset.m === 'help') modal((card, close) => {
-        card.innerHTML = `<h2>How to use the editor</h2><p><b>Move around:</b> drag the background, or use two fingers. Pinch or use + and \u2212 to zoom.</p><p><b>Add a device:</b> choose Devices, pick the kind, tap the plan. Numbered devices take the next number from the certificate\u2019s list.</p><p><b>Change something:</b> choose Select, tap it, then use the panel or drag it. Drag the round handles to reshape or turn it.</p><p><b>Scale:</b> choose Scale, tap the two ends of a length you know, then type how long it is.</p><p><b>Undo:</b> the arrows at the top. Everything is saved on this device as you go.</p><div class="pe-row" style="justify-content:flex-end"><button class="pe-btn on" data-x="ok">Got it</button></div>`;
+        card.innerHTML = `<h2>How to use the editor</h2><p><b>Move around:</b> drag the background, or use two fingers. In the drawing tools hold Space and drag, or drag with the right mouse button. Pinch, scroll the wheel, or use + and \u2212 to zoom. Double click the background to zoom in.</p><p><b>Draw walls:</b> choose Walls and tap the corners. Tap the last corner again to end, or the first corner to close a room. Room draws a box by dragging. Choose Select and tap a wall: drag a round handle to move a corner, a faint dot to push a side, or the line to move it all.</p><p><b>Add a device:</b> choose Devices, pick the kind, tap the plan. Numbered devices take the next number from the certificate\u2019s list.</p><p><b>Change something:</b> choose Select, tap it, then use the panel or drag it. Drag the round handles to reshape or turn it.</p><p><b>Scale:</b> choose Scale, tap the two ends of a length you know, then type how long it is.</p><p><b>Undo:</b> the arrows at the top. Everything is saved on this device as you go.</p><div class="pe-row" style="justify-content:flex-end"><button class="pe-btn on" data-x="ok">Got it</button></div>`;
         card.addEventListener('click', ev => { if (ev.target.closest('[data-x]')) close(true); });
       });
       else if (b.dataset.m === 'trash') {
@@ -872,13 +1128,16 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   let resolveFn;
   const result = new Promise(r => { resolveFn = r; });
   async function finish(skipSave) {
-    if (S.draft && S.draft.pts.length >= 2 && S.draft.t !== 'pen') finishDraft();
+    S.scaleAsked = true;   // closing the plan never asks a question
+    if (S.draft && S.draft.pts.length >= 2 && S.draft.t !== 'pen' && S.draft.t !== 'room') finishDraft();
     if (!skipSave) {
       await flush();
       // the last changes could not be stored on this device: the plan is not closed on them without being asked
       if (S.dirty && !(await confirmBox('The latest changes are not saved', 'They could not be stored on this device. If you close the plan now, they are lost.', 'Close and lose them', true))) return;
     }
     document.removeEventListener('keydown', onKey);
+    document.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('blur', onBlur);
     window.removeEventListener('resize', onResize);
     cancelAnimationFrame(raf); clearTimeout(S.timer);
     root.remove();
@@ -886,7 +1145,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     kick(0);
     resolveFn({ rev: S.rev, plan: S.plan, doc: S.doc, changed: S.changed, trashed: S.trashed });
   }
-  function onResize() { applyView(); render(true); }
+  function onResize() { if (S.fitted) fit(); else applyView(); render(true); }
 
   el.svg.addEventListener('pointerdown', onDown);
   el.svg.addEventListener('pointermove', onMove);
@@ -894,12 +1153,18 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   el.svg.addEventListener('pointercancel', onUp);
   el.svg.addEventListener('wheel', onWheel, { passive: false });
   el.svg.addEventListener('dblclick', onDbl);
-  el.svg.addEventListener('contextmenu', e => { e.preventDefault(); if (S.draft) { S.draft = null; refresh(); } });
+  el.svg.addEventListener('contextmenu', e => { e.preventDefault(); if (S.draft && !S.panMoved) { S.draft = null; refresh(); } });   // a right click cancels the line; a right-button drag only moves around
+  el.draftbar.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) onAct(b.dataset.act, b.dataset.v, b); });
+  el.tools.addEventListener('scroll', updateToolsFade);
   document.addEventListener('keydown', onKey);
+  document.addEventListener('keyup', onKeyUp);
+  const onBlur = () => { S.space = false; el.svg.style.cursor = ''; };
+  window.addEventListener('blur', onBlur);
   window.addEventListener('resize', onResize);
 
   el.sub.textContent = `Revision ${S.rev.rev}${S.rev.status === 'draft' ? ' (draft)' : ''}${S.ctx.subtitle ? ' \u00b7 ' + S.ctx.subtitle : ''}`;
   showSave('');
+  root.classList.toggle('pe-nopanel', !S.panelOpen); el.panelbtn.setAttribute('aria-pressed', String(S.panelOpen));
   fit();
   renderTools(); panelHtml(); updateHint();
   await loadSource().catch(e => { console.warn('Plan: drawing not loaded', e); toastMsg('The drawing under this plan could not be shown.'); });

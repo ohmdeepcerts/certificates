@@ -1,8 +1,14 @@
 {
-  "v": "2.4.104",
-  "build": 286,
-  "new": 4,
+  "v": "2.4.105",
+  "build": 287,
+  "new": 6,
   "changes": [
+    "New: Draw the walls of a floor plan yourself. Choose Walls and tap each corner, or choose Room and drag a box. The first wall asks how long it is in real life, so the scale is set straight away and the length of every wall shows in metres. The walls print on the plan page, under the devices.",
+    "New: Change a wall or a room after you draw it. Choose Select and tap it. Drag a round handle to move a corner, drag a small dot to push a whole side in or out, or drag the line to move everything. Walls that meet at a corner move together.",
+    "Improved: The floor plan screen is easier to use. A new plan starts on the Walls tool with three steps to follow, the tools are in the order you need them, lines come out straight and upright by themselves, and corners line up with each other.",
+    "Improved: On a phone the floor plan options fold down to one line, so most of the screen is the plan. They open by themselves when you need them, and the handles are bigger for a finger.",
+    "Changed: The Outline tool is now called Coverage limit, which is what it does.",
+    "Changed: A floor plan you made before this update, and every certificate you issued before it, prints exactly as before.",
     "New: Floor plans can now also go on a Fire Alarm inspection and servicing report (FA.4), a Fire Alarm verification certificate (FA.6), an AOV service certificate (AOV.2) and an AOV condition report (AOV.3). The plan prints on its own A4 page after the certificate, the same as on the installation certificates, and the certificate keeps its own frozen copy of the plan.",
     "Changed: On a Fire Alarm extension (FA.5), inspection and servicing (FA.4) or verification (FA.6) certificate, the device list holds only the devices you tested or worked on. A device you place on a plan no longer gets a number by itself: tap its row in the list to give it that number, and leave every other device without one. A plan of the whole system is no longer stopped because it shows more devices than the list.",
     "Changed: A plan on an inspection, service, condition or verification certificate is headed As found, not As installed, because it shows what you found on the visit.",

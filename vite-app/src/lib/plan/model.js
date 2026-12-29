@@ -18,7 +18,7 @@ export const FRAME = { landscape: { w: 201, h: 120 }, portrait: { w: 195, h: 160
 // Colours (the printed pages and the screen use the same ones)
 export const C = {
   ink: '#1c1010', red: '#c01818', dred: '#7a1010', teal: '#0b6e8a', green: '#1a6b40', orange: '#c46a10', grey: '#7a6a6a',
-  zoneLine: '#8a2a8a',
+  zoneLine: '#8a2a8a', wall: '#3d3535',
   smokeCov: 'rgba(29,78,216,0.07)', smokeLine: 'rgba(29,78,216,0.55)', heatCov: 'rgba(224,136,48,0.16)', heatLine: 'rgba(196,106,16,0.75)',
   mcpCov: 'rgba(192,24,24,0.03)', mcpLine: 'rgba(192,24,24,0.35)',
 };
@@ -167,7 +167,7 @@ export function cleanDoc(raw) {
   if (d.scale && num(d.scale.mmPerM) > 0) {
     const s = d.scale;
     out.scale = { mmPerM: round(num(s.mmPerM), 5), how: ['line', 'preset'].includes(s.how) ? s.how : 'preset' };
-    if (s.line && pt(s.line.a, f.w, f.h) && pt(s.line.b, f.w, f.h) && num(s.line.m) > 0) out.scale.line = { a: pt(s.line.a, f.w, f.h), b: pt(s.line.b, f.w, f.h), m: num(s.line.m) };
+    if (s.line && pt(s.line.a, f.w, f.h) && pt(s.line.b, f.w, f.h) && num(s.line.m) > 0) out.scale.line = { a: pt(s.line.a, f.w, f.h), b: pt(s.line.b, f.w, f.h), m: num(s.line.m), ...(s.line.w ? { w: 1 } : {}) };   // w: the known length is one of the plan's walls (an older app drops this mark and only shows the pink line while editing)
   }
   const seen = new Set();
   (Array.isArray(d.objs) ? d.objs : []).slice(0, 3000).forEach(o => {
@@ -196,7 +196,7 @@ export function cleanDoc(raw) {
       const l = { id, t, pts };
       if (t === 'cab') { l.k = CABLES[o.k] ? o.k : 'std'; if (o.lab) l.lab = str(o.lab, 40); if (['fire', 'aov', 'both'].includes(o.sys)) l.sys = o.sys; if (num(o.labAt) > 0 && num(o.labAt) < 1) l.labAt = round(num(o.labAt), 3); }
       if (t === 'zone') { l.z = Math.max(1, Math.floor(num(o.z, 1))); l.name = str(o.name, 80); if (o.edge === 'all') l.edge = 'all'; const lp = pt(o.lab, f.w, f.h); if (lp) l.lab = lp; }
-      if (t === 'pen') { l.col = /^#[0-9a-f]{6}$/i.test(o.col) ? o.col : C.ink; l.w = clamp(num(o.w, 0.5), 0.2, 3); }
+      if (t === 'pen') { l.col = /^#[0-9a-f]{6}$/i.test(o.col) ? o.col : C.ink; l.w = clamp(num(o.w, 0.5), 0.2, 3); if (o.k === 'wall') l.k = 'wall'; }   // a wall is a pen line that can be reshaped; an older app keeps it as a plain line
       if (t === 'outline') l.vis = !!o.vis;
       out.objs.push(l);
     } else if (t === 'txt') {
@@ -215,12 +215,15 @@ export function cleanDoc(raw) {
 }
 
 // ── Layers and visibility ──────────────────────────────────────────────────
+// Walls: a pen line marked k:'wall'. A room is a wall whose last point is the first point again, so an older app still draws it closed.
+export const isWall = o => !!o && o.t === 'pen' && o.k === 'wall';
+export const isClosedWall = o => isWall(o) && o.pts.length >= 4 && dist(o.pts[0], o.pts[o.pts.length - 1]) < 0.01;
 export function layerOf(o) {
   if (o.layer) return o.layer;
   if (o.t === 'sym') return SYMBOLS[o.k].layer;
   if (o.t === 'cab') return 'wiring';
   if (o.t === 'zone') return 'both';
-  if (o.t === 'north' || o.t === 'outline') return 'always';
+  if (o.t === 'north' || o.t === 'outline' || isWall(o)) return 'always';
   return 'notes';
 }
 
@@ -238,9 +241,9 @@ export function isVisible(o, L) {
 
 // ── Scale ──────────────────────────────────────────────────────────────────
 export const mmPerM = doc => (doc && doc.scale && doc.scale.mmPerM > 0) ? doc.scale.mmPerM : 0;
-export function scaleFromLine(a, b, metres) {
+export function scaleFromLine(a, b, metres, wall = false) {
   const m = Number(metres), d = dist(a, b);
-  return (m > 0 && d > 0) ? { mmPerM: round(d / m, 5), how: 'line', line: { a, b, m } } : null;
+  return (m > 0 && d > 0) ? { mmPerM: round(d / m, 5), how: 'line', line: { a, b, m, ...(wall ? { w: 1 } : {}) } } : null;
 }
 export function scaleFromRatio(n) { return n > 0 ? { mmPerM: round(1000 / n, 5), how: 'preset' } : null; }
 // "1:200", or "" when the scale is not known. k: how much the picture has been enlarged or shrunk to fit a frame

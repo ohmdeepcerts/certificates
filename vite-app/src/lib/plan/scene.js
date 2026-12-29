@@ -17,10 +17,10 @@
 //  Every shape made for an object carries oid (that object's id) so the editor can tell what was touched.
 // ============================================================
 import {
-  C, CABLES, CABLE_ORDER, DIRS, FS, SYMBOLS, R_SYMBOL, ALL_LAYERS, isVisible, mmPerM, coverageR, zoneStyle, frameOf, dist, barMetres, scaleText, clamp,
+  C, CABLES, CABLE_ORDER, DIRS, FS, SYMBOLS, R_SYMBOL, ALL_LAYERS, isVisible, isWall, isClosedWall, mmPerM, coverageR, zoneStyle, frameOf, dist, barMetres, scaleText, clamp,
 } from './model.js';
 import { symbolShapes, placeShapes, symbolReach } from './symbols.js';
-import { pointAlong, sharedEdges, visualCenter } from './geom.js';
+import { pointAlong, sharedEdges, visualCenter, pointInPoly } from './geom.js';
 
 // ── Measuring text (needs the fonts to be loaded for exact widths) ──────────
 let _measureFn = null, _ctx = null;
@@ -76,6 +76,75 @@ export function buildScene(doc, o = {}) {
     return { w: w + 2 * px, h: h + 2 * py };
   };
 
+  // A map of the sheet for a plan with walls: which 2 mm squares hold a wall, a mark, a word, a line or the edge of a zone. The scale bar and the zone names use it to
+  // keep off everything that is drawn. It is made when first asked for, and a name that is placed is added to it, so the next name and the bar keep off that too.
+  // An older plan has no walls and never asks for it, so it is drawn exactly as before.
+  let _grid = null;
+  const gridOf = () => _grid || (_grid = (() => {
+    const cell = 2, nx = Math.ceil(V.fw / cell) + 2, ny = Math.ceil(V.fh / cell) + 2, cnt = new Int32Array(nx * ny), ps = new Int32Array((nx + 1) * (ny + 1));
+    let dirty = true;
+    const mark = (x, y) => { const cx = Math.floor(x / cell), cy = Math.floor(y / cell); if (cx >= 0 && cx < nx && cy >= 0 && cy < ny) { cnt[cy * nx + cx]++; dirty = true; } };
+    const along = (q, step, close) => {
+      for (let i = 0; i + 1 < q.length + (close ? 1 : 0); i++) {
+        const u = q[i], w = q[(i + 1) % q.length], n = Math.max(1, Math.ceil(Math.hypot(w[0] - u[0], w[1] - u[1]) / step));
+        for (let j = 0; j <= n; j++) mark(u[0] + (w[0] - u[0]) * j / n, u[1] + (w[1] - u[1]) * j / n);
+      }
+    };
+    objs.forEach(ob => {
+      if (ob.t === 'sym') {
+        const c = P(ob.x, ob.y); mark(c[0], c[1]);
+        for (let k = 0; k < 8; k++) mark(c[0] + Math.cos(k * Math.PI / 4) * 3.2, c[1] + Math.sin(k * Math.PI / 4) * 3.2);
+        mark(c[0] + 3.6, c[1] - 3.6); mark(c[0] + 2.2, c[1] - 3.6); mark(c[0] + 5, c[1] - 3.6); mark(c[0] + 3.6, c[1] - 5); mark(c[0] + 3.6, c[1] - 2.2);   // the number badge
+      }
+      else if (ob.t === 'txt') { const c = P(ob.x, ob.y), w = textWidth(ob.s, FS.label * (ob.size || 1), 600) + 2; for (let x = c[0] - w / 2; x <= c[0] + w / 2; x += cell) mark(x, c[1]); }
+      else if (ob.t === 'north') { const c = P(ob.x, ob.y); mark(c[0], c[1]); for (let k = 0; k < 12; k++) mark(c[0] + Math.cos(k * Math.PI / 6) * 6, c[1] + Math.sin(k * Math.PI / 6) * 6); }
+      else if (ob.t === 'dim') along([P(ob.a[0], ob.a[1]), P(ob.b[0], ob.b[1])], 1.5);
+      else if (ob.t === 'zone') along(PP(ob.pts), 2, true);
+      else if (ob.pts && !(ob.t === 'outline' && !ob.vis)) along(PP(ob.pts), isWall(ob) ? 1.2 : 1.5, false);
+    });
+    // how many marks lie in the squares touched by the rectangle x0, y0 to x1, y1 (sheet mm)
+    const hits = (x0, y0, x1, y1) => {
+      if (dirty) {
+        for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) ps[(y + 1) * (nx + 1) + x + 1] = cnt[y * nx + x] + ps[y * (nx + 1) + x + 1] + ps[(y + 1) * (nx + 1) + x] - ps[y * (nx + 1) + x];
+        dirty = false;
+      }
+      const a = Math.max(0, Math.floor(x0 / cell)), b = Math.min(nx - 1, Math.floor(x1 / cell)), c = Math.max(0, Math.floor(y0 / cell)), d = Math.min(ny - 1, Math.floor(y1 / cell));
+      return a > b || c > d ? 0 : ps[(d + 1) * (nx + 1) + b + 1] - ps[c * (nx + 1) + b + 1] - ps[(d + 1) * (nx + 1) + a] + ps[c * (nx + 1) + a];
+    };
+    // a name or any other thing that has been placed: it counts as drawn from now on
+    const addRect = (x0, y0, x1, y1) => {
+      for (let y = Math.max(0, Math.floor(y0 / cell)); y <= Math.min(ny - 1, Math.floor(y1 / cell)); y++) for (let x = Math.max(0, Math.floor(x0 / cell)); x <= Math.min(nx - 1, Math.floor(x1 / cell)); x++) cnt[y * nx + x]++;
+      dirty = true;
+    };
+    return { cell, hits, addRect };
+  })());
+
+  // Where the name of a zone goes on a plan with walls. The old place (the middle of the zone) when nothing is drawn there; otherwise the nearest place inside the zone
+  // where the name hides nothing (a device, its number, a word, a cable or a wall). When the zone has no such place the name stays in the middle, as it always did.
+  const zoneNameAt = (z, x, y) => {
+    const w = textWidth('ZONE ' + z.z, FS.zone, 900), h = FS.zone * 1.15, hw = w / 2 + 2.2 + 0.3, hh = h / 2 + 1.1 + 0.3, g = gridOf();
+    const put = (px, py) => [hw * 2 >= V.fw ? V.fw / 2 : clamp(px, hw, V.fw - hw), hh * 2 >= V.fh ? V.fh / 2 : clamp(py, hh, V.fh - hh)];
+    const hidden = q => g.hits(q[0] - hw - 0.8, q[1] - hh - 0.8, q[0] + hw + 0.8, q[1] + hh + 0.8);
+    const zp = PP(z.pts);
+    const within = q => [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [1, 0], [0, 1], [-1, 0]].every(d => pointInPoly([q[0] + d[0] * hw, q[1] + d[1] * hh], zp));
+    let at = put(x, y);
+    if (hidden(at) > 0) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      zp.forEach(q => { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); });
+      const step = Math.max(1, Math.sqrt(((x1 - x0) * (y1 - y0)) / 5000));
+      let full = null, fd = Infinity, part = null, pd = Infinity;
+      for (let py = y0; py <= y1; py += step) for (let px = x0; px <= x1; px += step) {
+        const q = put(px, py);
+        if (!pointInPoly(q, zp) || hidden(q) > 0) continue;
+        const d = (q[0] - at[0]) ** 2 + (q[1] - at[1]) ** 2;
+        if (within(q)) { if (d < fd) { fd = d; full = q; } } else if (d < pd) { pd = d; part = q; }
+      }
+      at = full || part || at;
+    }
+    g.addRect(at[0] - hw, at[1] - hh, at[0] + hw, at[1] + hh);
+    return at;
+  };
+
   // 1  the drawing under the marks
   if (o.bg && doc.bgBox) {
     const b = doc.bgBox, [tx, ty] = P(b.x, b.y);
@@ -106,6 +175,12 @@ export function buildScene(doc, o = {}) {
     zones.filter(z => z.edge === 'all').forEach(z => add({ k: 'poly', pts: PP(z.pts), close: true, stroke: C.zoneLine, sw: 0.55, dash: [3.2, 1.1, 0.7, 1.1], cap: 'butt', oid: z.id, cls: 'zone' }));
   }
 
+  // 2b  walls: the base of the drawing, under the circles, the cables and the devices. A room is closed with a join; an older app draws its repeated first point
+  objs.filter(isWall).forEach(ob => {
+    const closed = isClosedWall(ob);
+    add({ k: 'poly', pts: PP(closed ? ob.pts.slice(0, -1) : ob.pts), close: closed, stroke: ob.col, sw: ob.w, cap: 'square', join: 'miter', oid: ob.id, cls: 'wall' });
+  });
+
   // 3  coverage circles, cut off at the building outline when there is one
   const wantCov = o.coverage;
   if (wantCov && mpm > 0) {
@@ -134,7 +209,7 @@ export function buildScene(doc, o = {}) {
   });
 
   // 5  pen marks
-  objs.filter(ob => ob.t === 'pen').forEach(ob => add({ k: 'poly', pts: PP(ob.pts), close: false, stroke: ob.col, sw: ob.w, cap: 'round', join: 'round', oid: ob.id, cls: 'pen' }));
+  objs.filter(ob => ob.t === 'pen' && !isWall(ob)).forEach(ob => add({ k: 'poly', pts: PP(ob.pts), close: false, stroke: ob.col, sw: ob.w, cap: 'round', join: 'round', oid: ob.id, cls: 'pen' }));
 
   // 6  symbols, in number order so that they always stack the same way
   const syms = objs.filter(ob => ob.t === 'sym').sort((a, b) => (a.num || 0) - (b.num || 0) || (a.id < b.id ? -1 : 1));
@@ -174,8 +249,11 @@ export function buildScene(doc, o = {}) {
     const text = ob.lab || (real ? (real >= 10 ? real.toFixed(1) : real.toFixed(2)).replace(/\.?0+$/, '') + ' m' : '');
     if (text && showLabels) pill((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, text, { size: FS.dim, weight: 600, color: C.ink, oid: ob.id });
   });
+  const walled = objs.some(isWall);
   if (o.zoneLabels) zones.forEach(z => {
-    const st = zoneStyle(z.z), c = z.lab || visualCenter(z.pts), [x, y] = P(c[0], c[1]);
+    const st = zoneStyle(z.z), c = z.lab || visualCenter(z.pts);
+    let [x, y] = P(c[0], c[1]);
+    if (walled && !z.lab) [x, y] = zoneNameAt(z, x, y);
     pill(x, y, 'ZONE ' + z.z, { size: FS.zone, weight: 900, color: st.ink, fill: 'rgba(255,255,255,0.93)', stroke: st.ink, sw: 0.5, padX: 2.2, padY: 1.1, rr: 2.2, oid: z.id });
   });
 
@@ -200,8 +278,38 @@ export function buildScene(doc, o = {}) {
     add({ k: 'text', s: 'N', x: nx + Math.sin(a) * (nr + 3.4), y: ny - Math.cos(a) * (nr + 3.4), size: FS.north, weight: 900, fill: C.ink, anchor: 'c', oid: north.id });
   }
   if (o.scaleBar !== false && mpm > 0) {
-    const seg = barMetres(mpm), segLen = seg * mpm, sx = 8, sy = V.fh - 9, bh = 1.6;
-    add({ k: 'rect', x: sx - 2, y: sy - 6.6, w: segLen * 2 + 12, h: 12.4, fill: '#fff', cls: 'barbg' });
+    const bh = 1.6;
+    let seg = barMetres(mpm), segLen = seg * mpm, bw = segLen * 2 + 12, sx = 8, sy = V.fh - 9, backing = true;
+    // A plan with walls: the bar must never hide a wall or a mark. It keeps the corner it always had (bottom left) when that is clear, then the other corners
+    // in turn; when a building fills the sheet it goes to the clear place nearest to the bottom left corner, inside the building if need be; when the bar is
+    // too long for any clear place it gets shorter (half, then less); and when nothing is clear at all it is drawn without its white backing, so it hides nothing.
+    // Older plans have no walls, so the bar stays exactly where it was.
+    if (walled) {
+      const g = gridOf(), cell = g.cell;
+      const hits = (bx, by, w) => g.hits(bx - 1, by - 1, bx + w + 1, by + 14.4);
+      const home = [6, V.fh - 15.6];
+      // the best place for a bar w mm wide: the first clear corner, else the clear place nearest to home, else the place with the fewest marks under it
+      const spotFor = w => {
+        const corners = [home, [V.fw - 6 - w, V.fh - 15.6], [6, 3], [V.fw - 6 - w, 3]];
+        let best = null, least = Infinity;
+        for (const c of corners) { const h = hits(c[0], c[1], w); if (h < least) { least = h; best = c; } if (h === 0) return { at: c, n: 0 }; }
+        let bestD = Infinity;
+        for (let by = 3; by <= V.fh - 15.6 + 0.01; by += cell) for (let bx = 3; bx <= V.fw - 3 - w + 0.01; bx += cell) {
+          const h = hits(bx, by, w), d = Math.hypot(bx - home[0], by - home[1]);
+          if (h < least || (h === least && d < bestD)) { least = h; bestD = d; best = [bx, by]; }
+        }
+        return { at: best, n: least };
+      };
+      let pick = null;
+      for (const m of [100, 50, 20, 10, 5, 2, 1, 0.5].filter(x => x <= seg)) {
+        if (m < seg && m * mpm < 8) break;                          // never a bar shorter than about 16 mm
+        const w = m * mpm * 2 + 12, r = spotFor(w);
+        if (!pick || r.n < pick.n) pick = { m, w, at: r.at, n: r.n };
+        if (r.n === 0) break;
+      }
+      seg = pick.m; segLen = seg * mpm; bw = pick.w; sx = pick.at[0] + 2; sy = pick.at[1] + 6.6; backing = pick.n === 0;
+    }
+    if (backing) add({ k: 'rect', x: sx - 2, y: sy - 6.6, w: bw, h: 12.4, fill: '#fff', cls: 'barbg' });
     add({ k: 'rect', x: sx, y: sy, w: segLen * 2, h: bh, stroke: C.ink, sw: 0.3 });
     add({ k: 'rect', x: sx, y: sy, w: segLen, h: bh, fill: C.ink });
     [[0, '0'], [1, String(seg)], [2, seg * 2 + ' m']].forEach(([i, s]) => add({ k: 'text', s, x: sx + i * segLen, y: sy + bh + 2.6, size: FS.scale * 0.95, weight: 600, fill: C.ink, anchor: i === 2 ? 'l' : 'c' }));
@@ -209,7 +317,8 @@ export function buildScene(doc, o = {}) {
   }
 
   // 11  the line that set the scale (shown only while editing)
-  if (o.edit && doc.scale && doc.scale.line) {
+  // (not when the known length is one of the plan's own walls: the wall shows its own length, and the line would stay behind when the wall is moved)
+  if (o.edit && doc.scale && doc.scale.line && !doc.scale.line.w) {
     const { a, b, m } = doc.scale.line, A = P(a[0], a[1]), B = P(b[0], b[1]);
     add({ k: 'poly', pts: [A, B], close: false, stroke: '#d6249f', sw: 0.4, dash: [1.4, 0.8], cls: 'cal' });
     [A, B].forEach(e => add({ k: 'circle', x: e[0], y: e[1], r: 0.9, fill: '#d6249f', cls: 'cal' }));

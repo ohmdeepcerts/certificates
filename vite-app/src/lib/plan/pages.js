@@ -246,7 +246,7 @@ export function summaryPages(host, sheets, zones, checks, total) {
   zones.forEach(z => rows.push([z.att.dwg || 'Z', 'Zone plan \u2014 for the control panel', z.shows, 'to fit', 'R' + (z.rev || 1), z.pageNo]));
   const from = sheets.concat(zones.map(z => ({ doc: z.frames[0] && z.frames[0].doc }))).map(e => e.doc).filter(Boolean);
   const bases = [...new Set(from.map(d => d.bg && d.bg.name ? d.bg.name + (d.bg.origin === 'pdf' ? ' (imported PDF)' : d.bg.origin === 'photo' ? ' (photo)' : '') : '').filter(Boolean))];
-  const scaled = [...new Set(from.map(d => d.scale ? (d.scale.how === 'line' ? 'Taken from a known length of ' + d.scale.line.m + ' m drawn over the plan' : 'Chosen as 1:' + Math.round(1000 / d.scale.mmPerM)) : 'Not set').filter(Boolean))];
+  const scaled = [...new Set(from.map(d => d.scale ? (d.scale.how === 'line' ? (d.scale.line.w ? 'Taken from the known length of a wall: ' + d.scale.line.m + ' m' : 'Taken from a known length of ' + d.scale.line.m + ' m drawn over the plan') : 'Chosen as 1:' + Math.round(1000 / d.scale.mmPerM)) : 'Not set').filter(Boolean))];
   const anyCov = sheets.some(e => e.att.cov && e.rows.some(r => r.icon.t === 'cov'));
   // up to six drawings: a drawing's words may take two lines; more than that and each row is one line, so the table stays short
   const nLines = rows.length <= 6 ? 2 : 1;
