@@ -1,6 +1,6 @@
 // The look of the plan editor (one style block, added to the page when the editor opens)
 export const EDITOR_CSS = `
-.pe{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;background:#ece6e0;color:#1c1010;font:14px/1.35 Inter,"Helvetica Neue",Arial,sans-serif;-webkit-user-select:none;user-select:none}
+.pe{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;background:#ece6e0;color:#1c1010;font:14px/1.35 Inter,"Helvetica Neue",Arial,sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation;overscroll-behavior:none;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
 .pe *{box-sizing:border-box}
 .pe button{font:inherit;color:inherit;cursor:pointer}
 .pe-top{display:flex;align-items:center;gap:8px;padding:8px 10px;background:linear-gradient(90deg,#7a1010,#c01818);color:#fff;flex:0 0 auto}
@@ -34,7 +34,7 @@ export const EDITOR_CSS = `
 .pe[data-tool=drawing] .pe-svg{cursor:move}
 .pe[data-tool=select] .pe-svg [data-oid]{cursor:move}
 .pe[data-tool=select] .pe-svg [data-h]{cursor:grab}
-.pe-phead{display:none}
+.pe-phwrap{display:none}
 .pe-draftbar[hidden]{display:none}
 .pe-steps{margin:4px 0 0;padding-left:20px}
 .pe-steps li{margin:3px 0}
@@ -56,11 +56,11 @@ export const EDITOR_CSS = `
 .pe-pal{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .pe-sym{display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 2px;border:1px solid #d8c8b8;border-radius:8px;background:#fff;font-size:10.5px;line-height:1.15;text-align:center;min-height:62px}
 .pe-sym.on{border-color:#c01818;background:#fbe9e0}
-.pe-list{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;border:1px solid #e6d8cc;border-radius:8px;padding:4px}
+.pe-list{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;overflow-x:hidden;border:1px solid #e6d8cc;border-radius:8px;padding:4px}
 .pe-li{display:flex;gap:8px;align-items:center;padding:5px 7px;border-radius:6px;border:1px solid transparent;background:#fbf7f3;font-size:12.5px;text-align:left}
 .pe-li.on{border-color:#c01818;background:#fbe9e0}
-.pe-li .no{font-weight:800;min-width:28px;color:#7a1010}
-.pe-li .st{margin-left:auto;font-size:11px;color:#1a6b40;white-space:nowrap}
+.pe-li .num{font-weight:800;min-width:28px;color:#7a1010}
+.pe-li .st{margin-left:auto;font-size:11px;color:#1a6b40;white-space:nowrap;flex:none}
 .pe-li .st.no{color:#9a7858}
 .pe-dirs{display:grid;grid-template-columns:repeat(3,32px);gap:3px}
 .pe-dirs button{min-height:30px;border:1px solid #cdbcae;border-radius:6px;background:#fff;font-size:12px}
@@ -82,6 +82,7 @@ export const EDITOR_CSS = `
 .pe-use{display:flex;gap:8px;align-items:center;font-weight:600;margin-bottom:6px}
 .pe-use input{width:22px;height:22px;accent-color:#7a1010}
 .pe-empty{text-align:center;color:#5a4a4a;padding:28px 12px}
+@media (pointer:coarse){.pe .pe-in,.pe select{font-size:16px}}
 @media (max-width:820px){
   .pe-main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto}
   .pe-nopanel .pe-main{grid-template-columns:minmax(0,1fr)}
@@ -89,9 +90,15 @@ export const EDITOR_CSS = `
   .pe-tools.more{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 30px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 30px),transparent)}
   .pe-tool{min-width:62px;flex:0 0 auto;scroll-snap-align:start}
       .pe-panel{order:3;border-left:0;border-top:1px solid #d8c8b8;max-height:38vh;padding-top:0}
-  .pe-phead{display:flex;position:sticky;top:0;z-index:1;width:calc(100% + 24px);margin:0 -12px 6px;padding:0 14px;min-height:40px;align-items:center;justify-content:space-between;background:#fff;border:0;border-bottom:1px solid #eadfd4;font-weight:800;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#c01818}
-  .pe-phead .chev{font-size:14px}
-  .pe-phead + h3{display:none}
+  .pe-phwrap{display:flex;position:sticky;top:0;z-index:1;width:calc(100% + 24px);margin:0 -12px 6px;align-items:center;gap:4px;background:#fff;border-bottom:1px solid #eadfd4}
+  .pe-phead{display:flex;flex:1 1 auto;min-width:0;min-height:40px;align-items:center;padding:0 0 0 14px;background:transparent;border:0;font-weight:800;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#c01818;text-align:left}
+  .pe-phead span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pe-pq{display:flex;gap:4px;flex:0 0 auto}
+  .pe-q{min-height:32px;padding:3px 10px;border-radius:8px;border:1px solid #cdbcae;background:#fff;font-size:13px;font-weight:700;letter-spacing:0;text-transform:none}
+  .pe-q.danger{border-color:#c01818;color:#c01818}
+  .pe-pchev{flex:0 0 auto;min-width:44px;min-height:40px;border:0;background:transparent;font-size:14px;color:#c01818}
+  .pe-phwrap + h3{display:none}
+  .pe .pe-in,.pe select{font-size:16px}
   .pe-nopanel .pe-panel{display:block;max-height:41px;overflow:hidden}
   .pe-zoom [data-act="panel"]{display:none}
   .pe-stage{order:1}

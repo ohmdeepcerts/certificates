@@ -88,6 +88,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       <div class="pe-panel" data-role="panel"></div>
     </div>`;
   document.body.appendChild(root);
+  root.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });   // Safari: a pinch on the editor never zooms the whole page
   const $ = r => root.querySelector(`[data-role="${r}"]`);
   const el = { svg: $('svg'), page: $('page'), bg: $('bg'), marks: $('marks'), hit: $('hit'), ui: $('ui'), panel: $('panel'), hint: $('hint'), tools: $('tools'), stage: $('stage'), draftbar: $('draftbar'), panelbtn: $('panelbtn'), save: $('save'), title: $('title'), sub: $('sub') };
   el.title.value = plan.title || '';
@@ -95,6 +96,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   document.body.style.overflow = 'hidden';
 
   const isPhone = () => window.innerWidth <= 820;
+  const fingers = () => S.touch || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);   // a finger rather than a mouse
   const frame = () => frameOf(S.doc);
   const pxPerMm = () => { const m = el.svg.getScreenCTM(); return m ? m.a : 3; };
   const toMm = e => { const m = el.svg.getScreenCTM().inverse(), p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return [p.x, p.y]; };
@@ -103,21 +105,38 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   const noMarks = () => !S.doc.objs.length;
 
   // ── The view (zoom and pan) ─────────────────────────────────────────────────
+  // The view is the part of the sheet that is on the screen. It changes only when the person zooms or moves: the options panel opening,
+  // the keyboard coming up or the browser bar changing the height of the screen keep the sheet exactly where it is.
   function applyView() {
     const r = el.stage.getBoundingClientRect();
     if (!r.width || !r.height) return;
+    S.stageW = r.width; S.stageH = r.height;
     S.view.h = S.view.w * r.height / r.width;
+    // the sheet cannot be pushed off the screen: a fifth of it always stays in view
+    const f = frame(), mx = Math.min(f.w, S.view.w) * 0.2, my = Math.min(f.h, S.view.h) * 0.2;
+    S.view.x = clamp(S.view.x, mx - S.view.w, f.w - mx); S.view.y = clamp(S.view.y, my - S.view.h, f.h - my);
     el.svg.setAttribute('viewBox', `${S.view.x} ${S.view.y} ${S.view.w} ${S.view.h}`);
   }
-  function fit() {
+  // Where the whole sheet fits. On a phone the sheet sits in the upper part of the screen, so the panel that opens under it never covers it.
+  function fitTarget() {
     const f = frame(), r = el.stage.getBoundingClientRect(), m = 6;
     const wByW = f.w + 2 * m, wByH = (f.h + 2 * m) * (r.width / Math.max(1, r.height));
     const w = Math.max(wByW, wByH), h = w * r.height / Math.max(1, r.width);
-    S.view = { x: f.w / 2 - w / 2, y: f.h / 2 - h / 2, w, h };
-    S.fitted = true;   // the whole sheet is in view: it is fitted again when the panel opens or the window changes size
+    let y = f.h / 2 - h / 2;
+    if (isPhone() && r.height > 0 && h > f.h + 2 * m) {
+      const room = S.panelOpen ? r.height : Math.max(r.height * 0.5, r.height - (Math.round(window.innerHeight * 0.38) - 41));
+      y += Math.min(h * (1 - room / r.height) / 2, (h - f.h - 2 * m) / 2);
+    }
+    return { x: f.w / 2 - w / 2, y, w, h };
+  }
+  function fit() {
+    stopAnim();
+    S.view = fitTarget();
+    S.fitted = true;   // the whole sheet is in view; it is shown whole again only by the Fit button or when the screen gets wider or narrower
     applyView();
   }
   function zoomAt(factor, cx, cy) {
+    stopAnim();
     const f = frame(), before = xyToMm(cx, cy);
     S.fitted = false;
     S.view.w = clamp(S.view.w * factor, 12, Math.max(f.w, f.h) * 4);
@@ -126,8 +145,36 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     S.view.x += before[0] - after[0]; S.view.y += before[1] - after[1];
     applyView(); renderUi();
   }
-  function zoomCentre(factor) { const r = el.stage.getBoundingClientRect(); zoomAt(factor, r.left + r.width / 2, r.top + r.height / 2); }
-  function panBy(dxPx, dyPx) { S.fitted = false; const k = 1 / pxPerMm(); S.view.x -= dxPx * k; S.view.y -= dyPx * k; applyView(); }
+  // The view after zooming by `factor` with the spot at (sx, sy) on the screen held still
+  function viewAfterZoom(v, factor, sx, sy, W) {
+    const f = frame(), w = clamp(v.w * factor, 12, Math.max(f.w, f.h) * 4), a = W / v.w, b = W / w;
+    return { x: v.x + sx / a - sx / b, y: v.y + sy / a - sy / b, w };
+  }
+  function stopAnim() { if (S.anim) { cancelAnimationFrame(S.anim); S.anim = 0; } S.animTo = null; }
+  // A button, a key or a click of the mouse wheel zooms in a short smooth step instead of a jump. A pinch follows the fingers at once.
+  function animateView(to, ms = 150, whole = false) {
+    const r = el.stage.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    cancelAnimationFrame(S.anim);
+    const ratio = r.height / r.width, from = { cx: S.view.x + S.view.w / 2, cy: S.view.y + S.view.h / 2, w: S.view.w };
+    const goal = { cx: to.x + to.w / 2, cy: to.y + to.w * ratio / 2, w: to.w };
+    S.animTo = { x: to.x, y: to.y, w: to.w }; S.fitted = false;
+    const t0 = performance.now();
+    const step = now => {
+      const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3), w = from.w * Math.pow(goal.w / from.w, e);
+      S.view.w = w; S.view.x = from.cx + (goal.cx - from.cx) * e - w / 2; S.view.y = from.cy + (goal.cy - from.cy) * e - w * ratio / 2;
+      applyView(); renderUi();
+      if (k < 1) S.anim = requestAnimationFrame(step); else { S.anim = 0; S.animTo = null; S.fitted = whole; }
+    };
+    S.anim = requestAnimationFrame(step);
+  }
+  function zoomStep(factor, cx, cy, ms = 150) {
+    const r = el.stage.getBoundingClientRect(), base = S.animTo || { x: S.view.x, y: S.view.y, w: S.view.w };
+    if (cx === undefined) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
+    animateView(viewAfterZoom(base, factor, cx - r.left, cy - r.top, r.width), ms);
+  }
+  function zoomCentre(factor, smooth = false) { const r = el.stage.getBoundingClientRect(); if (smooth) zoomStep(factor); else zoomAt(factor, r.left + r.width / 2, r.top + r.height / 2); }
+  function panBy(dxPx, dyPx) { stopAnim(); S.fitted = false; const k = 1 / pxPerMm(); S.view.x -= dxPx * k; S.view.y -= dyPx * k; applyView(); }
 
   // ── Numbers and the certificate's device list ─────────────────────────────
   const schedule = () => (S.ctx.schedule || []);
@@ -151,7 +198,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     return [a[0] + t * dx, a[1] + t * dy];
   }
   // soft: walls and rooms. A line that is nearly level, upright or at 45 degrees is made exact, a corner lines up with other corners, and a point can sit on another wall.
-  function snap(p, { exclude = null, from = null, soft = false, skip = null, walls } = {}) {
+  function snap(p, { exclude = null, from = null, soft = false, skip = null, walls, marks = true } = {}) {
     const f = frame(), wantWalls = soft || walls === true || (walls === undefined && ['cable', 'zone', 'outline', 'dim', 'scale'].includes(S.tool));
     let q = [clamp(p[0], 0, f.w), clamp(p[1], 0, f.h)], lockX = false, lockY = false;
     S.snapHit = null; S.guides = [];
@@ -172,7 +219,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       const consider = c => { const d = dist(q, c); if (d < bd) { bd = d; best = c; } };
       S.doc.objs.forEach(o => {
         if (o.id === exclude || !isVisible(o, S.layers)) return;
-        if (o.t === 'sym' || o.t === 'txt' || o.t === 'north') consider([o.x, o.y]);
+        if (o.t === 'sym' || o.t === 'txt' || o.t === 'north') { if (marks) consider([o.x, o.y]); }   // marks do not stick to each other, so two can sit close together
         else if (isWall(o)) { if (wantWalls) o.pts.forEach((c, i) => { if (!skip || !skip.has(o.id + ':' + i)) consider(c); }); }
         else if (o.t === 'cab' || o.t === 'zone' || o.t === 'outline') o.pts.forEach(consider);
         else if (o.t === 'dim') { consider(o.a); consider(o.b); }
@@ -362,7 +409,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   function updateHint() {
     const t = S.tool, d = S.draft;
     let h = '';
-    if (t === 'select') { const o = selObj(); h = o ? (o.t === 'pen' && !isWall(o) ? 'Drag to move it. A pencil line cannot be reshaped: press Make it a wall in the panel to reshape it.' : 'Drag to move. Use the handles to reshape or turn it.') : 'Tap a mark to change it. Drag the background to move around. Pinch or scroll to zoom.'; }
+    if (t === 'select') { const o = selObj(); h = o ? (o.t === 'pen' && !isWall(o) ? 'Drag to move it. A pencil line cannot be reshaped: press Make it a wall in the panel to reshape it.' : 'Drag to move. Use the handles to reshape or turn it.') : `Tap a mark to change it. Drag the background to move around. ${fingers() ? 'Pinch to zoom.' : 'Use the mouse wheel to zoom.'}`; }
     else if (t === 'wall') h = d ? (d.pts.length >= 3 ? 'Tap the next corner. Tap the first corner to close the room, or the last corner to end.' : 'Tap the next corner. Tap the last corner again to end.') : (S.doc.objs.length ? 'Tap where the wall starts.' : 'Tap where the first wall starts, then tap each corner.');
     else if (t === 'room') h = d ? 'Tap the opposite corner.' : 'Drag from one corner to the opposite corner, or tap the two corners.';
     else if (t === 'device') { const a = S.armed, n = a.num != null ? a.num : nextFree(); h = `Tap the plan to place: ${SYMBOLS[a.k].label}${SYMBOLS[a.k].numbered ? (n != null ? ' no. ' + n : ' (no number)') : ''}`; }
@@ -479,17 +526,25 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     const touch = e.pointerType !== 'mouse';
     if (touch !== S.touch) { S.touch = touch; renderUi(); }   // handles and touch areas are bigger for a finger
     if (S.pointers.size === 2) {
+      stopAnim();
+      cancelGesture();
       const [a, b] = [...S.pointers.values()];
       S.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
       S.g = { kind: 'pinch' };
       return;
     }
     if (S.pointers.size > 2 || (S.g && S.g.kind === 'pinch')) return;
+    stopAnim();
     const p = toMm(e), hit = e.target.closest ? e.target.closest('[data-oid],[data-h]') : null;
     const g = S.g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, p0: p, moved: false, mouse: e.pointerType === 'mouse', kind: 'tap', hit };
     S.panMoved = false;
     if ((e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) || S.space) { g.kind = 'pan'; return; }
-    const t = S.tool;
+    let t = S.tool;
+    // With the Devices tool on, a device that is already there (or its round handles) is picked up: another one is not put on top of it
+    if (t === 'device' && hit) {
+      const ho = hit.dataset.oid ? S.doc.objs.find(o => o.id === hit.dataset.oid) : null;
+      if (hit.dataset.h || (ho && (ho.t === 'sym' || ho.t === 'txt' || ho.t === 'north'))) { S.tool = t = 'select'; S.draft = null; if (isPhone()) showPanel(false); refresh(); }
+    }
     if (t === 'select') {
       if (hit && hit.dataset.h) {
         g.kind = 'handle'; g.h = hit.dataset.h; g.i = +hit.dataset.i; g.orig = copyObj(selObj());
@@ -515,6 +570,16 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     }
   }
   const snapPlain = p => { const f = frame(); return [round(clamp(p[0], 0, f.w), 2), round(clamp(p[1], 0, f.h), 2)]; };
+  // A second finger means a pinch: what the first finger had started (an object half moved, a pencil line) is put back, never left half done
+  function cancelGesture() {
+    const g = S.g;
+    if (!g || g.kind === 'pinch') return;
+    if ((g.moved || g.inserted) && (g.kind === 'move' || g.kind === 'handle' || g.kind === 'moveAll')) { S.doc = JSON.parse(S.hist[S.hi]); if (S.sel && !selObj()) S.sel = null; S.selV = -1; }
+    else if (g.kind === 'pen') S.draft = null;
+    else if ((g.kind === 'pull' || g.kind === 'roomdrag') && !g.had) S.draft = null;
+    S.g = null; S.guides = []; S.snapHit = null; S.cursor = null;
+    refresh();
+  }
   function insertMid(g) {
     const o = selObj(); if (!o) return;
     const a = o.pts[g.i], b = o.pts[(g.i + 1) % o.pts.length], m = [round((a[0] + b[0]) / 2, 2), round((a[1] + b[1]) / 2, 2)];
@@ -563,7 +628,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       const o = selObj(); if (!o) return;
       const k = copyObj(g.orig);
       const ref = k.t === 'sym' || k.t === 'txt' || k.t === 'north' ? [k.x, k.y] : k.t === 'dim' ? k.a : k.pts[0];
-      const target = snap([ref[0] + (p[0] - g.p0[0]), ref[1] + (p[1] - g.p0[1])], { exclude: o.id });
+      const target = snap([ref[0] + (p[0] - g.p0[0]), ref[1] + (p[1] - g.p0[1])], { exclude: o.id, marks: !(o.t === 'sym' || o.t === 'txt' || o.t === 'north') });
       Object.keys(o).forEach(key => { delete o[key]; }); Object.assign(o, k);
       moveObj(o, target[0] - ref[0], target[1] - ref[1]);
       render();
@@ -656,16 +721,16 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   }
   async function tapAction(p) {
     const t = S.tool;
-    if (t === 'device') { placeSymbol(snap(p)); }
+    if (t === 'device') { placeSymbol(snap(p, { marks: false })); }
     else if (t === 'wall') { const last = S.draft && S.draft.pts.length ? S.draft.pts[S.draft.pts.length - 1] : null, q = snap(p, { from: last, soft: true }); S.guides = []; addDraftPoint(q); }
     else if (t === 'room') { const q = snap(p, { soft: true }); S.guides = []; roomTap(q); }
     else if (t === 'cable' || t === 'zone' || t === 'outline') { const last = S.draft && S.draft.pts.length ? S.draft.pts[S.draft.pts.length - 1] : null; addDraftPoint(snap(p, { from: t === 'cable' ? last : null })); }
     else if (t === 'text') {
-      const q = snap(p), s = await askText('Words on the plan', '', { placeholder: S.textStyle === 'exit' ? 'e.g. FIRE EXIT' : 'e.g. Plant room' });
+      const q = snap(p, { marks: false }), s = await askText('Words on the plan', '', { placeholder: S.textStyle === 'exit' ? 'e.g. FIRE EXIT' : 'e.g. Plant room' });
       if (s && s.trim()) add({ id: uid(), t: 'txt', x: q[0], y: q[1], s: s.trim().slice(0, 120), size: S.textSize, style: S.textStyle });
     } else if (t === 'north') {
       S.doc.objs = S.doc.objs.filter(o => o.t !== 'north');
-      add({ id: uid(), t: 'north', x: snap(p)[0], y: snap(p)[1], rot: 0 });
+      { const q = snap(p, { marks: false }); add({ id: uid(), t: 'north', x: q[0], y: q[1], rot: 0 }); }
     } else if (t === 'dim') {
       const q = snap(p);
       if (!S.dimDraft) { S.dimDraft = q; refresh(); }
@@ -685,10 +750,25 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       }
     }
   }
-  function onWheel(e) { e.preventDefault(); zoomAt(Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), e.clientX, e.clientY); }
-  function onDbl(e) {
-    if (S.draft && (S.draft.t === 'cab' || S.draft.t === 'wall')) { finishDraft(); return; }
-    if (S.tool === 'select' && !(e.target.closest && e.target.closest('[data-oid],[data-h]'))) zoomAt(0.5, e.clientX, e.clientY);   // a double click on the background zooms in
+  // A mouse wheel clicks in whole steps and has no sideways part: it zooms, one smooth step for each click. Two fingers on a touchpad send many
+  // small movements: they move the sheet, so scrolling never throws it about. A pinch on a touchpad (or Ctrl and the wheel) zooms.
+  let lastPad = 0;
+  function onWheel(e) {
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1, dx = e.deltaX * unit, dy = e.deltaY * unit, now = performance.now();
+    // A big step with no sideways part is a click of a mouse wheel. On a very sharp screen or with the browser zoomed in a click is turned into fewer pixels,
+    // but wheelDeltaY still says one whole notch (a multiple of 120), so that counts too. A touchpad sends many small steps.
+    const raw = e.wheelDeltaY, whole = !!raw && raw % 120 === 0, click = e.deltaMode !== 0 || (dx === 0 && (Math.abs(dy) >= 40 || (whole && Math.abs(dy) >= 12)));
+    const notches = clamp(whole && click ? -raw / 120 : dy / 100, -2.5, 2.5);
+    if (!click) lastPad = now;
+    if (e.ctrlKey || e.metaKey) {
+      if (click) zoomStep(Math.exp(notches * 0.16), e.clientX, e.clientY, 140);
+      else zoomAt(Math.exp(clamp(dy, -40, 40) * 0.01), e.clientX, e.clientY);
+    } else if (click && now - lastPad > 600) zoomStep(Math.exp(notches * 0.16), e.clientX, e.clientY, 140);
+    else panBy(-dx, -dy);
+  }
+  function onDbl() {
+    if (S.draft && (S.draft.t === 'cab' || S.draft.t === 'wall')) finishDraft();   // a double click ends a cable or a wall (it never zooms: that moved the sheet by accident)
   }
   function onKey(e) {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
@@ -699,15 +779,18 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     else if (e.key === 'Escape') { if (S.draft || S.scaleDraft || S.dimDraft) { S.draft = null; S.scaleDraft = null; S.dimDraft = null; refresh(); } else if (S.sel) { S.sel = null; refresh(); } }
     else if (e.key === 'Enter') { if (S.draft) finishDraft(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && S.draft && S.draft.pts.length) { e.preventDefault(); onAct('undopt'); }
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && selObj() && S.tool === 'select') { e.preventDefault(); if (S.selV >= 0) deletePoint(); else remove(S.sel); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && selObj()) { e.preventDefault(); if (S.selV >= 0) deletePoint(); else remove(S.sel); }
     else if (e.key.startsWith('Arrow') && selObj()) {
       e.preventDefault();
       const step = e.shiftKey ? 2 : 0.5, o = selObj();
       moveObj(o, e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
       commit(); render();
-    } else if (e.key === '0') { fit(); render(true); }
-    else if (e.key === '+' || e.key === '=') zoomCentre(0.8);
-    else if (e.key === '-') zoomCentre(1.25);
+    } else if (e.key.startsWith('Arrow') && !S.draft) {
+      e.preventDefault();   // with nothing chosen the arrow keys move around
+      panBy(e.key === 'ArrowLeft' ? 60 : e.key === 'ArrowRight' ? -60 : 0, e.key === 'ArrowUp' ? 60 : e.key === 'ArrowDown' ? -60 : 0);
+    } else if (e.key === '0') { animateView(fitTarget(), 200, true); }
+    else if (e.key === '+' || e.key === '=') zoomCentre(0.8, true);
+    else if (e.key === '-') zoomCentre(1.25, true);
   }
   function onKeyUp(e) { if (e.code === 'Space' && S.space) { S.space = false; el.svg.style.cursor = ''; } }
   function deletePoint() {
@@ -730,6 +813,8 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   }
   function panelHtml() {
     const o = selObj(), t = S.tool;
+    // The options redraw after every change. A list in them (the device list of the certificate) stays scrolled where it was, so the next device is not lost.
+    const key = t + '|' + (S.sel || ''), same = S.panelKey === key, keepLists = same ? [...el.panel.querySelectorAll('.pe-list')].map(l => l.scrollTop) : [], armedWas = S.panelArmed;
     let h = '';
     if (!S.doc.objs.length && !S.doc.bg && (t === 'wall' || t === 'room' || t === 'select')) h += `<div class="pe-note"><b>Start your plan</b><ol class="pe-steps"><li><b>Draw the walls:</b> tap the corners with Walls, or drag a box with Room.</li><li><b>Set the scale:</b> it asks how long the first wall is.</li><li><b>Place the devices</b>, then the cables and the zones.</li></ol></div>`;
     if (t === 'select') h += o ? objectPanel(o) : `<h3>Plan</h3><p>Tap a mark to change it. Drag it to move it. Use the tools on the ${window.innerWidth > 820 ? 'left' : 'bottom'} to add more.</p>${summaryHtml()}`;
@@ -747,7 +832,19 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     else if (t === 'drawing') h += drawingPanel();
     h += layerRow();
     const title = o && t === 'select' ? objTitle(o) : (TOOLS.find(x => x[0] === t) || [0, 0, 'Options'])[2];
-    el.panel.innerHTML = `<button class="pe-phead" data-act="panel" aria-expanded="${S.panelOpen}"><span>${esc(title)}</span><span class="chev">${S.panelOpen ? '\u25be' : '\u25b4'}</span></button>` + h;
+    // on a phone the title bar of the panel carries the three buttons that are wanted most, so the chosen mark can be turned, copied or deleted without opening the panel
+    const quick = o && t === 'select' ? `<span class="pe-pq">${o.t === 'sym' || o.t === 'north' ? '<button class="pe-q" data-act="rot" data-v="90">Turn</button>' : ''}<button class="pe-q" data-act="dup">Copy</button><button class="pe-q danger" data-act="del">Delete</button></span>` : '';
+    el.panel.innerHTML = `<div class="pe-phwrap"><button class="pe-phead" data-act="panel" aria-expanded="${S.panelOpen}"><span>${esc(title)}</span></button>${quick}<button class="pe-pchev" data-act="panel" aria-label="Show or hide the options">${S.panelOpen ? '\u25be' : '\u25b4'}</button></div>` + h;
+    if (!same) el.panel.scrollTop = 0;
+    el.panel.querySelectorAll('.pe-list').forEach((l, i) => {
+      if (keepLists[i]) l.scrollTop = keepLists[i];
+      const on = l.querySelector('.pe-li.on'), lr = l.getBoundingClientRect();
+      if (on && lr.height && (!same || S.armed.num !== armedWas)) {   // the chosen row (the next number to place) is brought into view when it changes
+        const r = on.getBoundingClientRect();
+        if (r.top < lr.top || r.bottom > lr.bottom) l.scrollTop += (r.top - lr.top) - (lr.height - r.height) / 2;
+      }
+    });
+    S.panelKey = key; S.panelArmed = S.armed.num;
   }
   const thickChips = (act, cur) => [[0.5, 'Thin'], [0.9, 'Normal'], [1.4, 'Thick']].map(([v, l]) => chip(act, v, l, Math.abs(cur - v) < 0.01)).join('');
   function wallPanel() {
@@ -780,7 +877,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     const u = usedNumbers(), rows = schedule();
     return `<h3>Device list of this certificate</h3><div class="pe-list">${rows.map(r => {
       const placed = u.has(r.no);
-      return `<button class="pe-li${arm && S.armed.num === r.no ? ' on' : ''}" ${arm ? `data-act="row" data-v="${r.no}"` : 'disabled'}><span class="no">${r.no}</span><span>${esc(r.type || 'Device')}${r.location ? ' \u00b7 ' + esc(r.location) : ''}${r.skip ? ' (taken out)' : ''}</span><span class="st${placed ? '' : ' no'}">${placed ? 'on a plan' : r.skip ? '' : 'not placed'}</span></button>`;
+      return `<button class="pe-li${arm && S.armed.num === r.no ? ' on' : ''}" ${arm ? `data-act="row" data-v="${r.no}"` : 'disabled'}><span class="num">${r.no}</span><span>${esc(r.type || 'Device')}${r.location ? ' \u00b7 ' + esc(r.location) : ''}${r.skip ? ' (taken out)' : ''}</span><span class="st${placed ? '' : ' no'}">${placed ? 'on a plan' : r.skip ? '' : 'not placed'}</span></button>`;
     }).join('') || '<p>The device list is empty.</p>'}</div>`;
   }
   function devicePanel() {
@@ -913,7 +1010,21 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     root.classList.toggle('pe-nopanel', !on);
     el.panelbtn.setAttribute('aria-pressed', String(on));
     panelHtml();
-    requestAnimationFrame(() => { if (S.fitted) fit(); else applyView(); render(true); });
+    requestAnimationFrame(() => stageResized(false));
+  }
+  // The screen got another size (the panel opened, a phone was turned, the keyboard came up). The sheet stays where it is and keeps its zoom.
+  // A sheet that is still shown whole is shown whole again when the screen got wider or narrower. A turned phone keeps the middle of what was on
+  // the screen; a panel that opens or hides keeps the top left corner, so the sheet does not slide.
+  function stageResized(turned) {
+    const r = el.stage.getBoundingClientRect(), dw = S.stageW ? Math.abs(r.width - S.stageW) > 4 : false;
+    if (S.fitted && dw) fit();
+    else if (dw) {
+      const k = r.width / S.stageW, cx = S.view.x + S.view.w / 2, cy = S.view.y + S.view.h / 2;
+      S.view.w *= k;
+      if (turned) { S.view.x = cx - S.view.w / 2; applyView(); S.view.y = cy - S.view.h / 2; }
+      applyView();
+    } else applyView();
+    render(true);
   }
   // On a phone the panel folds away while the plan is worked on, and opens when it is needed
   const phonePanel = on => { if (isPhone()) { showPanel(on); if (on) revealSel(); } };
@@ -945,9 +1056,9 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       case 'undo': undo(); return;
       case 'redo': redo(); return;
       case 'menu': toggleMenu(); return;
-      case 'zin': zoomCentre(0.8); return;
-      case 'zout': zoomCentre(1.25); return;
-      case 'fit': fit(); render(true); return;
+      case 'zin': zoomCentre(0.8, !!btn); return;
+      case 'zout': zoomCentre(1.25, !!btn); return;
+      case 'fit': if (btn) animateView(fitTarget(), 200, true); else { fit(); render(true); } return;
       case 'layer': S.layers[v] = !S.layers[v]; if (S.sel && !selObj()) S.sel = null; refresh(); return;
       case 'covmode': S.cov = v; refresh(); return;
       case 'zonefill': S.zoneFill = !S.zoneFill; refresh(); return;
@@ -1111,9 +1222,9 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       const b = e.target.closest('[data-m]'); if (!b) return;
       closeMenu();
       if (b.dataset.m === 'zone') previewZone();
-      else if (b.dataset.m === 'fit') { fit(); render(true); }
+      else if (b.dataset.m === 'fit') animateView(fitTarget(), 200, true);
       else if (b.dataset.m === 'help') modal((card, close) => {
-        card.innerHTML = `<h2>How to use the editor</h2><p><b>Move around:</b> drag the background, or use two fingers. In the drawing tools hold Space and drag, or drag with the right mouse button. Pinch, scroll the wheel, or use + and \u2212 to zoom. Double click the background to zoom in.</p><p><b>Draw walls:</b> choose Walls and tap the corners. Tap the last corner again to end, or the first corner to close a room. Room draws a box by dragging. Choose Select and tap a wall: drag a round handle to move a corner, a faint dot to push a side, or the line to move it all.</p><p><b>Add a device:</b> choose Devices, pick the kind, tap the plan. Numbered devices take the next number from the certificate\u2019s list.</p><p><b>Change something:</b> choose Select, tap it, then use the panel or drag it. Drag the round handles to reshape or turn it.</p><p><b>Scale:</b> choose Scale, tap the two ends of a length you know, then type how long it is.</p><p><b>Undo:</b> the arrows at the top. Everything is saved on this device as you go.</p><div class="pe-row" style="justify-content:flex-end"><button class="pe-btn on" data-x="ok">Got it</button></div>`;
+        card.innerHTML = `<h2>How to use the editor</h2><p><b>Move around:</b> drag the background, or use two fingers. In the drawing tools hold Space and drag, or drag with the right mouse button. Pinch, scroll the mouse wheel, or use + and \u2212 to zoom. On a touchpad, swipe with two fingers to move and pinch to zoom.</p><p><b>Draw walls:</b> choose Walls and tap the corners. Tap the last corner again to end, or the first corner to close a room. Room draws a box by dragging. Choose Select and tap a wall: drag a round handle to move a corner, a faint dot to push a side, or the line to move it all.</p><p><b>Add a device:</b> choose Devices, pick the kind, tap the plan. Numbered devices take the next number from the certificate\u2019s list.</p><p><b>Change something:</b> choose Select, tap it, then use the panel or drag it. Drag the round handles to reshape or turn it.</p><p><b>Scale:</b> choose Scale, tap the two ends of a length you know, then type how long it is.</p><p><b>Undo:</b> the arrows at the top. Everything is saved on this device as you go.</p><div class="pe-row" style="justify-content:flex-end"><button class="pe-btn on" data-x="ok">Got it</button></div>`;
         card.addEventListener('click', ev => { if (ev.target.closest('[data-x]')) close(true); });
       });
       else if (b.dataset.m === 'trash') {
@@ -1145,7 +1256,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     kick(0);
     resolveFn({ rev: S.rev, plan: S.plan, doc: S.doc, changed: S.changed, trashed: S.trashed });
   }
-  function onResize() { if (S.fitted) fit(); else applyView(); render(true); }
+  function onResize() { stageResized(true); }
 
   el.svg.addEventListener('pointerdown', onDown);
   el.svg.addEventListener('pointermove', onMove);
