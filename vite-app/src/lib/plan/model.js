@@ -92,6 +92,8 @@ export const SYMBOL_GROUPS = [
 ];
 export const R_SYMBOL = 2.1;       // symbol radius on the sheet, mm
 export const SYMBOL_SIZES = [0.8, 1, 1.3];
+// How small and how big a mark, a set of words or a line may be made (1 = the usual size). The person sets any size in between.
+export const SIZE_LIMITS = { sym: [0.25, 6], txt: [0.5, 6], line: [0.2, 3] };
 
 // The directions a number or a label can sit in, around its symbol
 export const DIRS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
@@ -160,6 +162,10 @@ export function cleanDoc(raw) {
       hide: Array.isArray(b.hide) ? b.hide.slice(0, 4000).filter(r => Array.isArray(r) && r.length === 4 && r.every(isFinite)).map(r => r.map(Number)) : [],
       hideOn: b.hideOn !== false,
       name: str(b.name, 120), origin: ['pdf', 'photo'].includes(b.origin) ? b.origin : '', page: Math.max(0, Math.round(num(b.page, 0))),
+      // what the PDF itself says (read when it was brought in): its device labels, its printed scale bar, and picture pixels per mm of its page
+      found: Array.isArray(b.found) ? b.found.slice(0, 600).filter(r => Array.isArray(r) && typeof r[0] === 'string' && isFinite(r[1]) && isFinite(r[2])).map(r => [str(r[0], 8), round(num(r[1]), 1), round(num(r[2]), 1), round(num(r[3]), 1)]) : [],
+      bar: (b.bar && typeof b.bar === 'object' && isFinite(b.bar.x) && isFinite(b.bar.y) && num(b.bar.l) > 0 && num(b.bar.m) > 0) ? { x: round(num(b.bar.x), 1), y: round(num(b.bar.y), 1), l: round(num(b.bar.l), 1), m: round(num(b.bar.m), 3) } : null,
+      ppm: num(b.ppm) > 0 ? round(num(b.ppm), 4) : 0,
     };
     const bb = d.bgBox;
     out.bgBox = (bb && num(bb.w) > 0 && num(bb.h) > 0) ? { x: num(bb.x), y: num(bb.y), w: num(bb.w), h: num(bb.h) } : null;
@@ -167,7 +173,7 @@ export function cleanDoc(raw) {
   if (d.scale && num(d.scale.mmPerM) > 0) {
     const s = d.scale;
     out.scale = { mmPerM: round(num(s.mmPerM), 5), how: ['line', 'preset'].includes(s.how) ? s.how : 'preset' };
-    if (s.line && pt(s.line.a, f.w, f.h) && pt(s.line.b, f.w, f.h) && num(s.line.m) > 0) out.scale.line = { a: pt(s.line.a, f.w, f.h), b: pt(s.line.b, f.w, f.h), m: num(s.line.m), ...(s.line.w ? { w: 1 } : {}) };   // w: the known length is one of the plan's walls (an older app drops this mark and only shows the pink line while editing)
+    if (s.line && pt(s.line.a, f.w, f.h) && pt(s.line.b, f.w, f.h) && num(s.line.m) > 0) out.scale.line = { a: pt(s.line.a, f.w, f.h), b: pt(s.line.b, f.w, f.h), m: num(s.line.m), ...(s.line.w ? { w: 1 } : {}), ...(s.line.bar ? { bar: 1 } : {}) };   // w: the known length is one of the plan's walls (an older app drops this mark and only shows the pink line while editing)
   }
   const seen = new Set();
   (Array.isArray(d.objs) ? d.objs : []).slice(0, 3000).forEach(o => {
@@ -179,7 +185,7 @@ export function cleanDoc(raw) {
     if (t === 'sym') {
       if (!SYMBOLS[o.k]) return;
       const p = pt([o.x, o.y], f.w, f.h); if (!p) return;
-      const s = { id, t, k: o.k, x: p[0], y: p[1], rot: num(o.rot) % 360, sz: clamp(num(o.sz, 1), 0.5, 3) };
+      const s = { id, t, k: o.k, x: p[0], y: p[1], rot: num(o.rot) % 360, sz: clamp(num(o.sz, 1), SIZE_LIMITS.sym[0], SIZE_LIMITS.sym[1]) };
       if (['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'].includes(o.lo)) s.lo = o.lo;
       if (['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'].includes(o.ld)) s.ld = o.ld;
       if (o.num != null && o.num !== '' && num(o.num) >= 1) s.num = Math.min(9999, Math.floor(num(o.num)));
@@ -196,12 +202,12 @@ export function cleanDoc(raw) {
       const l = { id, t, pts };
       if (t === 'cab') { l.k = CABLES[o.k] ? o.k : 'std'; if (o.lab) l.lab = str(o.lab, 40); if (['fire', 'aov', 'both'].includes(o.sys)) l.sys = o.sys; if (num(o.labAt) > 0 && num(o.labAt) < 1) l.labAt = round(num(o.labAt), 3); }
       if (t === 'zone') { l.z = Math.max(1, Math.floor(num(o.z, 1))); l.name = str(o.name, 80); if (o.edge === 'all') l.edge = 'all'; const lp = pt(o.lab, f.w, f.h); if (lp) l.lab = lp; }
-      if (t === 'pen') { l.col = /^#[0-9a-f]{6}$/i.test(o.col) ? o.col : C.ink; l.w = clamp(num(o.w, 0.5), 0.2, 3); if (o.k === 'wall') l.k = 'wall'; }   // a wall is a pen line that can be reshaped; an older app keeps it as a plain line
+      if (t === 'pen') { l.col = /^#[0-9a-f]{6}$/i.test(o.col) ? o.col : C.ink; l.w = clamp(num(o.w, 0.5), SIZE_LIMITS.line[0], SIZE_LIMITS.line[1]); if (o.k === 'wall') l.k = 'wall'; }   // a wall is a pen line that can be reshaped; an older app keeps it as a plain line
       if (t === 'outline') l.vis = !!o.vis;
       out.objs.push(l);
     } else if (t === 'txt') {
       const p = pt([o.x, o.y], f.w, f.h); if (!p || !str(o.s).trim()) return;
-      out.objs.push({ id, t, x: p[0], y: p[1], s: str(o.s, 120), size: clamp(num(o.size, 1), 0.6, 3), style: ['label', 'exit', 'plain'].includes(o.style) ? o.style : 'label' });
+      out.objs.push({ id, t, x: p[0], y: p[1], s: str(o.s, 120), size: clamp(num(o.size, 1), SIZE_LIMITS.txt[0], SIZE_LIMITS.txt[1]), style: ['label', 'exit', 'plain'].includes(o.style) ? o.style : 'label' });
     } else if (t === 'dim') {
       const a = pt(o.a, f.w, f.h), b = pt(o.b, f.w, f.h); if (!a || !b) return;
       const m = { id, t, a, b }; if (o.lab) m.lab = str(o.lab, 30); out.objs.push(m);
@@ -264,6 +270,15 @@ export function barMetres(mmPerMetre) {
 
 // ── Placing a background drawing on a sheet ───────────────────────────────
 // w, h: size of the picture as it will be drawn (after turning and cropping). Fitted inside the frame, centred.
+// Where a point of the stored picture (in picture pixels) lands on the sheet (in mm), after the crop and the turn. null when there is no drawing.
+export function bgToSheet(doc, px, py) {
+  const bg = doc && doc.bg, bb = doc && doc.bgBox;
+  if (!bg || !bb) return null;
+  const c = bg.crop || { x: 0, y: 0, w: bg.w, h: bg.h }, u = px - c.x, v = py - c.y, s = bgSize(bg);
+  let X = u, Y = v;
+  if (bg.rot === 90) { X = c.h - v; Y = u; } else if (bg.rot === 180) { X = c.w - u; Y = c.h - v; } else if (bg.rot === 270) { X = v; Y = c.w - u; }
+  return [round(bb.x + X * bb.w / s.w, 3), round(bb.y + Y * bb.h / s.h, 3)];
+}
 export function fitBox(w, h, frame, margin = 2) {
   const aw = frame.w - 2 * margin, ah = frame.h - 2 * margin;
   const s = Math.min(aw / w, ah / h);

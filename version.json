@@ -1,8 +1,14 @@
 {
-  "v": "2.4.106",
-  "build": 288,
-  "new": 10,
+  "v": "2.4.107",
+  "build": 289,
+  "new": 6,
   "changes": [
+    "New: A floor plan from an architect's PDF can now be read for you. If the drawing has a printed scale bar, one button sets the plan's scale from it. The scale then also shows as it is on the drawing's own page (for example 1:50 on A2), so you can see it is right.",
+    "New: If the PDF has devices printed on it (SD for smoke detectors, HD for heat detectors, EL for emergency lights, AOV for vents, MCP for call points), a Mark them for me button puts a mark on each one, in the right place, numbered from your device list. Check each one against the building. One Undo takes them all back.",
+    "New: A mark on a big drawing now starts small enough to match it, and there is a new XS size. A mark you put down by hand starts at the size you used last.",
+    "New: You can now give the marks, words and lines you add any size you like, not only small, medium and large. Slide it, type it, tap − and +, or drag the arrows handle on the mark. Ctrl and + or − on the keyboard do the same, and one button gives every mark the same size.",
+    "Fixed: Choosing a scale such as 1:50 on a drawing brought in from a PDF or a photo gave a wrong scale, because the drawing is shrunk to fit the page. Those scale buttons now show only on a blank sheet. On a drawing, use its printed scale bar or draw over a length you know.",
+    "Changed: A floor plan you made before this update, and every certificate you issued before it, prints exactly as before.",
     "Fixed: The floor plan now stays where you put it. Opening or folding the options, choosing a tool or choosing a mark no longer makes the plan jump up and down on a phone, and a phone turned sideways and back keeps your zoom.",
     "Improved: Zooming a floor plan is smoother and goes where you point. The mouse wheel, the + and - buttons and the + and - keys zoom in small smooth steps around the mouse. On a touchpad two fingers now move the plan and a pinch zooms it, so a swipe no longer zooms by accident. Double clicking or double tapping the plan no longer zooms in.",
     "Fixed: With the Devices tool on, tapping a mark that is already on the plan now picks it up. Before, it put another one on top of it. Marks also stop jumping onto each other when you move them close together.",

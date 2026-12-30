@@ -4,7 +4,8 @@
 //  The picture is kept as a JPEG of at most 2400 px on its long side, so it stays small enough to keep on a phone and to upload.
 //  A PDF is read with pdf.js (src/vendor/pdfjs, Apache-2.0), only when someone adds a PDF: its files are not loaded otherwise.
 //  Scripts inside a PDF are never run (isEvalSupported is off). The drawing's own words are kept as small boxes so the editor
-//  can hide them on request ("Hide the drawing's own words").
+//  can hide them on request ("Hide the drawing's own words"). Two more things are read from those words, for the editor to offer:
+//  the printed scale bar (a row of 0, 2, 4, 6 m) and the device labels an architect prints (SD, HD, EL, AOV, MCP).
 // ============================================================
 import { newDoc, fitBox, bgSize, orientFor, frameOf, esc } from './model.js';
 import { addEditorCss } from './editor-css.js';
@@ -14,6 +15,43 @@ import pdfWorkerUrl from '../../vendor/pdfjs/pdf.worker.min.mjs?url';
 
 export const MAX_SIDE = 2400;
 const MAX_HIDE = 3900;
+const MAX_FOUND = 600;
+// The words an architect prints inside a device symbol. Only these exact words are picked up.
+export const FOUND_LABELS = ['SD', 'HD', 'EL', 'AOV', 'MCP'];
+const r1 = v => Math.round(v * 10) / 10;
+
+// The printed scale bar: a row of numbers on one line (0, 2, 4, 6 ...) with the same step and the same space between them, and an "m" on
+// at least one. tokens: [{ v: the number, m: true when it had an "m", x, y: the middle of the word, h: its height }] in picture pixels.
+// Returns { x, y, l, m }: where the row starts, and how long m metres are, in picture pixels (null when there is no such row).
+export function detectBar(tokens) {
+  const rows = [];
+  (tokens || []).forEach(t => {
+    const r = rows.find(q => Math.abs(q.y - t.y) <= Math.max(2, 0.7 * t.h));
+    if (r) r.t.push(t); else rows.push({ y: t.y, t: [t] });
+  });
+  let best = null;
+  rows.forEach(r => {
+    const ts = r.t.slice().sort((a, b) => a.x - b.x);
+    for (let i = 0; i + 2 < ts.length; i++) {
+      const step = ts[i + 1].v - ts[i].v;
+      if (!(step > 0)) continue;
+      let j = i + 1;
+      while (j + 1 < ts.length && Math.abs((ts[j + 1].v - ts[j].v) - step) < 1e-6) j++;
+      const run = ts.slice(i, j + 1);
+      if (run.length < 3 || !run.some(q => q.m)) { i = j - 1; continue; }
+      const per = [];
+      for (let k = 1; k < run.length; k++) per.push((run[k].x - run[k - 1].x) / step);
+      const med = per.slice().sort((a, b) => a - b)[Math.floor(per.length / 2)];
+      i = j - 1;
+      if (!(med > 0) || per.some(q => Math.abs(q - med) > 0.12 * med)) continue;
+      const m = run[run.length - 1].v - run[0].v;
+      const x0 = run.reduce((s, q) => s + (q.x - (q.v - run[0].v) * med), 0) / run.length;
+      const cand = { x: r1(x0), y: r1(run.reduce((s, q) => s + q.y, 0) / run.length), l: r1(med * m), m: Math.round(m * 1000) / 1000, n: run.length };
+      if (!best || cand.n > best.n || (cand.n === best.n && cand.m > best.m)) best = cand;
+    }
+  });
+  return best ? { x: best.x, y: best.y, l: best.l, m: best.m } : null;
+}
 
 const loadEl = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That picture could not be read. Try a JPG or PNG, or a PDF.')); i.src = src; });
 const toJpeg = (cv, q = 0.85) => cv.toDataURL('image/jpeg', q);
@@ -66,7 +104,8 @@ export async function pdfThumb(doc, n, side = 200) {
   return toJpeg(cv, 0.7);
 }
 
-// One page as a picture, with the boxes where the drawing has words: { image: { data, mime, w, h }, hide: [[x, y, w, h], ...] }
+// One page as a picture, with the boxes where the drawing has words: { image: { data, mime, w, h }, hide: [[x, y, w, h], ...],
+// found: [[label, x, y, height], ...] (the device labels), bar: { x, y, l, m } | null (the printed scale bar), ppm: picture pixels per mm of the page }
 export async function pdfPage(doc, n) {
   const page = await doc.getPage(n), base = page.getViewport({ scale: 1 });
   const s = Math.min(6, MAX_SIDE / Math.max(base.width, base.height)), vp = page.getViewport({ scale: s });
@@ -74,11 +113,13 @@ export async function pdfPage(doc, n) {
   g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
   await page.render({ canvasContext: g, viewport: vp, background: '#ffffff' }).promise;
   const image = { data: toJpeg(cv), mime: 'image/jpeg', w: cv.width, h: cv.height };
-  const hide = [];
+  const hide = [], found = [], nums = [];
+  let bar = null;
   try {
     const tc = await page.getTextContent(), m = vp.transform, W = cv.width, H = cv.height;
     for (const it of tc.items) {
-      if (!it.str || !it.str.trim() || hide.length >= MAX_HIDE) continue;
+      const word = it.str ? it.str.trim() : '';
+      if (!word) continue;
       const [a, b, c, d, e, f] = it.transform, hu = Math.hypot(a, b) || 1, hv = Math.hypot(c, d) || 1;
       const ux = a / hu, uy = b / hu, vx = c / hv, vy = d / hv, h = it.height || hv, w = it.width || 0;
       const P0 = [e - vx * 0.2 * h - ux * 0.05 * h, f - vy * 0.2 * h - uy * 0.05 * h];
@@ -90,10 +131,15 @@ export async function pdfPage(doc, n) {
       x1 = Math.max(0, Math.floor(x1) - 1); y1 = Math.max(0, Math.floor(y1) - 1); x2 = Math.min(W, Math.ceil(x2) + 1); y2 = Math.min(H, Math.ceil(y2) + 1);
       const bw = x2 - x1, bh = y2 - y1;
       if (!(bw > 1 && bh > 1) || bw * bh > W * H * 0.2) continue;   // nothing, or a box so big it is surely a measuring mistake
-      hide.push([x1, y1, bw, bh]);
+      if (hide.length < MAX_HIDE) hide.push([x1, y1, bw, bh]);
+      const cx = x1 + bw / 2, cy = y1 + bh / 2;
+      if (FOUND_LABELS.includes(word) && found.length < MAX_FOUND && !found.some(f => f[0] === word && Math.hypot(f[1] - cx, f[2] - cy) < 4)) found.push([word, r1(cx), r1(cy), r1(bh)]);
+      const nm = /^(\d{1,3}(?:[.,]\d{1,2})?)\s*(m)?$/i.exec(word);
+      if (nm && nums.length < 400) nums.push({ v: parseFloat(nm[1].replace(',', '.')), m: !!nm[2], x: cx, y: cy, h: bh });
     }
+    bar = detectBar(nums);
   } catch (e) { console.warn('Plan import: the drawing\u2019s words could not be found', e); }
-  return { image, hide };
+  return { image, hide, found, bar, ppm: Math.round(cv.width / (base.width * 25.4 / 72) * 10000) / 10000 };
 }
 
 // The sheet for what was brought in. r: { title, image, hide, name, origin, page, orient }
@@ -101,7 +147,8 @@ export function docFromImport(r) {
   const doc = newDoc(r.orient || 'landscape', r.title || '');
   if (!r.image) return doc;
   // 'new' is replaced by the picture's fingerprint when the plan is created (store.createPlan)
-  doc.bg = { src: 'new', w: r.image.w, h: r.image.h, rot: 0, crop: null, hide: r.hide || [], hideOn: false, name: r.name || '', origin: r.origin || '', page: r.page || 0 };
+  doc.bg = { src: 'new', w: r.image.w, h: r.image.h, rot: 0, crop: null, hide: r.hide || [], hideOn: false, name: r.name || '', origin: r.origin || '', page: r.page || 0,
+    found: r.found || [], bar: r.bar || null, ppm: r.ppm || 0 };
   const bs = bgSize(doc.bg);
   doc.orient = orientFor(bs.w, bs.h);
   doc.bgBox = fitBox(bs.w, bs.h, frameOf(doc));
@@ -148,8 +195,8 @@ export function importDialog(parent, { suggest = '' } = {}) {
     const usePage = async n => {
       busy('Reading page ' + n + '\u2026');
       try {
-        const { image, hide } = await pdfPage(pdf.doc, n);
-        end({ title: title.trim() || nameOf(pdf.file) || 'Plan', image, hide, name: (pdf.file && pdf.file.name) || '', origin: 'pdf', page: n });
+        const { image, hide, found, bar, ppm } = await pdfPage(pdf.doc, n);
+        end({ title: title.trim() || nameOf(pdf.file) || 'Plan', image, hide, found, bar, ppm, name: (pdf.file && pdf.file.name) || '', origin: 'pdf', page: n });
       } catch (e) { fail((e && e.message) || 'The page could not be read.'); }
     };
     const gotFile = async file => {

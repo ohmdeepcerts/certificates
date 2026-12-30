@@ -12,7 +12,7 @@
 // ============================================================
 import {
   C, CABLES, SYMBOLS, SYMBOL_GROUPS, LAYERS, ALL_LAYERS, COVERAGE, SCALES, FS, cleanDoc, copyDoc, copyObj, frameOf, uid, round, clamp, dist,
-  isVisible, isWall, isClosedWall, layerOf, mmPerM, scaleFromLine, scaleFromRatio, scaleText, fitBox, bgSize, orientFor, isNumbered, numbersIn, guessKind, esc, moveObj,
+  isVisible, isWall, isClosedWall, layerOf, mmPerM, scaleFromLine, scaleFromRatio, scaleText, fitBox, bgSize, bgToSheet, R_SYMBOL, orientFor, isNumbered, numbersIn, guessKind, esc, moveObj, SIZE_LIMITS,
 } from './model.js';
 import { buildScene, textWidth } from './scene.js';
 import { sceneToSvg } from './draw-svg.js';
@@ -41,6 +41,12 @@ function symIcon(key) {
   }
   return iconCache[key];
 }
+// The round handle with two arrows that makes a mark or words bigger or smaller when it is dragged (the arrows point along the line from the middle of the mark)
+const sizeHandle = (cx, cy, hr, deg) => {
+  const a = hr * 0.5, k = hr * 0.34;
+  return `<circle data-h="size" pointer-events="all" cx="${round(cx, 2)}" cy="${round(cy, 2)}" r="${round(hr, 2)}" fill="#fff" stroke="#c46a10" stroke-width="0.4"/>`
+    + `<path transform="translate(${round(cx, 2)} ${round(cy, 2)}) rotate(${round(deg, 1)})" d="M${round(-a, 2)} 0L${round(a, 2)} 0M${round(a - k, 2)} ${round(-k, 2)}L${round(a, 2)} 0L${round(a - k, 2)} ${round(k, 2)}M${round(-a + k, 2)} ${round(-k, 2)}L${round(-a, 2)} 0L${round(-a + k, 2)} ${round(k, 2)}" fill="none" stroke="#c46a10" stroke-width="${round(Math.max(0.3, hr * 0.13), 2)}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`;
+};
 const cableSample = k => { const c = CABLES[k]; return `<svg viewBox="0 0 30 6" width="48" height="10"><path d="M1 3H29" stroke="${c.color}" stroke-width="${Math.max(1, c.w * 3)}" fill="none"${c.dash.length ? ` stroke-dasharray="${c.dash.map(v => v * 3).join(' ')}"` : ''} stroke-linecap="${c.dash.length ? 'butt' : 'round'}"/></svg>`; };
 
 export async function openEditor({ plan, rev, ctx = {} }) {
@@ -179,15 +185,238 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   // ── Numbers and the certificate's device list ─────────────────────────────
   const schedule = () => (S.ctx.schedule || []);
   function usedNumbers() { const u = new Set(); [S.doc, ...(S.ctx.otherDocs || [])].forEach(d => numbersIn(d).forEach(n => u.add(n))); return u; }
-  function nextFree() {
+  function nextFreeIn(u) {
     if (S.ctx.partial) return null;   // the list holds only some of the devices, so a new device is not given the number of a row it may not be
-    const u = usedNumbers(), rows = schedule(), open = rows.find(r => !r.skip && !u.has(r.no));
+    const rows = schedule(), open = rows.find(r => !r.skip && !u.has(r.no));
     if (open) return open.no;
     let n = rows.length ? rows.length + 1 : 1;
     while (u.has(n)) n++;
     return n;
   }
+  const nextFree = () => nextFreeIn(usedNumbers());
   const rowOf = no => schedule().find(r => r.no === no) || null;
+
+  // ── What the PDF itself says: its printed scale bar and the device words an architect prints on it ──
+  const FOUND_KIND = { SD: 'smoke', HD: 'heat', EL: 'emlight', AOV: 'vent', MCP: 'mcp' };
+  const FOUND_WORDS = { SD: 'smoke detectors', HD: 'heat detectors', EL: 'emergency lights', AOV: 'AOV vents', MCP: 'call points' };
+  const PAPERS = [['A0', 1189, 841], ['A1', 841, 594], ['A2', 594, 420], ['A3', 420, 297], ['A4', 297, 210]];
+  const STD_RATIOS = [10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000, 1250, 2500];
+  const SIZE_CHIPS = [0.55, 0.8, 1, 1.3];
+  // The words that are ticked when the list opens: the devices of this kind of certificate (AOV vents on an AOV certificate, detectors and call points otherwise)
+  const defaultOn = l => S.ctx.system === 'aov' ? l === 'AOV' : ['SD', 'HD', 'MCP'].includes(l);
+  // The size a new mark starts at: the one last chosen; on a drawing whose scale is known, a mark about half a metre across (so it keeps in proportion to the building); else M
+  function defaultSz() {
+    if (S.symSz != null) return S.symSz;
+    const mm = mmPerM(S.doc);
+    if (!S.doc.bg || !mm) return 1;
+    const want = 0.45 * mm / (2 * R_SYMBOL);
+    return SIZE_CHIPS.reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a);
+  }
+
+  // ── Sizes the person sets freely ─────────────────────────────────────────────
+  // A size is never limited to the few buttons: every one has a slider, a box to type in, and − and + that step like zooming a page (100 % is the usual size).
+  // A chosen mark or set of words also has an arrows handle to drag, and Ctrl with + or − (or [ and ]) changes it from the keyboard.
+  const LADDER = [25, 33, 40, 50, 55, 67, 75, 80, 90, 100, 110, 130, 150, 175, 200, 250, 300, 400, 500, 600];   // per cent: the steps of − and +
+  const SLIDERS = {
+    msz: { lim: SIZE_LIMITS.sym, pct: true },    // the chosen mark
+    nsz: { lim: SIZE_LIMITS.sym, pct: true },    // the marks that are put down next
+    tsz: { lim: SIZE_LIMITS.txt, pct: true },    // the chosen words
+    ntsz: { lim: SIZE_LIMITS.txt, pct: true },   // the words put down next
+    thk: { lim: SIZE_LIMITS.line },              // the chosen wall or pencil line, in mm
+    nthk: { lim: SIZE_LIMITS.line },             // the walls drawn next, in mm
+  };
+  // A vent has no size of its own but its width and height: 100 % is the usual 6 mm wide
+  const markSize = o => SYMBOLS[o.k].sized ? (o.w || 6) / 6 : (o.sz || 1);
+  // `base` is what the mark was before a drag began, so a long drag never builds up rounding
+  function setMarkSize(o, v, base = o) {
+    v = round(clamp(v, SIZE_LIMITS.sym[0], SIZE_LIMITS.sym[1]), 2);
+    if (SYMBOLS[o.k].sized) { const k = v / markSize(base); o.w = round(clamp((base.w || 6) * k, 1, 80), 2); o.h = round(clamp((base.h || 4) * k, 1, 80), 2); }
+    else o.sz = v;
+    return v;
+  }
+  function slGet(key) {
+    const o = selObj();
+    switch (key) {
+      case 'msz': return o && o.t === 'sym' ? markSize(o) : 1;
+      case 'nsz': return defaultSz();
+      case 'tsz': return o && o.t === 'txt' ? (o.size || 1) : 1;
+      case 'ntsz': return S.textSize;
+      case 'thk': return o && o.t === 'pen' ? (o.w || 0.5) : 0.5;
+      default: return S.wallW;
+    }
+  }
+  // Changes the thing a slider is for, at once. The history and the saving come when the person lets go (slDone), so one drag is one step of Undo.
+  function slApply(key, v) {
+    const o = selObj(), [lo, hi] = SLIDERS[key].lim;
+    v = round(clamp(v, lo, hi), 2);
+    switch (key) {
+      case 'msz': if (o && o.t === 'sym') { v = setMarkSize(o, v); if (!SYMBOLS[o.k].sized) S.symSz = v; } break;
+      case 'nsz': S.symSz = v; break;
+      case 'tsz': if (o && o.t === 'txt') { o.size = v; S.textSize = v; } break;
+      case 'ntsz': S.textSize = v; break;
+      case 'thk': if (o && o.t === 'pen') o.w = v; break;
+      default: S.wallW = v;
+    }
+    return v;
+  }
+  // The slider is steady in proportion (like zooming) for sizes, and even for thickness
+  const slPos = (key, v) => { const [lo, hi] = SLIDERS[key].lim; v = clamp(v, lo, hi); return Math.round(1000 * (SLIDERS[key].pct ? Math.log(v / lo) / Math.log(hi / lo) : (v - lo) / (hi - lo))); };
+  const slVal = (key, pos) => { const [lo, hi] = SLIDERS[key].lim, t = clamp(pos, 0, 1000) / 1000; return SLIDERS[key].pct ? lo * Math.pow(hi / lo, t) : lo + (hi - lo) * t; };
+  const slShow = (key, v) => SLIDERS[key].pct ? String(Math.round(v * 100)) : String(round(v, 2));
+  function sliderHtml(key, label, v, below = '') {
+    const sp = SLIDERS[key], [lo, hi] = sp.lim, words = sp.pct ? ['Smaller', 'Bigger'] : ['Thinner', 'Thicker'];
+    return `<div class="pe-sl" data-slbox="${key}"><div class="pe-slhead"><label>${label}</label><span class="pe-slnum"><button class="pe-btn small" data-act="slstep" data-v="${key}:-1" aria-label="${words[0]}">\u2212</button><input class="pe-in pe-pct" type="number" inputmode="decimal" data-f="slnum" data-k="${key}" min="${sp.pct ? lo * 100 : lo}" max="${sp.pct ? hi * 100 : hi}" step="${sp.pct ? 1 : 0.1}" value="${slShow(key, v)}" aria-label="${label}, ${sp.pct ? 'per cent' : 'millimetres'}"><span>${sp.pct ? '%' : 'mm'}</span><button class="pe-btn small" data-act="slstep" data-v="${key}:1" aria-label="${words[1]}">+</button></span></div><input class="pe-range" type="range" min="0" max="1000" step="1" value="${slPos(key, v)}" data-sl="${key}" aria-label="${label}">${below}</div>`;
+  }
+  // The box and the chips of a slider follow the slider while it is dragged (the panel itself is not drawn again, or the drag would be lost)
+  function syncSl(key, keepRange = false, forceNum = false) {
+    const box = el.panel.querySelector(`[data-slbox="${key}"]`); if (!box) return;
+    const v = slGet(key), num = box.querySelector('[data-f="slnum"]'), rng = box.querySelector('[data-sl]');
+    if (num && (forceNum || document.activeElement !== num)) num.value = slShow(key, v);
+    if (rng && !keepRange) rng.value = slPos(key, v);
+    box.querySelectorAll('.pe-chip').forEach(c => c.classList.toggle('on', Math.abs(+c.dataset.v - v) < 0.01));
+  }
+  // − and +: one step of the ladder (a tenth of a mm for thickness); fine: a small step of 3 %
+  function slStep(key, dir, fine = false) {
+    const sp = SLIDERS[key], cur = slGet(key), [lo, hi] = sp.lim;
+    let next;
+    if (!sp.pct) next = cur + 0.1 * dir;
+    else if (fine) next = cur * (dir > 0 ? 1.03 : 1 / 1.03);
+    else { const pc = Math.round(cur * 100), rung = dir > 0 ? LADDER.find(x => x > pc) : [...LADDER].reverse().find(x => x < pc); next = (rung != null ? rung : (dir > 0 ? hi : lo) * 100) / 100; }
+    slApply(key, next); commit(); refresh();
+  }
+  // One size for all the marks of the plan: that of the chosen mark, or (with the Devices tool) the size new marks start at. Vents keep their own width and height.
+  function giveAllSize() {
+    const o = selObj(), v = S.tool === 'select' && o && o.t === 'sym' && !SYMBOLS[o.k].sized ? (o.sz || 1) : defaultSz();
+    let n = 0;
+    S.doc.objs.forEach(m => { if (m.t === 'sym' && !SYMBOLS[m.k].sized && (m.sz || 1) !== v) { m.sz = v; n++; } });
+    S.symSz = v;
+    if (n) commit();
+    refresh();
+    toastMsg(n ? 'Every mark is now ' + Math.round(v * 100) + '%.' : 'Every mark is already ' + Math.round(v * 100) + '%.');
+  }
+  // What the keyboard sizes: the chosen mark, words or line
+  const sizeKeyOf = o => !o ? null : o.t === 'sym' ? 'msz' : o.t === 'txt' ? 'tsz' : o.t === 'pen' ? 'thk' : null;
+  // The arrows handle: where it sits, how far from the middle of the mark (the turn handle is on the opposite side)
+  const sizeOff = hr => 4.5 + hr * 0.4;
+  function startSize(g, o, p) {
+    const hr = (S.touch ? 12 : 8) / pxPerMm(), c = [o.x, o.y];
+    if (o.t === 'sym') { const reach = symbolReach(o), off = sizeOff(hr); g.size = { c, off, base: reach, grab: dist(p, c) - (reach + off) }; }
+    else if (o.t === 'txt') { const half = textWidth(o.s, FS.label * (o.size || 1), 600) / 2, off = 1.5 + hr * 0.8; g.size = { c, off, base: half, grab: dist(p, c) - (half + off) }; }
+  }
+  // While the handle is dragged it stays under the pointer and the size follows it smoothly
+  function dragSize(o, g, p) {
+    const z = g.size; if (!z || !g.orig) return;
+    const k = Math.max(0.01, (dist(p, z.c) - z.grab - z.off) / z.base);
+    if (o.t === 'sym') { const v = setMarkSize(o, markSize(g.orig) * k, g.orig); if (!SYMBOLS[o.k].sized) S.symSz = v; }
+    else if (o.t === 'txt') { o.size = round(clamp((g.orig.size || 1) * k, SIZE_LIMITS.txt[0], SIZE_LIMITS.txt[1]), 2); S.textSize = o.size; }
+  }
+  // The words found on the drawing, grouped: [{ label, kind, all, fresh }] (fresh: those that do not have a mark on them yet)
+  function foundList() {
+    const bg = S.doc.bg, by = {};
+    ((bg && bg.found) || []).forEach(f => {
+      const kind = FOUND_KIND[f[0]]; if (!kind) return;
+      const p = bgToSheet(S.doc, f[1], f[2]); if (!p) return;
+      const e = by[f[0]] || (by[f[0]] = { label: f[0], kind, all: 0, fresh: 0 });
+      e.all++;
+      if (!S.doc.objs.some(o => o.t === 'sym' && o.k === kind && Math.hypot(o.x - p[0], o.y - p[1]) < 2)) e.fresh++;
+    });
+    return Object.keys(FOUND_KIND).filter(l => by[l]).map(l => by[l]);
+  }
+  // 1:50 on the drawing's own A2 page, worked out from the scale that is set and the size of the PDF page: reads as a check on the scale
+  function pageScaleShort() {
+    const d = S.doc, bg = d.bg, mm = mmPerM(d);
+    if (!bg || !(bg.ppm > 0) || !mm || !d.bgBox) return '';
+    const r = 1000 * (d.bgBox.w / bgSize(bg).w * bg.ppm) / mm;
+    if (!(r > 0)) return '';
+    const std = STD_RATIOS.find(n => Math.abs(r - n) / n < 0.03), wmm = bg.w / bg.ppm, hmm = bg.h / bg.ppm, lg = Math.max(wmm, hmm), sh = Math.min(wmm, hmm);
+    const paper = (PAPERS.find(q => Math.abs(lg - q[1]) / q[1] < 0.03 && Math.abs(sh - q[2]) / q[2] < 0.03) || [])[0];
+    return ' \u00b7 1:' + (std || Math.round(r)) + ' on the drawing\u2019s own ' + (paper ? paper + ' ' : '') + 'page';
+  }
+  // The panel note that offers the scale bar and the device words (only for a PDF that has them)
+  function drawingHelp() {
+    const bg = S.doc.bg;
+    if (!bg || S.helpOff) return '';
+    const parts = [];
+    if (bg.bar && !mmPerM(S.doc)) parts.push(`<p>It has a printed scale bar (${bg.bar.m} m).</p><div class="pe-row"><button class="pe-btn small on" data-act="usebar">Set the scale from it</button></div>`);
+    const fl = foundList().filter(f => f.fresh > 0 && defaultOn(f.label));
+    if (fl.length) parts.push(`<p>It shows ${fl.map(f => f.fresh + ' ' + f.label).join(', ').replace(/, ([^,]*)$/, ' and $1')} on it.</p><div class="pe-row"><button class="pe-btn small on" data-act="findmarks">Mark them for me\u2026</button></div>`);
+    return parts.length ? `<div class="pe-note pe-help"><b>This drawing can help</b>${parts.join('')}<div class="pe-row"><button class="pe-btn small" data-act="helpoff">Not now</button></div></div>` : '';
+  }
+  function useBar() {
+    const d = S.doc, bar = d.bg && d.bg.bar;
+    if (!bar) return;
+    const a = bgToSheet(d, bar.x, bar.y), b = bgToSheet(d, bar.x + bar.l, bar.y), sc = a && b ? scaleFromLine(a, b, bar.m) : null;
+    if (!sc) { toastMsg('The scale bar could not be used. Use Draw over a known length instead.'); return; }
+    sc.line.bar = 1;
+    d.scale = sc; commit(); refresh();
+    toastMsg(scaleText(d) + ' from the printed scale bar of ' + bar.m + ' m' + pageScaleShort());
+  }
+  // The number a mark of this kind takes from the certificate's list: the first row of that kind that is still free (none when there is no such row)
+  function numberFor(k, taken) {
+    const rows = schedule();
+    if (S.ctx.partial) return null;
+    if (!rows.length) return nextFreeIn(taken);
+    const r = rows.find(q => !q.skip && !taken.has(q.no) && guessKind(q.type, S.ctx.system) === k);
+    return r ? r.no : null;
+  }
+  async function findMarks() {
+    const list = foundList().filter(f => f.fresh > 0);
+    if (!list.length) { toastMsg('There is nothing left to mark: every word already has a mark on it.'); return; }
+    const on = new Set(list.filter(f => defaultOn(f.label)).map(f => f.label));
+    const picked = await modal((card, close) => {
+      const paint = () => {
+        const n = list.filter(f => on.has(f.label)).reduce((s, f) => s + f.fresh, 0);
+        card.innerHTML = `<h2>Mark what the drawing already shows</h2><p>These words are printed on the drawing. A mark can be put on each one.</p>
+          <div class="pe-row">${list.map(f => `<button class="pe-chip${on.has(f.label) ? ' on' : ''}" data-x="tog" data-v="${f.label}">${esc(FOUND_WORDS[f.label])} (${f.label}) \u00b7 ${f.fresh}</button>`).join('')}</div>
+          <div class="pe-note">They come from the architect\u2019s drawing, not from a visit. Check each one against the building.</div>
+          <div class="pe-row" style="justify-content:flex-end"><button class="pe-btn" data-x="no">Cancel</button><button class="pe-btn on" data-x="ok" ${n ? '' : 'disabled'}>${n ? 'Add ' + n + ' mark' + (n === 1 ? '' : 's') : 'Choose at least one'}</button></div>`;
+      };
+      paint();
+      card.addEventListener('click', e => {
+        const x = e.target.closest('[data-x]'); if (!x || x.disabled) return;
+        if (x.dataset.x === 'tog') { const l = x.dataset.v; if (on.has(l)) on.delete(l); else on.add(l); paint(); }
+        else close(x.dataset.x === 'ok' ? [...on] : null);
+      });
+    });
+    if (picked && picked.length) addFound(picked);
+  }
+  function addFound(labels) {
+    const d = S.doc, bg = d.bg, bb = d.bgBox;
+    if (!bg || !bb) return;
+    const per = bb.w / bgSize(bg).w, taken = usedNumbers(), spots = [];
+    let had = 0;
+    // one size for all of them: the one last chosen, else as big as the drawing's own symbols (the middle word height)
+    const hs = (bg.found || []).filter(f => labels.includes(f[0]) && FOUND_KIND[f[0]]).map(f => f[3]).sort((a, b) => a - b);
+    const ratio = hs.length ? hs[Math.floor(hs.length / 2)] * per * 1.1 / R_SYMBOL : 1, sz = S.symSz != null ? S.symSz : (ratio < 0.68 ? 0.55 : ratio < 0.9 ? 0.8 : 1);
+    (bg.found || []).filter(f => labels.includes(f[0]) && FOUND_KIND[f[0]]).forEach(f => {
+      const k = FOUND_KIND[f[0]], p = bgToSheet(d, f[1], f[2]);
+      if (!p || p[0] < bb.x || p[0] > bb.x + bb.w || p[1] < bb.y || p[1] > bb.y + bb.h) return;   // a word cut off by the crop is not on the drawing any more
+      if (d.objs.some(o => o.t === 'sym' && o.k === k && Math.hypot(o.x - p[0], o.y - p[1]) < 2)) { had++; return; }
+      spots.push({ f, k, p });
+    });
+    // top to bottom, left to right, so the numbers read in order: marks whose heights are within 3 mm of the one before them are one row
+    spots.sort((a, b) => a.p[1] - b.p[1]);
+    const rowsOf = []; let rowNow = [], lastY = -1e9;
+    spots.forEach(s => { if (rowNow.length && s.p[1] - lastY > 3) { rowsOf.push(rowNow); rowNow = []; } rowNow.push(s); lastY = s.p[1]; });
+    if (rowNow.length) rowsOf.push(rowNow);
+    spots.length = 0;
+    rowsOf.forEach(r => r.sort((a, b) => a.p[0] - b.p[0]).forEach(s => spots.push(s)));
+    const added = [];
+    spots.forEach(({ f, k, p }) => {
+      const def = SYMBOLS[k];
+      const o = { id: uid(), t: 'sym', k, x: p[0], y: p[1], rot: 0, sz };
+      if (def.sized) { o.w = 6; o.h = 4; }
+      if (def.numbered) { const n = numberFor(k, taken); if (n != null) { o.num = n; taken.add(n); } }
+      if (def.cov && k !== 'mcp') o.cov = true;
+      const lay = layerOf(o);
+      if (lay in S.layers && !S.layers[lay]) S.layers[lay] = true;   // a mark must never land on a hidden layer
+      d.objs.push(o); added.push(o);
+    });
+    if (!added.length) { toastMsg(had ? 'Every one of those already has a mark.' : 'Nothing could be marked.'); return; }
+    S.sel = null; S.selV = -1; if (S.symSz == null) S.symSz = sz;   // the marks put down by hand after these start at the same size
+    commit(); refresh();
+    toastMsg(added.length + ' mark' + (added.length === 1 ? '' : 's') + ' added' + (had ? ', ' + had + ' already had one' : '') + '. Check each one against the building. Undo takes them all back.');
+  }
 
   // ── Snapping ──────────────────────────────────────────────────────────────
   S.snapHit = null;
@@ -354,9 +583,13 @@ export async function openEditor({ plan, rev, ctx = {} }) {
         s += `<circle cx="${o.x}" cy="${o.y}" r="${rr}" ${hi} stroke-dasharray="1.2 0.9"/>`;
         s += `<path d="M${o.x} ${o.y}L${round(hx, 2)} ${round(hy, 2)}" stroke="rgba(224,136,48,0.7)" stroke-width="0.3" fill="none"/>`;
         s += `<circle data-h="rot" pointer-events="all" cx="${round(hx, 2)}" cy="${round(hy, 2)}" r="${round(hr, 2)}" fill="#fff" stroke="#c46a10" stroke-width="0.4"/><text x="${round(hx, 2)}" y="${round(hy + hr * 0.38, 2)}" font-size="${round(hr * 1.1, 2)}" text-anchor="middle" fill="#c46a10" pointer-events="none">\u21bb</text>`;
+        // the arrows handle (bigger or smaller) is on the opposite side to the turn handle
+        const sd = reach + sizeOff(hr), sx = o.x - Math.sin((o.rot || 0) * Math.PI / 180) * sd, sy = o.y + Math.cos((o.rot || 0) * Math.PI / 180) * sd;
+        s += sizeHandle(sx, sy, hr, Math.atan2(sy - o.y, sx - o.x) * 180 / Math.PI);
       } else if (o.t === 'txt') {
         const w = textWidth(o.s, FS.label * (o.size || 1), 600) + 3;
         s += `<rect x="${o.x - w / 2}" y="${o.y - 2.8}" width="${w}" height="5.6" rx="1" ${hi} stroke-dasharray="1.2 0.9"/>`;
+        s += sizeHandle(o.x + w / 2 + hr * 0.8, o.y, hr, 0);
       } else if (o.t === 'north') s += `<circle cx="${o.x}" cy="${o.y}" r="7" ${hi} stroke-dasharray="1.2 0.9"/>`;
       else if (o.t === 'dim') {
         s += `<path d="${pathOf([o.a, o.b], false)}" ${hi}/>`;
@@ -409,7 +642,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   function updateHint() {
     const t = S.tool, d = S.draft;
     let h = '';
-    if (t === 'select') { const o = selObj(); h = o ? (o.t === 'pen' && !isWall(o) ? 'Drag to move it. A pencil line cannot be reshaped: press Make it a wall in the panel to reshape it.' : 'Drag to move. Use the handles to reshape or turn it.') : `Tap a mark to change it. Drag the background to move around. ${fingers() ? 'Pinch to zoom.' : 'Use the mouse wheel to zoom.'}`; }
+    if (t === 'select') { const o = selObj(); h = o ? (o.t === 'pen' && !isWall(o) ? 'Drag to move it. A pencil line cannot be reshaped: press Make it a wall in the panel to reshape it.' : o.t === 'sym' ? 'Drag to move it. The arrows handle makes it bigger or smaller, the other one turns it.' : o.t === 'txt' ? 'Drag to move it. The arrows handle makes the words bigger or smaller.' : 'Drag to move. Use the handles to reshape or turn it.') : `Tap a mark to change it. Drag the background to move around. ${fingers() ? 'Pinch to zoom.' : 'Use the mouse wheel to zoom.'}`; }
     else if (t === 'wall') h = d ? (d.pts.length >= 3 ? 'Tap the next corner. Tap the first corner to close the room, or the last corner to end.' : 'Tap the next corner. Tap the last corner again to end.') : (S.doc.objs.length ? 'Tap where the wall starts.' : 'Tap where the first wall starts, then tap each corner.');
     else if (t === 'room') h = d ? 'Tap the opposite corner.' : 'Drag from one corner to the opposite corner, or tap the two corners.';
     else if (t === 'device') { const a = S.armed, n = a.num != null ? a.num : nextFree(); h = `Tap the plan to place: ${SYMBOLS[a.k].label}${SYMBOLS[a.k].numbered ? (n != null ? ' no. ' + n : ' (no number)') : ''}`; }
@@ -454,7 +687,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   function remove(id) { S.doc.objs = S.doc.objs.filter(o => o.id !== id); if (S.sel === id) { S.sel = null; S.selV = -1; } commit(); refresh(); }
   function placeSymbol(p) {
     const k = S.armed.k, def = SYMBOLS[k];
-    const o = { id: uid(), t: 'sym', k, x: p[0], y: p[1], rot: 0, sz: 1 };
+    const o = { id: uid(), t: 'sym', k, x: p[0], y: p[1], rot: 0, sz: defaultSz() };
     if (def.sized) { o.w = 6; o.h = 4; }
     if (def.numbered) { const n = S.armed.num != null && !usedNumbers().has(S.armed.num) ? S.armed.num : nextFree(); if (n != null) o.num = n; }
     if (def.cov && k !== 'mcp') o.cov = true;
@@ -507,7 +740,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     const v = await askText('How long is the pink line in real life?', '', { ok: 'Set the scale', type: 'number', placeholder: 'metres', note: 'Type its length in metres, for example 5.2. Then lengths and coverage circles work. Press Cancel to do this later with the Scale tool.' });
     S.scaleDraft = null;
     const m = parseFloat(String(v || '').replace(',', '.')), sc = m > 0 ? scaleFromLine(a, b, m, true) : null;
-    if (sc) { S.doc.scale = sc; commit(); refresh(); toastMsg(scaleText(S.doc)); } else refresh();
+    if (sc) { S.doc.scale = sc; commit(); refresh(); toastMsg(scaleText(S.doc) + pageScaleShort()); } else refresh();
   }
   function addDraftPoint(p) {
     if (!S.draft) S.draft = { t: S.tool === 'cable' ? 'cab' : S.tool, k: S.cable, pts: [] };
@@ -548,7 +781,8 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     if (t === 'select') {
       if (hit && hit.dataset.h) {
         g.kind = 'handle'; g.h = hit.dataset.h; g.i = +hit.dataset.i; g.orig = copyObj(selObj());
-        if (g.h === 'mid') { if (isWall(selObj())) startSide(g, selObj()); else insertMid(g); }   // a wall's faint dot: a drag pushes that side, a tap adds a corner
+        if (g.h === 'size') startSize(g, selObj(), p);
+        else if (g.h === 'mid') { if (isWall(selObj())) startSide(g, selObj()); else insertMid(g); }   // a wall's faint dot: a drag pushes that side, a tap adds a corner
         else if (g.h === 'v' && isWall(selObj())) {
           // a corner shared with other walls takes them along, so a drawn building stays joined up
           const so = selObj(), at = so.pts[g.i]; g.linked = []; g.skip = new Set();
@@ -635,6 +869,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     } else if (g.kind === 'handle' && g.moved) {
       const o = selObj(); if (!o) return;
       if (g.h === 'rot') { const deg = Math.atan2(p[1] - o.y, p[0] - o.x) * 180 / Math.PI + 90; o.rot = ((Math.round(deg / 15) * 15) % 360 + 360) % 360; }
+      else if (g.h === 'size') dragSize(o, g, p);
       else if (g.h === 'mid' && g.side) moveWallSide(g, p);
       else if (g.h === 'v') {
         if (isWall(o)) moveWallPoint(o, g, p);
@@ -745,7 +980,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
         const m = parseFloat(String(s || '').replace(',', '.'));
         const sc = m > 0 ? scaleFromLine(S.scaleDraft.a, S.scaleDraft.b, m) : null;
         S.scaleDraft = null;
-        if (sc) { S.doc.scale = sc; commit(); toastMsg(scaleText(S.doc)); }
+        if (sc) { S.doc.scale = sc; commit(); toastMsg(scaleText(S.doc) + pageScaleShort()); }
         refresh();
       }
     }
@@ -774,6 +1009,15 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
     const mod = e.ctrlKey || e.metaKey;
     if (e.code === 'Space' && !mod) { e.preventDefault(); if (!S.space) { S.space = true; el.svg.style.cursor = 'grab'; } return; }   // hold Space and drag to move around, in any tool
+    // Ctrl with + or − (or ] and [) make the chosen mark, words or line bigger or smaller, as they do to a page (Shift with [ ] for small steps).
+    // With nothing to size, Ctrl with + or − zoom the plan, never the whole page.
+    const bigger = e.code === 'BracketRight' || (mod && (e.key === '+' || e.key === '=')), smaller = e.code === 'BracketLeft' || (mod && (e.key === '-' || e.key === '_'));
+    if (bigger || smaller) {
+      const sk = sizeKeyOf(selObj());
+      if (sk) { e.preventDefault(); slStep(sk, bigger ? 1 : -1, e.shiftKey && !mod); }
+      else if (mod) { e.preventDefault(); zoomCentre(bigger ? 0.8 : 1.25, true); }
+      return;
+    }
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
     else if (e.key === 'Escape') { if (S.draft || S.scaleDraft || S.dimDraft) { S.draft = null; S.scaleDraft = null; S.dimDraft = null; refresh(); } else if (S.sel) { S.sel = null; refresh(); } }
@@ -788,7 +1032,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     } else if (e.key.startsWith('Arrow') && !S.draft) {
       e.preventDefault();   // with nothing chosen the arrow keys move around
       panBy(e.key === 'ArrowLeft' ? 60 : e.key === 'ArrowRight' ? -60 : 0, e.key === 'ArrowUp' ? 60 : e.key === 'ArrowDown' ? -60 : 0);
-    } else if (e.key === '0') { animateView(fitTarget(), 200, true); }
+    } else if (e.key === '0') { if (mod) e.preventDefault(); animateView(fitTarget(), 200, true); }
     else if (e.key === '+' || e.key === '=') zoomCentre(0.8, true);
     else if (e.key === '-') zoomCentre(1.25, true);
   }
@@ -824,7 +1068,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     else if (t === 'wall') h += wallPanel();
     else if (t === 'room') h += roomPanel();
     else if (t === 'outline') h += `<h3>Coverage limit</h3><p>Optional. Trace round the outside of the building and the coverage circles are cut off at this line, so they do not spill outside. It is not printed unless you tick Show the line. To draw walls use Walls or Room.</p>${S.draft ? `<div class="pe-row"><button class="pe-btn on" data-act="finish">Close shape</button><button class="pe-btn" data-act="undopt">Undo point</button><button class="pe-btn" data-act="cancel">Cancel</button></div>` : ''}`;
-    else if (t === 'text') h += `<h3>Words</h3><div class="pe-row">${chip('tstyle', 'label', 'Label', S.textStyle === 'label')}${chip('tstyle', 'exit', 'Fire exit', S.textStyle === 'exit')}${chip('tstyle', 'plain', 'Plain', S.textStyle === 'plain')}</div><div class="pe-row"><label>Size</label>${[[0.8, 'S'], [1, 'M'], [1.3, 'L']].map(([v, l]) => chip('tsize', v, l, S.textSize === v)).join('')}</div><p>Tap the plan, then type the words.</p>`;
+    else if (t === 'text') h += `<h3>Words</h3><div class="pe-row">${chip('tstyle', 'label', 'Label', S.textStyle === 'label')}${chip('tstyle', 'exit', 'Fire exit', S.textStyle === 'exit')}${chip('tstyle', 'plain', 'Plain', S.textStyle === 'plain')}</div>${sliderHtml('ntsz', 'Size of new words', S.textSize, `<div class="pe-row">${[[0.8, 'S'], [1, 'M'], [1.3, 'L']].map(([v, l]) => chip('tsize', v, l, Math.abs(S.textSize - v) < 0.01)).join('')}</div>`)}<p>Tap the plan, then type the words.</p>`;
     else if (t === 'dim') h += `<h3>Measure</h3><p>${mmPerM(S.doc) ? 'Tap both ends. The length is worked out from the scale.' : 'Set the scale first (the Scale tool), then the length is worked out for you. You can also type your own length afterwards.'}</p>`;
     else if (t === 'pen') h += `<h3>Pencil</h3><p>Draw freehand notes. Two fingers move and zoom the plan. For walls use the Walls or Room tool: they join up and can be reshaped.</p>`;
     else if (t === 'north') h += `<h3>North arrow</h3><p>Tap the plan to put the north arrow there. Then select it to turn it.</p>`;
@@ -833,7 +1077,8 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     h += layerRow();
     const title = o && t === 'select' ? objTitle(o) : (TOOLS.find(x => x[0] === t) || [0, 0, 'Options'])[2];
     // on a phone the title bar of the panel carries the three buttons that are wanted most, so the chosen mark can be turned, copied or deleted without opening the panel
-    const quick = o && t === 'select' ? `<span class="pe-pq">${o.t === 'sym' || o.t === 'north' ? '<button class="pe-q" data-act="rot" data-v="90">Turn</button>' : ''}<button class="pe-q" data-act="dup">Copy</button><button class="pe-q danger" data-act="del">Delete</button></span>` : '';
+    const sk = o && t === 'select' ? sizeKeyOf(o) : null, sizeQ = sk && sk !== 'thk' ? `<button class="pe-q pe-qs" data-act="slstep" data-v="${sk}:-1" aria-label="Smaller">\u2212</button><button class="pe-q pe-qs" data-act="slstep" data-v="${sk}:1" aria-label="Bigger">+</button>` : '';
+    const quick = o && t === 'select' ? `<span class="pe-pq">${sizeQ}${o.t === 'sym' || o.t === 'north' ? '<button class="pe-q" data-act="rot" data-v="90">Turn</button>' : ''}<button class="pe-q" data-act="dup">Copy</button><button class="pe-q danger" data-act="del">Delete</button></span>` : '';
     el.panel.innerHTML = `<div class="pe-phwrap"><button class="pe-phead" data-act="panel" aria-expanded="${S.panelOpen}"><span>${esc(title)}</span></button>${quick}<button class="pe-pchev" data-act="panel" aria-label="Show or hide the options">${S.panelOpen ? '\u25be' : '\u25b4'}</button></div>` + h;
     if (!same) el.panel.scrollTop = 0;
     el.panel.querySelectorAll('.pe-list').forEach((l, i) => {
@@ -849,14 +1094,14 @@ export async function openEditor({ plan, rev, ctx = {} }) {
   const thickChips = (act, cur) => [[0.5, 'Thin'], [0.9, 'Normal'], [1.4, 'Thick']].map(([v, l]) => chip(act, v, l, Math.abs(cur - v) < 0.01)).join('');
   function wallPanel() {
     return `<h3>Walls</h3><p>Tap each corner of the wall (with a mouse you can also press and drag from one corner to the next). Tap the last corner again, or press Finish, to end it. Tap the first corner to close a room. Each wall can be reshaped afterwards: choose Select, tap it, then drag its round handles.</p>
-      <div class="pe-row"><label>Thickness</label>${thickChips('wallw', S.wallW)}</div>
+      ${sliderHtml('nthk', 'Thickness', S.wallW, `<div class="pe-row">${thickChips('wallw', S.wallW)}</div>`)}
       <div class="pe-row">${chip('wallortho', '', 'Keep walls straight', S.wallOrtho)}</div>
       ${isPhone() ? '' : '<p>To move around while you draw, hold Space and drag, or drag with the right mouse button.</p>'}
       ${S.draft ? `<div class="pe-row"><button class="pe-btn on" data-act="finish">Finish</button><button class="pe-btn" data-act="undopt">Undo point</button><button class="pe-btn" data-act="cancel">Cancel</button></div>` : ''}`;
   }
   function roomPanel() {
     return `<h3>Room</h3><p>Drag from one corner to the opposite corner. Or tap the two corners. A room is walls you can reshape afterwards: choose Select, tap it, then drag a corner.</p>
-      <div class="pe-row"><label>Thickness</label>${thickChips('wallw', S.wallW)}</div>
+      ${sliderHtml('nthk', 'Thickness', S.wallW, `<div class="pe-row">${thickChips('wallw', S.wallW)}</div>`)}
       ${S.draft ? `<div class="pe-row"><button class="pe-btn" data-act="cancel">Cancel</button></div>` : ''}`;
   }
   function objTitle(o) {
@@ -867,7 +1112,7 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     return ({ txt: 'Words', pen: 'Pencil mark', dim: 'Measurement', north: 'North arrow', outline: 'Coverage limit' })[o.t] || 'Options';
   }
   function summaryHtml() {
-    const d = S.doc, nums = numbersIn(d).length, sc = mmPerM(d) ? scaleText(d) : 'Scale not set';
+    const d = S.doc, nums = numbersIn(d).length, sc = mmPerM(d) ? scaleText(d) + pageScaleShort() : 'Scale not set';
     let h = `<div class="pe-note">${d.objs.length} mark${d.objs.length === 1 ? '' : 's'} \u00b7 ${nums} numbered \u00b7 ${esc(sc)}</div>`;
     if (!mmPerM(d)) h += `<div class="pe-note pe-warn">The scale is not set, so coverage circles and lengths cannot be shown. Use the Scale tool.</div>`;
     if (schedule().length) h += scheduleHtml(false);
@@ -881,7 +1126,8 @@ export async function openEditor({ plan, rev, ctx = {} }) {
     }).join('') || '<p>The device list is empty.</p>'}</div>`;
   }
   function devicePanel() {
-    let h = `<h3>Place a device</h3>`;
+    const loose = S.doc.objs.some(m => m.t === 'sym' && !SYMBOLS[m.k].sized);
+    let h = drawingHelp() + `<h3>Size of the marks</h3>` + sliderHtml('nsz', 'New marks', defaultSz(), `<div class="pe-row">${[[0.55, 'XS'], [0.8, 'S'], [1, 'M'], [1.3, 'L']].map(([v, l]) => chip('nsz', v, l, Math.abs(defaultSz() - v) < 0.01)).join('')}</div>${loose ? '<div class="pe-row"><button class="pe-btn small" data-act="szall">Give every mark this size</button></div>' : ''}<p>Any size you like: slide it, type it, or tap \u2212 and +.</p>`) + `<h3>Place a device</h3>`;
     if (schedule().length) h += `<p>Tap a row to place that device. The number and kind come from the list.</p>${scheduleHtml(true)}`;
     h += SYMBOL_GROUPS.map(g => `<h3>${esc(g.label)}</h3><div class="pe-pal">${g.keys.filter(k => relevant(k)).map(k => `<button class="pe-sym${S.armed.k === k ? ' on' : ''}" data-act="sym" data-v="${k}">${symIcon(k)}<span>${esc(SYMBOLS[k].label.replace(/ \(.*\)/, ''))}</span></button>`).join('')}</div>`).join('');
     if (SYMBOLS[S.armed.k].numbered) h += `<div class="pe-row"><label>Next number</label><input class="pe-in" type="number" min="1" max="9999" data-f="armnum" placeholder="none" value="${S.armed.num != null ? S.armed.num : (nextFree() || '')}"></div>`;
@@ -905,13 +1151,17 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       <div class="pe-row"><button class="pe-btn" data-act="zprev">See the zone plan</button></div>`;
   }
   function scalePanel() {
-    const sc = S.doc.scale;
-    return `<h3>Scale</h3><div class="pe-note ${sc ? '' : 'pe-warn'}">${sc ? esc(scaleText(S.doc)) + (sc.how === 'line' ? ' \u00b7 taken from a known length of ' + sc.line.m + (sc.line.w ? ' m (a wall)' : ' m') : ' \u00b7 chosen') : 'Not set yet'}</div>
-      <p>The best way: tap the two ends of a length you know (a wall or a door), then type how long it is.</p>
-      <div class="pe-row"><button class="pe-btn on" data-act="scaleline">Draw over a known length</button></div>
-      <p>Or, for a drawing made at a printed scale, choose it. Tick this only if the plan fills the page at this scale.</p>
-      <div class="pe-row">${SCALES.map(n => chip('scalepreset', n, '1:' + n, sc && sc.how === 'preset' && Math.abs(sc.mmPerM - 1000 / n) < 0.001)).join('')}</div>
-      ${sc ? `<div class="pe-row"><button class="pe-btn small danger" data-act="noscale">Clear the scale</button></div>` : ''}`;
+    const sc = S.doc.scale, bg = S.doc.bg, bar = bg && bg.bar;
+    const how = !sc ? 'Not set yet' : esc(scaleText(S.doc) + pageScaleShort()) + (sc.how === 'line' ? ' \u00b7 taken from ' + (sc.line.bar ? 'the drawing\u2019s printed scale bar of ' + sc.line.m + ' m' : 'a known length of ' + sc.line.m + (sc.line.w ? ' m (a wall)' : ' m')) : ' \u00b7 chosen');
+    let h = `<h3>Scale</h3><div class="pe-note ${sc ? '' : 'pe-warn'}">${how}</div>`;
+    if (bar) h += `<p>This drawing has a printed scale bar (${bar.m} m). It is the quickest way.</p><div class="pe-row"><button class="pe-btn on" data-act="usebar">Use the printed scale bar</button></div>`;
+    h += `<p>${bar ? 'Or tap' : 'The best way: tap'} the two ends of a length you know (a wall or a door), then type how long it is.</p>
+      <div class="pe-row"><button class="pe-btn${bar ? '' : ' on'}" data-act="scaleline">Draw over a known length</button></div>`;
+    if (!bg) h += `<p>Or choose the scale you are drawing at. On this A4 sheet 1:100 means 1 m of the building is drawn 10 mm long.</p>
+      <div class="pe-row">${SCALES.map(n => chip('scalepreset', n, '1:' + n, sc && sc.how === 'preset' && Math.abs(sc.mmPerM - 1000 / n) < 0.001)).join('')}</div>`;
+    else h += `<p>The scale printed on a drawing (1:50 and so on) cannot be chosen here: this drawing has been made smaller to fit the page. A length you know, or its printed scale bar, gives the true scale.</p>`;
+    if (sc) h += `<div class="pe-row"><button class="pe-btn small danger" data-act="noscale">Clear the scale</button></div>`;
+    return h;
   }
   function drawingPanel() {
     const d = S.doc, bg = d.bg, f = frame();
@@ -922,6 +1172,8 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       h += `<div class="pe-row"><button class="pe-btn" data-act="bgrot" ${noMarks() ? '' : 'disabled'}>Turn 90\u00b0</button><button class="pe-btn" data-act="bgcrop" ${noMarks() ? '' : 'disabled'}>Crop</button></div>`;
       if (!noMarks()) h += `<p>Turn or crop the drawing before you mark it. Delete the marks first if you need to.</p>`;
       if (bg.hide && bg.hide.length) h += `<div class="pe-row">${chip('bghide', '', 'Hide the drawing\u2019s own words', bg.hideOn !== false)}</div><p>Hides the words that were in the PDF (room names, notes) so the marks are easier to read.</p>`;
+      const fl = foundList().filter(f => f.fresh > 0);
+      if (fl.length) h += `<h3>What the drawing shows</h3><p>It has ${fl.map(f => f.fresh + ' ' + f.label).join(', ').replace(/, ([^,]*)$/, ' and $1')} printed on it. A mark can be put on each.</p><div class="pe-row"><button class="pe-btn" data-act="findmarks">Mark them for me\u2026</button></div>`;
     }
     h += `<h3>Sheet</h3><div class="pe-row">${chip('orient', 'landscape', 'Landscape', d.orient === 'landscape', noMarks() ? '' : 'disabled')}${chip('orient', 'portrait', 'Portrait', d.orient === 'portrait', noMarks() ? '' : 'disabled')}</div>`;
     if (!noMarks()) h += `<p>The shape of the sheet can only change before any marks are added.</p>`;
@@ -939,8 +1191,8 @@ export async function openEditor({ plan, rev, ctx = {} }) {
         if (schedule().length) h += r ? `<div class="pe-note">Row ${r.no} of the device list: ${esc(r.type || 'device')}${r.location ? ', ' + esc(r.location) : ''}</div>` : (o.num ? `<div class="pe-note pe-warn">Number ${o.num} is not in this certificate\u2019s device list.</div>` : '');
         if (o.num && usedNumbers().size && countNumber(o.num) > 1) h += `<div class="pe-note pe-warn">Number ${o.num} is used more than once.</div>`;
       }
+      h += sliderHtml('msz', 'Size', markSize(o), (def.sized ? '' : `<div class="pe-row">${[[0.55, 'XS'], [0.8, 'S'], [1, 'M'], [1.3, 'L']].map(([v, l]) => chip('sz', v, l, Math.abs((o.sz || 1) - v) < 0.01)).join('')}</div><div class="pe-row"><button class="pe-btn small" data-act="szall">Same size for every mark</button></div>`) + (fingers() ? '' : '<p class="pe-keys">Or drag the arrows handle on the mark. On the keyboard: Ctrl and + or \u2212.</p>'));
       h += `<div class="pe-row"><label>Words</label><input class="pe-in" data-f="lab" maxlength="60" placeholder="optional label" value="${esc(o.lab || '')}"></div>`;
-      h += `<div class="pe-row"><label>Size</label>${[[0.8, 'S'], [1, 'M'], [1.3, 'L']].map(([v, l]) => chip('sz', v, l, Math.abs((o.sz || 1) - v) < 0.01)).join('')}</div>`;
       h += `<div class="pe-row"><label>Turn</label><button class="pe-btn small" data-act="rot" data-v="-90">\u21ba 90\u00b0</button><button class="pe-btn small" data-act="rot" data-v="90">\u21bb 90\u00b0</button><input class="pe-in" style="max-width:80px" type="number" step="5" data-f="rot" value="${Math.round(o.rot || 0)}" aria-label="Degrees"></div>`;
       if (def.sized) h += `<div class="pe-row"><label>Vent size</label><input class="pe-in" style="max-width:80px" type="number" step="0.5" min="1" max="80" data-f="w" value="${o.w}" aria-label="Width mm"><span>\u00d7</span><input class="pe-in" style="max-width:80px" type="number" step="0.5" min="1" max="80" data-f="h" value="${o.h}" aria-label="Height mm"><span>mm</span></div>`;
       if (def.numbered) h += `<div class="pe-row"><label>Number sits</label>${dirPad('lo', o.lo || 'ne')}</div>`;
@@ -966,17 +1218,17 @@ export async function openEditor({ plan, rev, ctx = {} }) {
         <p>Between two zones the boundary is always drawn. Tap a handle, then Delete point, to remove a corner.</p>${S.selV >= 0 ? `<div class="pe-row"><button class="pe-btn small danger" data-act="delpt">Delete point</button></div>` : ''}${del}`;
     }
     if (o.t === 'outline') return `<h3>Building outline</h3><div class="pe-row">${chip('outvis', '', 'Show the line on the plan', !!o.vis)}</div><p>Coverage circles are cut off at this outline.</p>${S.selV >= 0 ? `<div class="pe-row"><button class="pe-btn small danger" data-act="delpt">Delete point</button></div>` : ''}${del}`;
-    if (o.t === 'txt') return `<h3>Words</h3><div class="pe-row"><input class="pe-in" data-f="s" maxlength="120" value="${esc(o.s)}"></div><div class="pe-row">${chip('txtstyle', 'label', 'Label', o.style === 'label')}${chip('txtstyle', 'exit', 'Fire exit', o.style === 'exit')}${chip('txtstyle', 'plain', 'Plain', o.style === 'plain')}</div><div class="pe-row"><label>Size</label>${[[0.8, 'S'], [1, 'M'], [1.3, 'L']].map(([v, l]) => chip('txtsize', v, l, Math.abs((o.size || 1) - v) < 0.01)).join('')}</div>${del}`;
+    if (o.t === 'txt') return `<h3>Words</h3><div class="pe-row"><input class="pe-in" data-f="s" maxlength="120" value="${esc(o.s)}"></div><div class="pe-row">${chip('txtstyle', 'label', 'Label', o.style === 'label')}${chip('txtstyle', 'exit', 'Fire exit', o.style === 'exit')}${chip('txtstyle', 'plain', 'Plain', o.style === 'plain')}</div>${sliderHtml('tsz', 'Size', o.size || 1, `<div class="pe-row">${[[0.8, 'S'], [1, 'M'], [1.3, 'L']].map(([v, l]) => chip('txtsize', v, l, Math.abs((o.size || 1) - v) < 0.01)).join('')}</div>`)}${del}`;
     if (o.t === 'dim') return `<h3>Measurement</h3><div class="pe-row"><label>Shows</label><input class="pe-in" data-f="lab" maxlength="30" value="${esc(o.lab || '')}" placeholder="${mmPerM(S.doc) ? 'worked out from the scale' : 'type a length, e.g. 4.2 m'}"></div>${del}`;
     if (o.t === 'north') return `<h3>North arrow</h3><div class="pe-row"><label>Turn</label><button class="pe-btn small" data-act="nrot" data-v="-45">\u21ba 45\u00b0</button><button class="pe-btn small" data-act="nrot" data-v="45">\u21bb 45\u00b0</button><input class="pe-in" style="max-width:80px" type="number" step="5" data-f="nrotf" value="${Math.round(o.rot || 0)}"></div>${del}`;
     if (isWall(o)) {
       const closed = isClosedWall(o);
-      return `<h3>${closed ? 'Room' : 'Wall'}</h3><div class="pe-row"><label>Thickness</label>${thickChips('pensize', o.w)}</div>
+      return `<h3>${closed ? 'Room' : 'Wall'}</h3>${sliderHtml('thk', 'Thickness', o.w, `<div class="pe-row">${thickChips('pensize', o.w)}</div>`)}
         ${!closed && o.pts.length < 3 ? '' : `<div class="pe-row">${chip('wallclose', '', closed ? 'Closed room' : 'Close it into a room', closed)}</div>`}
         <div class="pe-row">${chip('wallortho', '', 'Keep walls straight', S.wallOrtho)}</div>
         <p>Drag a round handle to move a corner. Drag a faint dot to push that side in or out. Tap a faint dot to add a corner. Drag the line itself to move it all. Tap a handle, then Delete point, to remove a corner. Walls that meet at a corner move together.</p>${S.selV >= 0 ? `<div class="pe-row"><button class="pe-btn small danger" data-act="delpt">Delete point</button></div>` : ''}${del}`;
     }
-    if (o.t === 'pen') return `<h3>Pencil mark</h3><div class="pe-row"><label>Thickness</label>${[[0.3, 'Thin'], [0.5, 'Normal'], [1, 'Thick']].map(([v, l]) => chip('pensize', v, l, Math.abs(o.w - v) < 0.01)).join('')}</div><p>A pencil line can be moved but not reshaped. To change its shape, turn it into a wall.</p><div class="pe-row"><button class="pe-btn small" data-act="makewall">Make it a wall</button></div>${del}`;
+    if (o.t === 'pen') return `<h3>Pencil mark</h3>${sliderHtml('thk', 'Thickness', o.w, `<div class="pe-row">${[[0.3, 'Thin'], [0.5, 'Normal'], [1, 'Thick']].map(([v, l]) => chip('pensize', v, l, Math.abs(o.w - v) < 0.01)).join('')}</div>`)}<p>A pencil line can be moved but not reshaped. To change its shape, turn it into a wall.</p><div class="pe-row"><button class="pe-btn small" data-act="makewall">Make it a wall</button></div>${del}`;
     return del;
   }
   const countNumber = n => [S.doc, ...(S.ctx.otherDocs || [])].reduce((a, d) => a + numbersIn(d).filter(x => x === n).length, 0);
@@ -1083,6 +1335,9 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       case 'zprev': previewZone(); return;
       case 'scaleline': S.scaleDraft = null; S.tool = 'scale'; refresh(); toastMsg('Tap the two ends of a length you know.'); return;
       case 'scalepreset': d.scale = scaleFromRatio(+v); commit(); refresh(); return;
+      case 'usebar': useBar(); return;
+      case 'findmarks': findMarks(); return;
+      case 'helpoff': S.helpOff = true; refresh(); return;
       case 'noscale': d.scale = null; commit(); refresh(); return;
       case 'bgbigger': growAll(1.1); commit(); refresh(); return;
       case 'bgsmaller': growAll(1 / 1.1); commit(); refresh(); return;
@@ -1095,7 +1350,10 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       case 'dup': if (o) { const c = copyObj(o); c.id = uid(); moveObj(c, 3, 3); if (c.num != null && isNumbered(c)) delete c.num; S.doc.objs.push(c); S.sel = c.id; commit(); refresh(); } return;
       case 'delpt': deletePoint(); return;
       case 'rot': if (o) { o.rot = (((o.rot || 0) + (+v)) % 360 + 360) % 360; commit(); refresh(); } return;
-      case 'sz': if (o) { o.sz = +v; commit(); refresh(); } return;
+      case 'sz': if (o && o.t === 'sym') { o.sz = +v; S.symSz = +v; commit(); refresh(); } return;
+      case 'nsz': S.symSz = +v; refresh(); return;
+      case 'slstep': { const [k, dir] = String(v).split(':'); if (SLIDERS[k]) slStep(k, +dir < 0 ? -1 : 1); return; }
+      case 'szall': giveAllSize(); return;
       case 'lo': if (o) { o.lo = v; commit(); refresh(); } return;
       case 'ld': if (o) { o.ld = v; commit(); refresh(); } return;
       case 'covsym': if (o) { if (o.cov) { delete o.cov; delete o.r; } else o.cov = true; commit(); refresh(); } return;
@@ -1125,11 +1383,20 @@ export async function openEditor({ plan, rev, ctx = {} }) {
       case 'name': if (o) { o.name = String(value).slice(0, 80); commit(); } return;
       case 's': if (o && String(value).trim()) { o.s = String(value).slice(0, 120); commit(); render(); } return;
       case 'nrotf': if (o) { o.rot = ((Math.round(n || 0) % 360) + 360) % 360; commit(); render(); } return;
+      case 'slnum': { const k = input && input.dataset.k; if (!SLIDERS[k]) return; if (n > 0) { slApply(k, SLIDERS[k].pct ? n / 100 : n); commit(); render(); } syncSl(k, false, true); return; }   // a size typed in the box
     }
   }
   el.panel.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) onAct(b.dataset.act, b.dataset.v, b); });
-  el.panel.addEventListener('change', e => { const i = e.target.closest('[data-f]'); if (i) onField(i.dataset.f, i.value, i); });
-  el.panel.addEventListener('input', e => { const i = e.target.closest('[data-f]'); if (i && /^(lab|s|zonename|name)$/.test(i.dataset.f) && i.type !== 'number') onField(i.dataset.f, i.value, i); });
+  // A slider follows the finger or the mouse as it moves: the mark changes at once, and Undo takes the whole slide back in one step when it is let go
+  el.panel.addEventListener('change', e => {
+    const r = e.target.closest('[data-sl]'); if (r) { commit(); return; }
+    const i = e.target.closest('[data-f]'); if (i) onField(i.dataset.f, i.value, i);
+  });
+  el.panel.addEventListener('input', e => {
+    const r = e.target.closest('[data-sl]'); if (r) { slApply(r.dataset.sl, slVal(r.dataset.sl, +r.value)); render(); syncSl(r.dataset.sl, true); return; }
+    const i = e.target.closest('[data-f]'); if (i && /^(lab|s|zonename|name)$/.test(i.dataset.f) && i.type !== 'number') onField(i.dataset.f, i.value, i);
+  });
+  el.panel.addEventListener('pointerup', e => { const r = e.target.closest && e.target.closest('input[type="range"]'); if (r) setTimeout(() => r.blur(), 0); });   // so the keys work again at once
   el.tools.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) onAct(b.dataset.act, b.dataset.v, b); });
   root.querySelector('.pe-top').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) onAct(b.dataset.act, b.dataset.v, b); });
   root.querySelector('.pe-zoom').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) onAct(b.dataset.act, b.dataset.v, b); });

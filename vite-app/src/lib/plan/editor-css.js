@@ -34,6 +34,7 @@ export const EDITOR_CSS = `
 .pe[data-tool=drawing] .pe-svg{cursor:move}
 .pe[data-tool=select] .pe-svg [data-oid]{cursor:move}
 .pe[data-tool=select] .pe-svg [data-h]{cursor:grab}
+.pe[data-tool=select] .pe-svg [data-h="size"]{cursor:nesw-resize}
 .pe-phwrap{display:none}
 .pe-draftbar[hidden]{display:none}
 .pe-steps{margin:4px 0 0;padding-left:20px}
@@ -53,6 +54,20 @@ export const EDITOR_CSS = `
 .pe-in{flex:1;min-width:70px;min-height:36px;border:1px solid #cdbcae;border-radius:8px;padding:5px 9px;font:inherit;background:#fff;user-select:text;-webkit-user-select:text}
 .pe-chip{min-height:34px;padding:4px 10px;border-radius:999px;border:1px solid #cdbcae;background:#fff;font-size:12.5px;font-weight:600}
 .pe-chip.on{background:#7a1010;color:#fff;border-color:#7a1010}
+.pe-sl{margin:8px 0 10px}
+.pe-slhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pe-slhead label{font-size:12px;color:#5a4a4a;font-weight:600}
+.pe-slnum{display:flex;align-items:center;gap:4px;font-size:12.5px;color:#5a4a4a}
+.pe-slnum .pe-in.pe-pct{flex:0 0 68px;min-width:0;width:68px;min-height:34px;padding:3px 6px;text-align:right}
+.pe-range{-webkit-appearance:none;appearance:none;display:block;width:100%;height:32px;margin:4px 0 0;padding:0;background:transparent;cursor:pointer}
+.pe-range::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:#e2d3c6}
+.pe-range::-moz-range-track{height:6px;border-radius:3px;background:#e2d3c6}
+.pe-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:#7a1010;border:3px solid #fff;box-shadow:0 0 0 1px #7a1010,0 1px 4px rgba(0,0,0,.35)}
+.pe-range::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:#7a1010;border:3px solid #fff;box-shadow:0 0 0 1px #7a1010}
+.pe-range:focus-visible{outline:2px solid #e08830;outline-offset:2px}
+.pe-sl .pe-row{margin:4px 0 0}
+.pe-keys{margin:6px 0 0;font-size:12px}
+@media (pointer:coarse){.pe-range{height:44px}.pe-range::-webkit-slider-thumb{width:30px;height:30px;margin-top:-12px}.pe-range::-moz-range-thumb{width:24px;height:24px}}
 .pe-pal{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .pe-sym{display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 2px;border:1px solid #d8c8b8;border-radius:8px;background:#fff;font-size:10.5px;line-height:1.15;text-align:center;min-height:62px}
 .pe-sym.on{border-color:#c01818;background:#fbe9e0}
@@ -94,8 +109,9 @@ export const EDITOR_CSS = `
   .pe-phead{display:flex;flex:1 1 auto;min-width:0;min-height:40px;align-items:center;padding:0 0 0 14px;background:transparent;border:0;font-weight:800;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#c01818;text-align:left}
   .pe-phead span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .pe-pq{display:flex;gap:4px;flex:0 0 auto}
-  .pe-q{min-height:32px;padding:3px 10px;border-radius:8px;border:1px solid #cdbcae;background:#fff;font-size:13px;font-weight:700;letter-spacing:0;text-transform:none}
+  .pe-q{min-height:32px;padding:3px 8px;border-radius:8px;border:1px solid #cdbcae;background:#fff;font-size:13px;font-weight:700;letter-spacing:0;text-transform:none}
   .pe-q.danger{border-color:#c01818;color:#c01818}
+  .pe-q.pe-qs{min-width:30px;padding:3px 6px;font-size:16px;line-height:1}
   .pe-pchev{flex:0 0 auto;min-width:44px;min-height:40px;border:0;background:transparent;font-size:14px;color:#c01818}
   .pe-phwrap + h3{display:none}
   .pe .pe-in,.pe select{font-size:16px}
