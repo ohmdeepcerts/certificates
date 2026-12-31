@@ -508,21 +508,21 @@ export function fireBuildCertHTML(r, siteHistory, opts) {
     : '<th>#</th><th>Location</th><th>Device type</th>'+(hasDetModel?'<th>Make / Model</th>':'')+(hasSerialNo?'<th>Serial No.</th>':'')+'<th>Result</th><th'+(isBatV?' class="bat"':'')+'>Battery</th>'+(hasBatExpiry?'<th>Battery expiry</th>':'');
 
   // Battery column on the fourth template of FA.1 and FA.2: the type of battery (typed for the device, else the one given for the whole system),
-  // and under it, in small type, "Replaced" or "Not replaced" when that question was answered Yes or No (N/A prints nothing).
+  // and under it, in small type, "Replaced" or "Not replaced" when that question was answered Yes or No (N/A prints nothing). With nothing chosen, the cell is empty.
   var _sysBatType = String(r.batType||'').trim();
   function _batCell(d) {
     var br = String(d.batReplaced||'').trim();
     var odd = (br && !/^(N\/A|Yes|No)$/i.test(br)) ? br : '';   // a battery type typed by hand into the old answer (a record changed outside the app): never lost, it prints as the type
     var t = String(d.batType||'').trim() || odd || _sysBatType;
     var rep = d.batReplaced === 'Yes' ? 'Replaced' : d.batReplaced === 'No' ? 'Not replaced' : '';
-    return '<td class="bat">'+_esc(t||'—')+(rep ? '<span class="bsub">'+rep+'</span>' : '')+'</td>';
+    return '<td class="bat">'+_esc(t||'')+(rep ? '<span class="bsub">'+rep+'</span>' : '')+'</td>';
   }
 
   var detRows = (r.detectors||[]).map(function(d,i){
     var rHtml = d.result==='PASS' ? '<span class="ppill">Pass</span>' : d.result==='FAIL' ? '<span class="fpill">Fail</span>' : d.result==='N/A' ? '<span class="napill">N/A</span>' : _esc(d.result||'—');
     return isComm
       ? '<tr><td>'+(i+1)+'</td><td>'+_esc(d.location)+'</td><td>'+_esc(d.type)+'</td>'+(hasDetModel?'<td>'+_esc(d.model||'—')+'</td>':'')+(hasSerialNo?'<td class="num">'+_esc(d.serialNo||'—')+'</td>':'')+(hasZone?'<td>'+_esc(d.zone||'—')+'</td>':'')+'<td>'+rHtml+'</td></tr>'
-      : '<tr><td>'+(i+1)+'</td><td>'+_esc(d.location)+'</td><td>'+_esc(d.type)+'</td>'+(hasDetModel?'<td>'+_esc(d.model||'—')+'</td>':'')+(hasSerialNo?'<td class="num">'+_esc(d.serialNo||'—')+'</td>':'')+'<td>'+rHtml+'</td>'+(isBatV ? _batCell(d) : '<td>'+_esc(d.batReplaced||'—')+'</td>')+(hasBatExpiry?'<td>'+_esc(d.batExpiry||'—')+'</td>':'')+'</tr>';
+      : '<tr><td>'+(i+1)+'</td><td>'+_esc(d.location)+'</td><td>'+_esc(d.type)+'</td>'+(hasDetModel?'<td>'+_esc(d.model||'—')+'</td>':'')+(hasSerialNo?'<td class="num">'+_esc(d.serialNo||'—')+'</td>':'')+'<td>'+rHtml+'</td>'+(isBatV ? _batCell(d) : '<td>'+_esc(d.batReplaced||'')+'</td>')+(hasBatExpiry?'<td>'+_esc(d.batExpiry||'—')+'</td>':'')+'</tr>';
   }).join('');
 
   // ── Test results ──────────────────────────────────────────────────────────

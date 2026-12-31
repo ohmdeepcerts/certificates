@@ -1242,10 +1242,10 @@ function _detCard(det, i) {
       BAT_TYPES.forEach((v, k) => { html += `<button class="chip${(det.batType||'')===v?' on':''}" onclick="fireDetBatPick(${i},${k})">${esc(v)}</button>`; });
       html += `</div><input id="fa-det-bat-${i}" value="${esc(det.batType||'')}" oninput="fireDetSet(${i},'batType',this.value)" placeholder="${esc(_sysBat ? 'Blank = same as the system: ' + _sysBat : 'Or type the battery type')}" style="margin-top:6px;max-width:340px"></div>`;
     }
-    // Fourth template: pressing the lit answer again takes it off (nothing is then printed under the battery type); before, a blank counted as N/A
-    var _brNow = _batV() ? (det.batReplaced || '') : (det.batReplaced || 'N/A');
-    html += `<div class="wiz-field"><label>Battery replaced?${_batV()?' <span class="lbl-opt">(press the lit button again to clear it)</span>':''}${isD1?' <span style="color:#2563eb;font-size:11px"><i class="fa-solid fa-circle-info" style="font-size:10px"></i> D1: sealed battery</span>':''}</label><div class="chip-row">`;
-    ['N/A','Yes','No'].forEach(v => { html += `<button class="chip${_brNow===v?' on':''}" onclick="${_batV()?'fireDetToggle':'fireDetPick'}(${i},'batReplaced','${v}')">${v}</button>`; });
+    // On every template: pressing the lit answer again takes it off. With nothing chosen, nothing is printed.
+    var _brNow = det.batReplaced || '';
+    html += `<div class="wiz-field"><label>Battery replaced? <span class="lbl-opt">(press the lit button again to clear it)</span>${isD1?' <span style="color:#2563eb;font-size:11px"><i class="fa-solid fa-circle-info" style="font-size:10px"></i> D1: sealed battery</span>':''}</label><div class="chip-row">`;
+    ['N/A','Yes','No'].forEach(v => { html += `<button class="chip${_brNow===v?' on':''}" onclick="fireDetToggle(${i},'batReplaced','${v}')">${v}</button>`; });
     html += `</div></div>`;
     html += `<div class="wiz-field"><label>Battery expiry <span class="lbl-opt">(optional)</span></label><input value="${esc(det.batExpiry||'')}" oninput="fireDetSet(${i},'batExpiry',this.value)" placeholder="MM/YYYY" style="max-width:120px"></div>`;
   }
@@ -1657,8 +1657,19 @@ function _acceptNextText() {
 function _stampNewestLayout() {
   var n = NEWEST_LAYOUT[_w.certType];
   if (!n) { delete _w.formV; return; }
+  var _was = Number(_w.formV) || 1;
   _w.formV = n.formV;
   if (_w.certType === 'FA.1' && !_w.respFor) _w.respFor = ['Design', 'Installation', 'Commissioning'];
+  if (_batV() && _was < 4) _batMoveOld(_w.detectors);
+}
+// Older answers for the fourth template of FA.1 / FA.2: a battery type typed by hand into the old "Battery replaced?" answer moves to the battery type box,
+// and N/A (it prints nothing on this template) goes back to nothing chosen. Yes and No are kept.
+function _batMoveOld(dets) {
+  (dets || []).forEach(function(d) {
+    var br = String(d.batReplaced || '').trim();
+    if (br && !/^(N\/A|Yes|No)$/i.test(br)) { if (!String(d.batType || '').trim()) d.batType = br; d.batReplaced = ''; }
+    else if (/^N\/A$/i.test(br)) d.batReplaced = '';
+  });
 }
 
 // A row of one-choice buttons
@@ -2376,7 +2387,7 @@ export function fireAddDetector() {
   if (!_w.detectors) _w.detectors = [];
   // Devices are usually added in runs of the same kind, so the new one starts with the last one's type and zone
   var _last = _w.detectors[_w.detectors.length - 1];
-  var _nd = { location:'', type:(_last && _last.type) || 'Smoke (optical)', model:'', serialNo:'', zone:(_last && _last.zone) || '', result:'', batReplaced:'N/A', batExpiry:'' };
+  var _nd = { location:'', type:(_last && _last.type) || 'Smoke (optical)', model:'', serialNo:'', zone:(_last && _last.zone) || '', result:'', batReplaced:'', batExpiry:'' };
   if (_batV()) _nd.batType = (_last && _last.batType) || '';   // the same kind of device usually has the same kind of battery
   _w.detectors.push(_nd);
   fireRenderStep();
@@ -2396,10 +2407,10 @@ export function fireDetPick(i, key, val) {
   if (_w.detectors && _w.detectors[i]) _w.detectors[i][key] = val;
   fireRenderStep();
 }
-// Fourth template of FA.1 / FA.2: the Battery replaced? answer of device i; pressing the lit one again clears it
+// FA.1 / FA.2, every template: the Battery replaced? answer of device i; pressing the lit one again clears it
 export function fireDetToggle(i, field, v) {
   var d = _w.detectors && _w.detectors[i];
-  if (!d || field !== 'batReplaced' || !_batV() || ['N/A','Yes','No'].indexOf(v) < 0) return;
+  if (!d || field !== 'batReplaced' || ['N/A','Yes','No'].indexOf(v) < 0) return;
   d.batReplaced = (d.batReplaced === v) ? '' : v;
   fireRenderStep();
 }
@@ -3305,11 +3316,9 @@ function _moveToNewLayout() {
   }
   if (_batV() && from < 4) {
     // The Battery column used to print the answer to "Battery replaced?" (N/A, Yes or No). A line that holds anything else is a battery type that
-    // was put there by hand: it moves to the new Battery type box and the replaced answer goes back to N/A. Everything else carries over as it is.
-    (_w.detectors || []).forEach(function(d) {
-      var br = String(d.batReplaced || '').trim();
-      if (br && !/^(N\/A|Yes|No)$/i.test(br)) { if (!String(d.batType || '').trim()) d.batType = br; d.batReplaced = 'N/A'; }
-    });
+    // was put there by hand: it moves to the new Battery type box and nothing is chosen for the replaced answer. N/A goes back to nothing chosen too (it prints nothing now).
+    // Everything else carries over as it is.
+    _batMoveOld(_w.detectors);
   }
   _w._visited = {};
   // from the third template only one step has something new: Outcome on an FA.3, Devices on an FA.1 or FA.2
