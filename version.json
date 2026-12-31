@@ -1,8 +1,12 @@
 {
-  "v": "2.4.107",
-  "build": 289,
-  "new": 6,
+  "v": "2.4.108",
+  "build": 290,
+  "new": 4,
   "changes": [
+    "New: On a new Fire Alarm FA.1 or FA.2 certificate, each device now has a Battery type to choose (Lithium, 9V PP3, AA cells or None) or type yourself. The Battery column on the printed certificate shows the type. If you leave it blank, the device uses the battery type from the System step.",
+    "Changed: On a new FA.1 or FA.2, Yes or No under Battery replaced now prints as a small line under the battery type (Replaced or Not replaced). N/A prints nothing, so it no longer shows on the certificate.",
+    "Fixed: The Battery replaced buttons on a new FA.1 or FA.2 can now be switched off again. Press the lit button once more and it clears.",
+    "Changed: Opening an older FA.1 or FA.2 to edit now asks whether to use the new template or the same template. A certificate you issued before this update prints exactly as before.",
     "New: A floor plan from an architect's PDF can now be read for you. If the drawing has a printed scale bar, one button sets the plan's scale from it. The scale then also shows as it is on the drawing's own page (for example 1:50 on A2), so you can see it is right.",
     "New: If the PDF has devices printed on it (SD for smoke detectors, HD for heat detectors, EL for emergency lights, AOV for vents, MCP for call points), a Mark them for me button puts a mark on each one, in the right place, numbered from your device list. Check each one against the building. One Undo takes them all back.",
     "New: A mark on a big drawing now starts small enough to match it, and there is a new XS size. A mark you put down by hand starts at the size you used last.",

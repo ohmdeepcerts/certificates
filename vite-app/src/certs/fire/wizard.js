@@ -56,13 +56,19 @@ const CERT_TYPES = [
 // FA.3 alone has a fourth (formV 4): the battery calculation and the cause and effect chart are optional handover papers that are left off the
 // Acceptance certificate unless they were supplied or are to follow, and a written reason for a Satisfactory outcome is optional when an
 // interface was only "Not Tested" (a failed result or an interface with a fault still needs one).
+// FA.1 and FA.2 have a fourth (formV 4) as well: the Battery column of the device list shows the type of battery (before, it showed only whether
+// the battery was replaced, so a sealed battery always read "N/A"). The answer to "Battery replaced?" is still asked and is printed under the type.
 // A certificate keeps the template it was issued with, so an old one still prints as it was issued.
 // Edit asks whether to move an older certificate to the newest template or keep it as it is (clerical corrections only).
 // When a new template is made: add it here, keep the old one in pdf.js, and stamp new certificates with its number.
 const _CO_KEPT = 'keeps your company details as they were on the day it was issued';
+const _BAT_WHAT = 'shows the type of battery in the Battery column of the device list';
 const NEWEST_LAYOUT = {
-  'FA.1': { formV: 3, what: 'it records which of the design, installation and commissioning you are certifying, states clearly whether there are any variations from the standard, includes a smoke and carbon monoxide alarm record, and ' + _CO_KEPT },
-  'FA.2': { formV: 3, what: 'it states clearly whether there are any variations from the standard, records who was given the instructions, includes a smoke and carbon monoxide alarm record, and ' + _CO_KEPT },
+  'FA.1': { formV: 4, what: 'it records which of the design, installation and commissioning you are certifying, states clearly whether there are any variations from the standard, includes a smoke and carbon monoxide alarm record, ' + _BAT_WHAT + ', and ' + _CO_KEPT,
+    // a certificate already on the third template has the earlier changes, so the question lists only what is new for it
+    whatFrom3: 'it ' + _BAT_WHAT + ' (that column used to show only whether the battery was replaced)' },
+  'FA.2': { formV: 4, what: 'it states clearly whether there are any variations from the standard, records who was given the instructions, includes a smoke and carbon monoxide alarm record, ' + _BAT_WHAT + ', and ' + _CO_KEPT,
+    whatFrom3: 'it ' + _BAT_WHAT + ' (that column used to show only whether the battery was replaced)' },
   'FA.3': { formV: 4, what: 'it records any variations in full, adds the remote access security checks and the advice given at handover, leaves the battery calculation and the cause and effect chart off the acceptance certificate unless you say they were supplied or are to follow, does not need a written reason when an interface was only not tested, and ' + _CO_KEPT,
     // a certificate already on the third template has the earlier changes, so the question lists only what is new for it
     whatFrom3: 'it leaves the battery calculation and the cause and effect chart off the acceptance certificate unless you say they were supplied or are to follow, and does not need a written reason when an interface was only not tested' },
@@ -85,6 +91,8 @@ function _hasNewerLayout(d) {
 
 const PREMISES_TYPES = ['House','Flat / Apartment','HMO','Bedsit','Bungalow','Commercial Office','Retail / Shop','Care Home','School / College','Warehouse','Hotel','Restaurant / Café','Block of flats — communal areas','Factory / industrial','Hospital / healthcare','Place of worship / community hall','Mixed use','Sheltered / supported housing','Other'];
 const DETECTOR_TYPES = ['Smoke (optical)','Smoke (ionisation)','Heat','CO (carbon monoxide)','Multi-sensor','Sounder / base','Call point','Beam detector','Sprinkler flow switch','Other'];
+// Quick choices for the battery type of a device on FA.1 and FA.2 (fourth template). Anything else can be typed.
+const BAT_TYPES = ['Lithium (10 yr)','9V PP3','AA cells','None'];
 const DOM_GRADES  = ['A — full CIE panel','C — alarm controller',GRADE_TEXT.D1,GRADE_TEXT.D2,GRADE_TEXT.F1,GRADE_TEXT.F2];
 const DOM_CATS    = ['LD1 — whole building coverage','LD2 — escape routes + high-risk areas','LD3 — escape routes only','PD1 — whole property (property protection)','PD2 — specific area (property protection)'];
 const COM_CATS    = ['M — manual alarm only','L1 — whole building','L2 — defined areas, including rooms where people sleep','L3 — escape routes','L4 — circulation areas','L5 — specific risk only','P1 — whole building (property)','P2 — specific area (property)'];
@@ -1227,8 +1235,17 @@ function _detCard(det, i) {
   });
   html += `</div></div>`;
   if (!comm) {
-    html += `<div class="wiz-field"><label>Battery replaced?${isD1?' <span style="color:#2563eb;font-size:11px"><i class="fa-solid fa-circle-info" style="font-size:10px"></i> D1: sealed battery</span>':''}</label><div class="chip-row">`;
-    ['N/A','Yes','No'].forEach(v => { html += `<button class="chip${(det.batReplaced||'N/A')===v?' on':''}" onclick="fireDetPick(${i},'batReplaced','${v}')">${v}</button>`; });
+    if (_batV()) {
+      // Fourth template: what is printed in the Battery column. Left blank, a device shows the battery type given for the whole system (if any).
+      var _sysBat = String(_w.batType || '').trim();
+      html += `<div class="wiz-field"><label>Battery type</label><div class="chip-row">`;
+      BAT_TYPES.forEach((v, k) => { html += `<button class="chip${(det.batType||'')===v?' on':''}" onclick="fireDetBatPick(${i},${k})">${esc(v)}</button>`; });
+      html += `</div><input id="fa-det-bat-${i}" value="${esc(det.batType||'')}" oninput="fireDetSet(${i},'batType',this.value)" placeholder="${esc(_sysBat ? 'Blank = same as the system: ' + _sysBat : 'Or type the battery type')}" style="margin-top:6px;max-width:340px"></div>`;
+    }
+    // Fourth template: pressing the lit answer again takes it off (nothing is then printed under the battery type); before, a blank counted as N/A
+    var _brNow = _batV() ? (det.batReplaced || '') : (det.batReplaced || 'N/A');
+    html += `<div class="wiz-field"><label>Battery replaced?${_batV()?' <span class="lbl-opt">(press the lit button again to clear it)</span>':''}${isD1?' <span style="color:#2563eb;font-size:11px"><i class="fa-solid fa-circle-info" style="font-size:10px"></i> D1: sealed battery</span>':''}</label><div class="chip-row">`;
+    ['N/A','Yes','No'].forEach(v => { html += `<button class="chip${_brNow===v?' on':''}" onclick="${_batV()?'fireDetToggle':'fireDetPick'}(${i},'batReplaced','${v}')">${v}</button>`; });
     html += `</div></div>`;
     html += `<div class="wiz-field"><label>Battery expiry <span class="lbl-opt">(optional)</span></label><input value="${esc(det.batExpiry||'')}" oninput="fireDetSet(${i},'batExpiry',this.value)" placeholder="MM/YYYY" style="max-width:120px"></div>`;
   }
@@ -1531,7 +1548,9 @@ function _extOutcomeStep() {
 // A new commercial installation has four certificates: Design, Installation, Commissioning and Acceptance.
 // These pieces ask for what each of them needs. Certificates issued earlier are untouched (they have no formV).
 function _isV2() { return _w.certType === 'FA.3' && Number(_w.formV) >= 2; }   // the second and third templates of FA.3 share the four-certificate layout
-function _isV4() { return Number(_w.formV) >= 4; }   // the fourth template (FA.3 only)
+function _isV4() { return _w.certType === 'FA.3' && Number(_w.formV) >= 4; }   // the fourth template of FA.3 (optional handover papers)
+// the fourth template of FA.1 and FA.2: the Battery column of the device list shows the type of battery
+function _batV() { return (_w.certType === 'FA.1' || _w.certType === 'FA.2') && Number(_w.formV) >= 4; }
 function _isV3() { return Number(_w.formV) >= 3; }                               // the third template, all four types
 // The floor plans card is on the newest template of FA.3 (the fourth) and of FA.4, FA.5 and FA.6 (the third) only: an older certificate keeps the layout it was issued with
 function _plansOn() { return (_w.certType === 'FA.3' && Number(_w.formV) >= 4) || ((_w.certType === 'FA.4' || _w.certType === 'FA.5' || _w.certType === 'FA.6') && Number(_w.formV) >= 3); }
@@ -2357,7 +2376,9 @@ export function fireAddDetector() {
   if (!_w.detectors) _w.detectors = [];
   // Devices are usually added in runs of the same kind, so the new one starts with the last one's type and zone
   var _last = _w.detectors[_w.detectors.length - 1];
-  _w.detectors.push({ location:'', type:(_last && _last.type) || 'Smoke (optical)', model:'', serialNo:'', zone:(_last && _last.zone) || '', result:'', batReplaced:'N/A', batExpiry:'' });
+  var _nd = { location:'', type:(_last && _last.type) || 'Smoke (optical)', model:'', serialNo:'', zone:(_last && _last.zone) || '', result:'', batReplaced:'N/A', batExpiry:'' };
+  if (_batV()) _nd.batType = (_last && _last.batType) || '';   // the same kind of device usually has the same kind of battery
+  _w.detectors.push(_nd);
   fireRenderStep();
 }
 export function fireRemoveDet(i) {
@@ -2373,6 +2394,20 @@ export function fireDetSet(i, key, val) {
 }
 export function fireDetPick(i, key, val) {
   if (_w.detectors && _w.detectors[i]) _w.detectors[i][key] = val;
+  fireRenderStep();
+}
+// Fourth template of FA.1 / FA.2: the Battery replaced? answer of device i; pressing the lit one again clears it
+export function fireDetToggle(i, field, v) {
+  var d = _w.detectors && _w.detectors[i];
+  if (!d || field !== 'batReplaced' || !_batV() || ['N/A','Yes','No'].indexOf(v) < 0) return;
+  d.batReplaced = (d.batReplaced === v) ? '' : v;
+  fireRenderStep();
+}
+// One of the quick battery types (BAT_TYPES[k]) for device i; pressing the chosen one again clears it
+export function fireDetBatPick(i, k) {
+  var d = _w.detectors && _w.detectors[i], v = BAT_TYPES[k];
+  if (!d || v === undefined) return;
+  d.batType = (d.batType === v) ? '' : v;
   fireRenderStep();
 }
 export function fireSetFaCheck(id, val) {
@@ -3245,7 +3280,7 @@ function _fireOpenForEdit(r, toNew) {
 
 // Moves the certificate in the wizard to the newest layout of its type. Answers that mean something different there are cleared, so an
 // old answer is never printed under a new question; everything else carries over. It opens on the System step, where the new questions start
-// (on the Outcome step for a certificate that is already on the third template).
+// (for a certificate that is already on the third template: the Outcome step on an FA.3, the Devices step on an FA.1 or FA.2).
 function _moveToNewLayout() {
   var n = NEWEST_LAYOUT[_w.certType]; if (!n) return;
   var from = Number(_w.formV) || 1;
@@ -3268,8 +3303,17 @@ function _moveToNewLayout() {
     else if (_w.certType === 'FA.3' && from === 2) _w.varStatement = 'none';
     if (_w.certType === 'FA.1' && !_w.respFor) _w.respFor = ['Design', 'Installation', 'Commissioning'];   // an FA.1 always took all three
   }
+  if (_batV() && from < 4) {
+    // The Battery column used to print the answer to "Battery replaced?" (N/A, Yes or No). A line that holds anything else is a battery type that
+    // was put there by hand: it moves to the new Battery type box and the replaced answer goes back to N/A. Everything else carries over as it is.
+    (_w.detectors || []).forEach(function(d) {
+      var br = String(d.batReplaced || '').trim();
+      if (br && !/^(N\/A|Yes|No)$/i.test(br)) { if (!String(d.batType || '').trim()) d.batType = br; d.batReplaced = 'N/A'; }
+    });
+  }
   _w._visited = {};
-  _w.step = STEPS.indexOf(from === 3 ? 'outcome' : 'system');   // from the third template only the Outcome step has something new
+  // from the third template only one step has something new: Outcome on an FA.3, Devices on an FA.1 or FA.2
+  _w.step = STEPS.indexOf(from === 3 ? (_batV() ? 'detectors' : 'outcome') : 'system');
 }
 
 export function fireDeleteCert(id) {

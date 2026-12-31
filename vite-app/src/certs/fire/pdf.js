@@ -406,8 +406,11 @@ export function fireBuildCertHTML(r, siteHistory, opts) {
   // FA.3 certificates on the third template use the same four-certificate layout as the second.
   var isV3 = Number(r.formV) >= 3;
   var isV2 = r.certType === 'FA.3' && Number(r.formV) >= 2;
-  // The fourth template (FA.3 only) leaves the optional handover papers off the Acceptance certificate when they were not supplied.
-  var isV4 = Number(r.formV) >= 4;
+  // The fourth template of FA.3 leaves the optional handover papers off the Acceptance certificate when they were not supplied.
+  var isV4 = r.certType === 'FA.3' && Number(r.formV) >= 4;
+  // The fourth template of FA.1 and FA.2: the Battery column of the device list shows the type of battery. Before, it showed only the answer to
+  // "Battery replaced?" (N/A, Yes or No), so a sealed battery always read N/A. A certificate issued before this prints exactly as it was issued.
+  var isBatV = (r.certType === 'FA.1' || r.certType === 'FA.2') && Number(r.formV) >= 4;
 
   var typeKicker = { 'FA.1':'Form FA.1 · Installation Certificate', 'FA.2':'Form FA.2 · Inspection & Service Certificate', 'FA.3': isV2 ? 'Form FA.3 · Design, Installation, Commissioning & Acceptance' : 'Form FA.3 · Installation / Commissioning Certificate', 'FA.4':'Form FA.4 · Inspection & Servicing Report', 'FA.5':'Form FA.5 · Extension / Modification Certificate', 'FA.6':'Form FA.6 · Verification Certificate' }[r.certType] || 'Fire Alarm Certificate';
   var typeTitle  = { 'FA.1':'Fire Alarm Installation Certificate', 'FA.2':'Fire Alarm Inspection & Service Certificate', 'FA.3': isV2 ? 'Fire Detection & Alarm System Certificates' : 'Fire Alarm Installation / Commissioning Certificate', 'FA.4':'Fire Detection & Alarm System Inspection and Servicing Report', 'FA.5':'Fire Detection & Alarm System Extension / Modification Certificate', 'FA.6':'Fire Detection & Alarm System Verification Certificate' }[r.certType] || 'Fire Alarm Certificate';
@@ -502,13 +505,24 @@ export function fireBuildCertHTML(r, siteHistory, opts) {
 
   var detHeaders = isComm
     ? '<th>#</th><th>Location</th><th>Device type</th>'+(hasDetModel?'<th>Make / Model</th>':'')+(hasSerialNo?'<th>Serial No.</th>':'')+(hasZone?'<th>Zone / Circuit</th>':'')+'<th>Result</th>'
-    : '<th>#</th><th>Location</th><th>Device type</th>'+(hasDetModel?'<th>Make / Model</th>':'')+(hasSerialNo?'<th>Serial No.</th>':'')+'<th>Result</th><th>Battery</th>'+(hasBatExpiry?'<th>Battery expiry</th>':'');
+    : '<th>#</th><th>Location</th><th>Device type</th>'+(hasDetModel?'<th>Make / Model</th>':'')+(hasSerialNo?'<th>Serial No.</th>':'')+'<th>Result</th><th'+(isBatV?' class="bat"':'')+'>Battery</th>'+(hasBatExpiry?'<th>Battery expiry</th>':'');
+
+  // Battery column on the fourth template of FA.1 and FA.2: the type of battery (typed for the device, else the one given for the whole system),
+  // and under it, in small type, "Replaced" or "Not replaced" when that question was answered Yes or No (N/A prints nothing).
+  var _sysBatType = String(r.batType||'').trim();
+  function _batCell(d) {
+    var br = String(d.batReplaced||'').trim();
+    var odd = (br && !/^(N\/A|Yes|No)$/i.test(br)) ? br : '';   // a battery type typed by hand into the old answer (a record changed outside the app): never lost, it prints as the type
+    var t = String(d.batType||'').trim() || odd || _sysBatType;
+    var rep = d.batReplaced === 'Yes' ? 'Replaced' : d.batReplaced === 'No' ? 'Not replaced' : '';
+    return '<td class="bat">'+_esc(t||'—')+(rep ? '<span class="bsub">'+rep+'</span>' : '')+'</td>';
+  }
 
   var detRows = (r.detectors||[]).map(function(d,i){
     var rHtml = d.result==='PASS' ? '<span class="ppill">Pass</span>' : d.result==='FAIL' ? '<span class="fpill">Fail</span>' : d.result==='N/A' ? '<span class="napill">N/A</span>' : _esc(d.result||'—');
     return isComm
       ? '<tr><td>'+(i+1)+'</td><td>'+_esc(d.location)+'</td><td>'+_esc(d.type)+'</td>'+(hasDetModel?'<td>'+_esc(d.model||'—')+'</td>':'')+(hasSerialNo?'<td class="num">'+_esc(d.serialNo||'—')+'</td>':'')+(hasZone?'<td>'+_esc(d.zone||'—')+'</td>':'')+'<td>'+rHtml+'</td></tr>'
-      : '<tr><td>'+(i+1)+'</td><td>'+_esc(d.location)+'</td><td>'+_esc(d.type)+'</td>'+(hasDetModel?'<td>'+_esc(d.model||'—')+'</td>':'')+(hasSerialNo?'<td class="num">'+_esc(d.serialNo||'—')+'</td>':'')+'<td>'+rHtml+'</td><td>'+_esc(d.batReplaced||'—')+'</td>'+(hasBatExpiry?'<td>'+_esc(d.batExpiry||'—')+'</td>':'')+'</tr>';
+      : '<tr><td>'+(i+1)+'</td><td>'+_esc(d.location)+'</td><td>'+_esc(d.type)+'</td>'+(hasDetModel?'<td>'+_esc(d.model||'—')+'</td>':'')+(hasSerialNo?'<td class="num">'+_esc(d.serialNo||'—')+'</td>':'')+'<td>'+rHtml+'</td>'+(isBatV ? _batCell(d) : '<td>'+_esc(d.batReplaced||'—')+'</td>')+(hasBatExpiry?'<td>'+_esc(d.batExpiry||'—')+'</td>':'')+'</tr>';
   }).join('');
 
   // ── Test results ──────────────────────────────────────────────────────────
@@ -1642,6 +1656,9 @@ a{color:inherit;text-decoration:none}
 .ltbl td:last-child{text-align:right;white-space:nowrap;width:62px}
 .ltbl-last-wrap th:last-child{text-align:left;width:auto}
 .ltbl-last-wrap td:last-child{text-align:left;white-space:normal;width:auto}
+.ltbl th.bat,.ltbl th.bat:last-child{width:128px;white-space:normal}
+.ltbl td.bat,.ltbl td.bat:last-child{width:128px;white-space:normal;overflow-wrap:anywhere}
+.bsub{display:block;font-size:7.5px;letter-spacing:.03em;color:#6b7280;margin-top:1px}
 .ev-wrap{overflow-wrap:anywhere}
 .ev-wrap th{overflow-wrap:normal}
 .ltbl tr:nth-child(even) td{background:#fdf5ec}
