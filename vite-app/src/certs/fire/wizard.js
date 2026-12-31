@@ -742,6 +742,11 @@ export function fireRenderStep() {
     } else {
       html += `<div style="font-size:11px;color:var(--muted);margin:-4px 0 10px">Enter summary counts above, or add individual device records below — both optional.</div>`;
     }
+    if (!_isComm()) {
+      // FA.1 / FA.2: whether the printed device list has a Battery column at all. Left alone it prints, as it always did.
+      var _bcNo = _w.batCol === 'No';
+      html += `<div class="wiz-field" style="margin:0 0 12px"><label>Print the Battery column on the certificate?</label><div class="chip-row"><button class="chip${_bcNo?'':' on'}" onclick="firePick('batCol','Yes')">Yes</button><button class="chip${_bcNo?' on':''}" onclick="firePick('batCol','No')">No</button></div>${_bcNo ? '<div style="font-size:11px;color:var(--muted);margin-top:4px">The device list prints Location, Device type, Make / Model and Result only. The battery answers below are not asked and not printed.</div>' : ''}</div>`;
+    }
     if (_bulkApply('devices', 'pass', true).done >= 2) html += _bulkBar('devices', 'Sets every device with no result yet to Pass. Change any that failed.');
     html += `<div id="fire-det-cards">`;
     _dets4.forEach(function(det, i) { html += _detCard(det, i); });
@@ -1234,7 +1239,7 @@ function _detCard(det, i) {
     html += `<button class="chip ${cls2}${det.result===v?' on':''}" onclick="fireDetPick(${i},'result','${v}')">${ico}${v}</button>`;
   });
   html += `</div></div>`;
-  if (!comm) {
+  if (!comm && _w.batCol !== 'No') {
     if (_batV()) {
       // Fourth template: what is printed in the Battery column. Left blank, a device shows the battery type given for the whole system (if any).
       var _sysBat = String(_w.batType || '').trim();

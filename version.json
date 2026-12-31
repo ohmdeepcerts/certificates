@@ -1,8 +1,9 @@
 {
-  "v": "2.4.109",
-  "build": 291,
-  "new": 2,
+  "v": "2.4.110",
+  "build": 292,
+  "new": 1,
   "changes": [
+    "New: On a Fire Alarm FA.1 or FA.2 certificate, the Detectors step now asks \"Print the Battery column on the certificate?\". Choose No and the printed device list has no Battery column, only Location, Device type, Make / Model and Result. Everything stays as it was until you choose No.",
     "Fixed: On a Fire Alarm FA.1 or FA.2 certificate, the Battery replaced buttons can now be switched off on every certificate, old or new. Press the lit button once more and it clears.",
     "Changed: If nothing is chosen under Battery replaced and no battery type is given, the Battery column now stays empty on the printed certificate. A new device no longer starts with N/A chosen.",
     "New: On a new Fire Alarm FA.1 or FA.2 certificate, each device now has a Battery type to choose (Lithium, 9V PP3, AA cells or None) or type yourself. The Battery column on the printed certificate shows the type. If you leave it blank, the device uses the battery type from the System step.",

@@ -501,11 +501,13 @@ export function fireBuildCertHTML(r, siteHistory, opts) {
   var hasDetModel  = (r.detectors||[]).some(function(d){return d.model;});
   var hasSerialNo  = (r.detectors||[]).some(function(d){return d.serialNo;});
   var hasZone      = isComm && (r.detectors||[]).some(function(d){return d.zone;});
-  var hasBatExpiry = !isComm && (r.detectors||[]).some(function(d){return d.batExpiry;});
+  // "Print the Battery column on the certificate?" answered No on the Detectors step (FA.1 / FA.2): the device list prints without the Battery column and without Battery expiry.
+  var noBatCol     = !isComm && r.batCol === 'No';
+  var hasBatExpiry = !isComm && !noBatCol && (r.detectors||[]).some(function(d){return d.batExpiry;});
 
   var detHeaders = isComm
     ? '<th>#</th><th>Location</th><th>Device type</th>'+(hasDetModel?'<th>Make / Model</th>':'')+(hasSerialNo?'<th>Serial No.</th>':'')+(hasZone?'<th>Zone / Circuit</th>':'')+'<th>Result</th>'
-    : '<th>#</th><th>Location</th><th>Device type</th>'+(hasDetModel?'<th>Make / Model</th>':'')+(hasSerialNo?'<th>Serial No.</th>':'')+'<th>Result</th><th'+(isBatV?' class="bat"':'')+'>Battery</th>'+(hasBatExpiry?'<th>Battery expiry</th>':'');
+    : '<th>#</th><th>Location</th><th>Device type</th>'+(hasDetModel?'<th>Make / Model</th>':'')+(hasSerialNo?'<th>Serial No.</th>':'')+'<th>Result</th>'+(noBatCol?'':'<th'+(isBatV?' class="bat"':'')+'>Battery</th>')+(hasBatExpiry?'<th>Battery expiry</th>':'');
 
   // Battery column on the fourth template of FA.1 and FA.2: the type of battery (typed for the device, else the one given for the whole system),
   // and under it, in small type, "Replaced" or "Not replaced" when that question was answered Yes or No (N/A prints nothing). With nothing chosen, the cell is empty.
@@ -522,7 +524,7 @@ export function fireBuildCertHTML(r, siteHistory, opts) {
     var rHtml = d.result==='PASS' ? '<span class="ppill">Pass</span>' : d.result==='FAIL' ? '<span class="fpill">Fail</span>' : d.result==='N/A' ? '<span class="napill">N/A</span>' : _esc(d.result||'—');
     return isComm
       ? '<tr><td>'+(i+1)+'</td><td>'+_esc(d.location)+'</td><td>'+_esc(d.type)+'</td>'+(hasDetModel?'<td>'+_esc(d.model||'—')+'</td>':'')+(hasSerialNo?'<td class="num">'+_esc(d.serialNo||'—')+'</td>':'')+(hasZone?'<td>'+_esc(d.zone||'—')+'</td>':'')+'<td>'+rHtml+'</td></tr>'
-      : '<tr><td>'+(i+1)+'</td><td>'+_esc(d.location)+'</td><td>'+_esc(d.type)+'</td>'+(hasDetModel?'<td>'+_esc(d.model||'—')+'</td>':'')+(hasSerialNo?'<td class="num">'+_esc(d.serialNo||'—')+'</td>':'')+'<td>'+rHtml+'</td>'+(isBatV ? _batCell(d) : '<td>'+_esc(d.batReplaced||'')+'</td>')+(hasBatExpiry?'<td>'+_esc(d.batExpiry||'—')+'</td>':'')+'</tr>';
+      : '<tr><td>'+(i+1)+'</td><td>'+_esc(d.location)+'</td><td>'+_esc(d.type)+'</td>'+(hasDetModel?'<td>'+_esc(d.model||'—')+'</td>':'')+(hasSerialNo?'<td class="num">'+_esc(d.serialNo||'—')+'</td>':'')+'<td>'+rHtml+'</td>'+(noBatCol ? '' : isBatV ? _batCell(d) : '<td>'+_esc(d.batReplaced||'')+'</td>')+(hasBatExpiry?'<td>'+_esc(d.batExpiry||'—')+'</td>':'')+'</tr>';
   }).join('');
 
   // ── Test results ──────────────────────────────────────────────────────────
@@ -1065,7 +1067,7 @@ export function fireBuildCertHTML(r, siteHistory, opts) {
   var page2 = '<div class="cert-page">'
     +contHead('Schedule of Devices & Test Results', 2, totalPages)
     +'<div class="cb">'
-      +((r.detectors||[]).length?'<div class="sec-head">Schedule of Detectors &amp; Devices</div><table class="ltbl"><thead><tr>'+detHeaders+'</tr></thead><tbody>'+detRows+'</tbody></table>':'')
+      +((r.detectors||[]).length?'<div class="sec-head">Schedule of Detectors &amp; Devices</div><table class="ltbl'+(noBatCol?' ltbl-last-wrap':'')+'"><thead><tr>'+detHeaders+'</tr></thead><tbody>'+detRows+'</tbody></table>':'')
       +'<div class="sec-head" style="margin-top:14px">Test Results</div>'
       +'<table class="ltbl"><thead><tr><th>Test</th><th>Result</th></tr></thead><tbody>'+(testRows||'<tr><td colspan="2" style="color:#9a948e;font-style:italic">No test results recorded</td></tr>')+'</tbody></table>'
       +alarmRecHtml
