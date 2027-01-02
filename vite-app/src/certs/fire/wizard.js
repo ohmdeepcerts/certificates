@@ -1602,7 +1602,7 @@ function _v2WorkBlock() {
   var h = _v2Sect('Who did the work <span style="font-weight:400;text-transform:none;letter-spacing:0">— design and installation each have their own certificate</span>');
   [
     { by:'designBy', name:'Design',
-      own:   [['designerName','Name of the person signing the design certificate','Leave blank if it is the engineer issuing this certificate'],['designerQual','Their post','e.g. Fire Alarm Designer'],['designerRegNo','Their registration number (optional)','']],
+      own:   [['designerName','Name of the person signing the design certificate','Leave blank if it is the engineer issuing this certificate'],['designerQual','Their post','e.g. Fire Alarm Designer'],['designerRegNo','Their registration number (optional)',''],['designDate','Date of the design (optional)','DD/MM/YYYY']],
       other: [['designOrgName','Design organisation','e.g. ABC Fire Design Ltd'],['designerName','Designer (optional)','Name'],['designCertRef','Their design certificate reference (optional)',''],['designDate','Date of their design certificate (optional)','DD/MM/YYYY']] },
     { by:'installBy', name:'Installation',
       own:   [['installerName','Name of the person signing the installation certificate','Leave blank if it is the engineer issuing this certificate'],['installerQual','Their post','e.g. Installation Engineer'],['installerRegNo','Their registration number (optional)','']],
@@ -1617,6 +1617,7 @@ function _v2WorkBlock() {
     (by === 'others' ? blk.other : blk.own).forEach(function(f) { h += _v2In(f[1], f[0], f[2], f[0].indexOf('Date') > -1 ? 'max-width:160px' : ''); });
   });
   h += _v2In('Date installation was completed', 'installDate', 'DD/MM/YYYY', 'max-width:160px');
+  h += '<div style="font-size:11px;color:var(--muted);margin:-4px 0 8px;line-height:1.5">When someone other than the engineer issuing this certificate signs the Design, Installation or Commissioning certificate, the Date box of that certificate prints the date you give for it here (the design date above, the date installation was completed, or the date of commissioning on the System step). A date left blank uses the date of the tests.</div>';
   return h;
 }
 

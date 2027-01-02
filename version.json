@@ -1,8 +1,10 @@
 {
-  "v": "2.4.110",
-  "build": 292,
-  "new": 1,
+  "v": "2.4.111",
+  "build": 293,
+  "new": 2,
   "changes": [
+    "Fixed: On a Fire Alarm certificate with four separate certificates (FA.3), the Date box under the Design, Installation and Commissioning certificates is no longer left empty when a different person signs. It shows the design date, the date installation was completed or the date of commissioning, or the date of the tests if you leave that blank. The System step also has a new optional Date of the design box.",
+    "Fixed: On Fire Alarm certificates with the Signatures box (FA.3, FA.5 and FA.6), the Name, Post and Date boxes next to the signature now fill the whole box, so there is no empty strip under Date. Certificates made before the Signatures box was added print exactly as before.",
     "New: On a Fire Alarm FA.1 or FA.2 certificate, the Detectors step now asks \"Print the Battery column on the certificate?\". Choose No and the printed device list has no Battery column, only Location, Device type, Make / Model and Result. Everything stays as it was until you choose No.",
     "Fixed: On a Fire Alarm FA.1 or FA.2 certificate, the Battery replaced buttons can now be switched off on every certificate, old or new. Press the lit button once more and it clears.",
     "Changed: If nothing is chosen under Battery replaced and no battery type is given, the Battery column now stays empty on the printed certificate. A new device no longer starts with N/A chosen.",

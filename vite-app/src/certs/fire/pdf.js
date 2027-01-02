@@ -1197,6 +1197,9 @@ export function fireBuildCertHTML(r, siteHistory, opts) {
   var certPages = '';
   if (isV2) {
     var _dateRaw = r.testDate || issued;
+    // A box signed by a named person other than the engineer used to print no date. On a signature-step certificate it prints the date of its own stage (the design date,
+    // the date installation was completed, the date of commissioning), else the date of the certificate. The engineer's own boxes print the date of the certificate, as before.
+    var _otherDate = function(stage) { return _sigsOn ? (String(stage || '').trim() || _dateRaw) : ''; };
     var _cLbl = 'padding:6px 10px;background:#f8f0ee;font-weight:700;font-size:11px;width:38%;border-right:1px solid #e2d4d4;flex-shrink:0';
     var _cVal = 'padding:6px 10px;flex:1;font-size:11px;color:#1c1010;line-height:1.45';
     var _cRow = function(lbl, val) {
@@ -1209,7 +1212,30 @@ export function fireBuildCertHTML(r, siteHistory, opts) {
     var _vars = isV3 ? _varPlain(r, true) : (r.departuresNotes ? r.departuresNotes : 'None');
     var _ownRegs = [['NICEIC No.', niceicNo], ['BAFE No.', bafeRegNo], ['Reg. / Ref. No.', engineerRegNo]];
     var _forCo = 'For ' + company + (niceicNo ? ' · NICEIC ' + niceicNo : '') + (bafeRegNo ? ' · BAFE ' + bafeRegNo : '');
+    // Certificates made with the signature step (sigV): the rows of Name / Post / registration / Date share the height of the signature box, so there is no
+    // empty strip under Date, and the text sits in the middle of its row. Older certificates are drawn as they always were (the code just below).
+    var _signSheet = function(s) {
+      var _mid = ';display:flex;align-items:center';
+      var _row = function(lbl, valStyle, valHtml, last) {
+        return '<div style="display:flex;flex:1'+(last ? '' : ';border-bottom:1px solid #e2d4d4')+'"><div style="'+_cLbl+_mid+'">'+_esc(lbl)+'</div><div style="'+valStyle+_mid+'">'+valHtml+'</div></div>';
+      };
+      var regs = (s.regs || []).filter(function(x) { return x[1] !== undefined && x[1] !== null && String(x[1]).trim() !== ''; });
+      var rows = _row('Name', 'padding:8px 10px;flex:1;font-size:13px;font-weight:700;color:#1c1010;min-height:30px', _esc(s.name||''), false)
+        + _row(s.postLabel||'Post', _cVal+';min-height:26px', _esc(s.post||''), false)
+        + regs.map(function(x) { return _row(x[0], _cVal, _esc(x[1]), false); }).join('')
+        + _row('Date', _cVal+';min-height:26px', _esc(s.date||''), true);
+      return '<div style="display:flex">'
+        +'<div style="flex:1;border-right:1px solid #e2d4d4;display:flex;flex-direction:column">'+rows+'</div>'
+        +'<div style="flex:1;padding:10px;display:flex;flex-direction:column;justify-content:flex-end">'
+          +'<div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#9a7858;margin-bottom:4px">Signature</div>'
+          +(s.slot === 'eng' ? sigImg : _slotImg(s.slot, s.slot === 'accept' ? 44 : 36, s.slot === 'accept' ? 160 : 120))
+          +'<div style="border-bottom:1px solid #1c1010;margin-top:4px;min-height:30px"></div>'
+          +(s.forLine ? '<div style="font-size:9px;color:#9a7858;margin-top:3px">'+_esc(s.forLine)+'</div>' : '')
+        +'</div>'
+      +'</div>';
+    };
     var _sign = function(s) {
+      if (_sigsOn) return _signSheet(s);
       var regRows = (s.regs || []).map(function(x) { return _cRow(x[0], x[1]); }).join('');
       return '<div style="display:flex">'
         +'<div style="flex:1;border-right:1px solid #e2d4d4">'
@@ -1255,7 +1281,7 @@ export function fireBuildCertHTML(r, siteHistory, opts) {
             + _cRow('Areas protected', r.areasProtected) + _cRow('Design / drawing reference', r.designRef || r.sysDrawingRef)
             + _cRow('Variations from BS 5839-1:2025', _vars),
           _sign({ name: r.designerName || r.engineerName, post: r.designerQual || r.engineerQual || 'Fire Alarm Engineer',
-                  regs: _designOwn ? _ownRegs : [['Reg. / Ref. No.', r.designerRegNo]], date: _designOwn ? _dateRaw : '', img: _designOwn, slot: _designOwn ? 'eng' : 'design', forLine: _forCo }));
+                  regs: _designOwn ? _ownRegs : [['Reg. / Ref. No.', r.designerRegNo]], date: _designOwn ? _dateRaw : _otherDate(r.designDate), img: _designOwn, slot: _designOwn ? 'eng' : 'design', forLine: _forCo }));
 
     // 2. Installation
     var _instOwn = !r.installerName || r.installerName === r.engineerName;
@@ -1270,7 +1296,7 @@ export function fireBuildCertHTML(r, siteHistory, opts) {
             + _cRow('Devices installed', devTotal ? devTotal + ' (' + _devSummary + ')' : '') + _cRow('Cable type', r.cableType)
             + _cRow('Variations from BS 5839-1:2025', _vars),
           _sign({ name: r.installerName || r.engineerName, post: r.installerQual || r.engineerQual || 'Fire Alarm Engineer',
-                  regs: _instOwn ? _ownRegs : [['Reg. / Ref. No.', r.installerRegNo]], date: _instOwn ? _dateRaw : '', img: _instOwn, slot: _instOwn ? 'eng' : 'install', forLine: _forCo }));
+                  regs: _instOwn ? _ownRegs : [['Reg. / Ref. No.', r.installerRegNo]], date: _instOwn ? _dateRaw : _otherDate(r.installDate), img: _instOwn, slot: _instOwn ? 'eng' : 'install', forLine: _forCo }));
 
     // 3. Commissioning
     var _ifLabels = { iface_door:'Door release holders / door closers', iface_aov:'Smoke ventilation / AOV', iface_hvac:'HVAC / air handling shutdown', iface_lift:'Lift recall interface', iface_access:'Access control system', iface_em_light:'Emergency lighting interface', iface_suppression:'Suppression / extinguishing system', iface_pa:'PA / voice alarm link', iface_refuge:'Disabled refuge alarm interface', iface_arc:'Remote monitoring / ARC' };
@@ -1287,7 +1313,7 @@ export function fireBuildCertHTML(r, siteHistory, opts) {
         + (_ifOpen.length ? _cRowHtml('Interfaces not tested, or with a fault', _ifOpen.map(function(t) { return _esc(t); }).join('<br>')) : '')
         + _cRow('Battery', _batText) + _cRow('Variations from BS 5839-1:2025', _vars),
       _sign({ name: r.commEngName || r.engineerName, post: r.commEngQual || r.engineerQual || 'Fire Alarm Engineer',
-              regs: _commOwn ? _ownRegs : [['Reg. / Ref. No.', r.commEngRegNo]], date: _commOwn ? _dateRaw : '', img: _commOwn, slot: _commOwn ? 'eng' : 'comm', forLine: _forCo }));
+              regs: _commOwn ? _ownRegs : [['Reg. / Ref. No.', r.commEngRegNo]], date: _commOwn ? _dateRaw : _otherDate(r.sysCommissionDate), img: _commOwn, slot: _commOwn ? 'eng' : 'comm', forLine: _forCo }));
 
     // 4. Acceptance (signed by the client or their representative: a picture is printed only if they signed on the screen)
     var _docStat = r.handDocs || {};
@@ -1470,12 +1496,23 @@ export function fireBuildCertHTML(r, siteHistory, opts) {
         +_xRow('Verifier', r.verIndep === 'independent' ? 'Not involved in the design, installation, commissioning or servicing of the system' : (r.verIndep === 'involved' ? 'Involved with the system: '+(r.verIndepNote || 'not described') : ''))
         +_xRow('Devices', _evDevSummary)+_xRow('Checks', _evTallyTxt)+_xRow('Variations from BS 5839-1:2025', _varPlain(r, true));
     var _xRegs = [['NICEIC No.', niceicNo], ['BAFE No.', bafeRegNo], ['Reg. / Ref. No.', engineerRegNo]].map(function(x) { return _xRow(x[0], x[1]); }).join('');
-    var _xSign = '<div style="display:flex">'
-      +'<div style="flex:1;border-right:1px solid #e2d4d4">'
-        +'<div style="display:flex;border-bottom:1px solid #e2d4d4"><div style="'+_xLbl+'">Name</div><div style="padding:8px 10px;flex:1;font-size:13px;font-weight:700;color:#1c1010;min-height:30px">'+_esc(r.engineerName || '')+'</div></div>'
+    // Signature-step certificates (sigV): the rows of Name / Post / registration / Date share the height of the signature box, so there is no empty strip under Date.
+    // Older certificates are drawn as they always were.
+    var _xEvenRow = function(lbl, valStyle, valHtml, last) {
+      return '<div style="display:flex;flex:1'+(last ? '' : ';border-bottom:1px solid #e2d4d4')+'"><div style="'+_xLbl+';display:flex;align-items:center">'+_esc(lbl)+'</div><div style="'+valStyle+';display:flex;align-items:center">'+valHtml+'</div></div>';
+    };
+    var _xSignRows = _sigsOn
+      ? _xEvenRow('Name', 'padding:8px 10px;flex:1;font-size:13px;font-weight:700;color:#1c1010;min-height:30px', _esc(r.engineerName || ''), false)
+        + _xEvenRow('Post', _xVal+';min-height:26px', _esc(r.engineerQual || 'Fire Alarm Engineer'), false)
+        + [['NICEIC No.', niceicNo], ['BAFE No.', bafeRegNo], ['Reg. / Ref. No.', engineerRegNo]].filter(function(x) { return x[1] !== undefined && x[1] !== null && String(x[1]).trim() !== ''; }).map(function(x) { return _xEvenRow(x[0], _xVal, _esc(x[1]), false); }).join('')
+        + _xEvenRow('Date', _xVal+';min-height:26px', _esc(r.testDate || issued), true)
+      : '<div style="display:flex;border-bottom:1px solid #e2d4d4"><div style="'+_xLbl+'">Name</div><div style="padding:8px 10px;flex:1;font-size:13px;font-weight:700;color:#1c1010;min-height:30px">'+_esc(r.engineerName || '')+'</div></div>'
         +'<div style="display:flex;border-bottom:1px solid #e2d4d4"><div style="'+_xLbl+'">Post</div><div style="'+_xVal+';min-height:26px">'+_esc(r.engineerQual || 'Fire Alarm Engineer')+'</div></div>'
         +_xRegs
-        +'<div style="display:flex"><div style="'+_xLbl+'">Date</div><div style="'+_xVal+';min-height:26px">'+_esc(r.testDate || issued)+'</div></div>'
+        +'<div style="display:flex"><div style="'+_xLbl+'">Date</div><div style="'+_xVal+';min-height:26px">'+_esc(r.testDate || issued)+'</div></div>';
+    var _xSign = '<div style="display:flex">'
+      +'<div style="flex:1;border-right:1px solid #e2d4d4'+(_sigsOn ? ';display:flex;flex-direction:column' : '')+'">'
+        +_xSignRows
       +'</div>'
       +'<div style="flex:1;padding:10px;display:flex;flex-direction:column;justify-content:flex-end">'
         +'<div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#9a7858;margin-bottom:4px">Signature</div>'
